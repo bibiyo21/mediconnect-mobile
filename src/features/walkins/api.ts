@@ -77,7 +77,7 @@ export class WalkInError extends ApiError {
 type Result = { data?: unknown; error?: unknown; response: Response };
 
 /** Like unwrap(), but keeps reason_code and blocked_until on the thrown error. */
-function take<T>(result: Result): T {
+export function take<T>(result: Result): T {
   if (result.error !== undefined || !result.response.ok) {
     throw new WalkInError(result.response.status, result.error as PlainBody | undefined);
   }

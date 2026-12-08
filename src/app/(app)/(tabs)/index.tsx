@@ -4,6 +4,9 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BrandIcon, Button, Card, Notice, Screen, TextField, type BrandIconName } from '@/components/ui';
 import { fetchMe } from '@/features/auth/api';
+import { LIVE_STATUSES } from '@/features/walkins/patientApi';
+import { useMyEntries } from '@/features/walkins/patientHooks';
+import { STATUS_SHORT, TURN_BANNER } from '@/features/walkins/patientCopy';
 import { space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 
@@ -14,7 +17,6 @@ import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 const UPCOMING: readonly { icon: BrandIconName; title: string; body: string; phase: string }[] = [
   { icon: 'find-a-doctor', title: 'More search filters', body: 'Filter doctors by HMO and by available dates and times.', phase: 'Phases 4 and 7' },
   { icon: 'book-appointment', title: 'Appointments', body: 'Book clinic visits and online consultations.', phase: 'Phases 4–6' },
-  { icon: 'hospitals-clinics', title: 'Clinic walk-ins', body: 'Join a clinic queue and follow your place in line.', phase: 'Phase 5' },
   { icon: 'hmo-coverage', title: 'HMO memberships', body: 'Save your HMO card details for faster booking.', phase: 'Phase 7' },
 ];
 
@@ -22,6 +24,9 @@ export default function Home() {
   const styles = useThemedStyles(createStyles);
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
   const name = me.data?.profile?.first_name;
+  // Only accounts with the PATIENT role have a patient profile; staff-only accounts do not ask.
+  const mine = useMyEntries(me.data?.roles.includes('PATIENT') ?? false);
+  const live = (mine.data ?? []).filter((e) => LIVE_STATUSES.includes(e.status));
   const [query, setQuery] = useState('');
   const search = () => router.push(query.trim() ? { pathname: '/search', params: { q: query.trim() } } : '/search');
 
@@ -32,6 +37,19 @@ export default function Home() {
         <Card title="Clinic day">
           <Text style={styles.body}>Check in or out, take a break, and see today’s shifts at your clinics.</Text>
           <Button label="Open clinic day" onPress={() => router.push('/doctor/presence')} />
+        </Card>
+      ) : null}
+      {live.length ? (
+        <Card title="Your walk-in place">
+          {live.map((e) => (
+            <View key={e.id} style={styles.item}>
+              <View style={styles.itemText}>
+                <Text style={styles.itemTitle}>{e.status === 'CALLED' ? TURN_BANNER : `${e.label} · ${STATUS_SHORT[e.status]}`}</Text>
+                <Text style={styles.body}>{[e.doctor_name, e.location_name].filter(Boolean).join(' · ')}</Text>
+                <Button label={`View place ${e.label}`} variant={e.status === 'CALLED' ? 'primary' : 'secondary'} onPress={() => router.push({ pathname: '/walkin/[id]', params: { id: e.id } })} />
+              </View>
+            </View>
+          ))}
         </Card>
       ) : null}
       <Card title="Find a doctor">

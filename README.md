@@ -91,7 +91,11 @@ src/app/
   (app)/(tabs)/index.tsx      home shell (emergency notice, upcoming features)
   (app)/(tabs)/account.tsx    account summary (GET /auth/me), sign out (POST /auth/logout)
   (app)/devices.tsx           signed-in devices (GET /auth/devices, DELETE /auth/devices/{id})
+  (app)/directory/walkin/[serviceId].tsx  join a walk-in queue (GET /walk-ins/join-preview, POST /walk-ins); closed, full and not-allowed answers are screens
+  (app)/walkin/[id].tsx       the patient's own place: number, place in line, estimate range, "It's your turn", cancel (GET /walk-ins/{id}, POST /walk-ins/{id}/cancel)
 ```
+
+Realtime (`RealtimeProvider`): every signed-in user gets the user channel (`presence-user.{userId}`, hints `NotificationCreated` and `WalkInEntryUpdated`); a doctor with a profile also gets `presence-doctor.{id}`. "Live" needs only the channels that user can have. A patient's walk-in entry is refetched on every hint (no version check: an entry can move to another queue), on focus and on reconnect, and polled every 30 s while not live. The join preview refreshes every 60 s, live or not, and stops after a 422. Alerts may not arrive while the app is closed; the screens say so.
 
 Shared UI (`src/components/ui`) covers Screen, Button, LinkButton, TextField (with Show/Hide for passwords), Checkbox, Card, Notice, StateView (loading, empty, error), ResendCodeButton (60 s countdown between requests; the server allows 5 codes per address every 15 minutes) and OfflineBanner. Tokens come from `@mediconnect/design-system` (`docs/design-system.md`), light and dark. Fields carry labels, errors are announced, and buttons expose disabled and busy states.
 

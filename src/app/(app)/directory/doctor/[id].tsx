@@ -2,8 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Card, ChoiceGroup, LinkButton, Notice, Screen, StateView } from '@/components/ui';
+import { Button, Card, ChoiceGroup, LinkButton, Notice, Screen, StateView } from '@/components/ui';
 import { BOOKING_NOTICE, fetchDoctor, fetchDoctorServices, languageName, type PublicService } from '@/features/directory/api';
+import { useJoinPreview } from '@/features/walkins/patientHooks';
 import { fetchOpenTimes, type OpenTime } from '@/features/scheduling/api';
 import { formatManilaTime } from '@/features/scheduling/format';
 import { formatManilaDate } from '@/lib/dates';
@@ -39,6 +40,7 @@ export default function DirectoryDoctor() {
         <Card key={l.clinic_location_id} title={l.clinic_name}>
           <Text style={styles.meta}>{l.location_name}, {l.city}</Text>
           <Services items={all.filter((s) => s.clinic_location_id === l.clinic_location_id)} />
+          {all.filter((s) => s.clinic_location_id === l.clinic_location_id && s.consultation_type === 'IN_PERSON').map((s) => <JoinWalkIn key={s.id} service={s} />)}
           <LinkButton label={`About ${l.clinic_name}`} onPress={() => router.push(`/directory/clinic/${l.clinic_id}`)} />
         </Card>
       ))}
@@ -89,6 +91,23 @@ function OpenTimes({ doctorId, places }: { doctorId: string; places: { key: stri
       ) : null}
       {withTimes.length > 0 ? <Text style={styles.meta}>Philippine time. A guide only: times change as patients book, and the clinic confirms every appointment.</Text> : null}
     </Card>
+  );
+}
+
+/**
+ * A "Join walk-in queue" entry for one in-person service, shown only when the server says the app may register for it
+ * now. Any other answer (not a walk-in service, closed, not started) shows nothing here: the join screen explains a
+ * refusal if the patient reaches it by a link.
+ */
+function JoinWalkIn({ service }: { service: PublicService }) {
+  const preview = useJoinPreview(service.id);
+  if (!preview.data?.accepts_remote_registration) return null;
+  return (
+    <Button
+      label={`Join walk-in queue: ${service.name}`}
+      accessibilityHint={`You get a queue number. The fee is paid at the clinic.`}
+      onPress={() => router.push({ pathname: '/directory/walkin/[serviceId]', params: { serviceId: service.id } })}
+    />
   );
 }
 

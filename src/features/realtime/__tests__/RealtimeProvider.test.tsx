@@ -72,8 +72,8 @@ async function setup(roles: string[] = ['DOCTOR']) {
       </RealtimeProvider>
     </QueryClientProvider>,
   );
-  // The doctor profile query starts only after the user query resolves, so wait for the effect to build the socket.
-  if (roles.includes('DOCTOR')) await waitFor(() => expect(createAppRealtime).toHaveBeenCalled());
+  // The user query resolves first (and the doctor profile after it, for a doctor), so wait for the effect to build the socket.
+  await waitFor(() => expect(createAppRealtime).toHaveBeenCalled());
   await settle();
   return { unmount: rendered.unmount, invalidate };
 }
@@ -131,11 +131,47 @@ describe('RealtimeProvider wiring', () => {
     );
   });
 
-  it('never subscribes a user who is not a doctor', async () => {
+  it('subscribes a patient to the user channel only, for the notice and walk-in entry hints, and never asks for a doctor profile', async () => {
     await setup(['PATIENT']);
-    expect(mockedFetchMe).toHaveBeenCalled();
-    expect(createAppRealtime).not.toHaveBeenCalled();
-    expect(fake.joined).toEqual([]);
+    expect(mockedDoctor).not.toHaveBeenCalled();
+    expect(fake.joined).toEqual(['user.u1']);
+    expect(fake.listens).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ channel: 'user.u1', event: '.NotificationCreated' }),
+        expect.objectContaining({ channel: 'user.u1', event: '.WalkInEntryUpdated' }),
+      ]),
+    );
+    expect(fake.listens.some((l) => l.channel.startsWith('doctor.'))).toBe(false);
+  });
+
+  it('a patient is live once the user channel alone is confirmed (no doctor channel is counted)', async () => {
+    await setup(['PATIENT']);
+    await emitState('connected');
+    expect(screen.getByText('paused')).toBeTruthy();
+    await confirm(['user.u1']);
+    expect(screen.getByText('live')).toBeTruthy();
+    // A refused channel still pauses.
+    await act(async () => mockCapturedOptions.onSubscriptionError?.('private-user.u1', 403));
+    expect(screen.getByText('paused')).toBeTruthy();
+  });
+
+  it('a doctor is still not live on the user channel alone', async () => {
+    await setup();
+    await emitState('connected');
+    await confirm(['user.u1']);
+    expect(screen.getByText('paused')).toBeTruthy();
+  });
+
+  it('refetches the entry and the list on every walk-in hint, even with a lower queue_version after a transfer', async () => {
+    const { invalidate } = await setup(['PATIENT']);
+    const entryHandler = fake.listens.find((l) => l.channel === 'user.u1' && l.event === '.WalkInEntryUpdated')!.handler;
+    await act(async () => entryHandler({ entry_id: 'en1', status: 'WAITING', queue_version: 40, occurred_at: 'x' }));
+
+    // Moved to another queue: that queue has far fewer events.
+    invalidate.mockClear();
+    await act(async () => entryHandler({ entry_id: 'en1', status: 'CALLED', queue_version: 7, occurred_at: 'x' }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['walkin-entry', 'en1'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['walkin-mine'] });
   });
 
   it('leaves both channels, disconnects and clears held versions on unmount', async () => {
@@ -211,6 +247,7 @@ describe('RealtimeProvider wiring', () => {
     await act(async () => onChange?.('active'));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['presence-me'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['walkin-board'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['walkin-join-preview'] });
   });
 
   it('a refusal from the socket that was rebuilt is ignored: the live state is not dropped', async () => {

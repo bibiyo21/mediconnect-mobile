@@ -48,6 +48,8 @@ export async function mockApi(page: Page, { signedIn, doctor = null }: { signedI
   await page.route('**/api/v1/auth/me', (route) =>
     signedIn ? route.fulfill(ok(me)) : route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Unauthenticated.', errors: {}, code: 'UNAUTHENTICATED' }) }),
   );
+  // The home tab reads the patient's own walk-in places (5.10); none by default, so every signed-in spec stays offline-safe.
+  await page.route('**/api/v1/walk-ins/queue', (route) => route.fulfill(ok([])));
   await page.route('**/api/v1/auth/devices', (route) =>
     route.fulfill(ok([{ id: 'd1', platform: 'WEB', device_name: null, app_version: null, last_seen_at: '2026-11-18T00:15:00Z', created_at: '2026-11-18T00:14:00Z', current: true }])),
   );
