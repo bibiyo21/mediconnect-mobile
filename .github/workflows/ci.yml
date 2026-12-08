@@ -22,18 +22,18 @@ jobs:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           path: mobile
       # Apps link to ../shared packages (link: dependencies) until they are published.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           repository: bibiyo21/mediconnect-shared
           path: shared
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.21.0
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -61,7 +61,7 @@ jobs:
           EXPO_PUBLIC_REVERB_PORT: '8080'
           EXPO_PUBLIC_REVERB_SCHEME: http
         run: pnpm e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
