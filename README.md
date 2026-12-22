@@ -96,12 +96,14 @@ src/app/
   (app)/devices.tsx           signed-in devices (GET /auth/devices, DELETE /auth/devices/{id})
   (app)/directory/book/[doctorId].tsx  book an in-person visit: time, patient, hold with countdown (POST /availability/holds), self-pay or HMO card, confirm (POST /appointments)
   (app)/appointments/index.tsx  my visits, own and dependents': upcoming and past, cursor paged (GET /appointments)
-  (app)/appointments/[id].tsx   one visit: status, payer, check-in reference, cancel with the server's refund preview, HMO coverage and consent to pay (GET /appointments/{id}, POST …/cancel, POST /hmos/coverage-checks/{id}/self-pay-consent). Deep link mediconnect://appointments/{id}
+  (app)/appointments/[id].tsx   one visit: status, payer, check-in reference, cancel with the server's refund preview, move (hold, then confirm), answer a proposed time, HMO coverage and consent to pay (GET /appointments/{id}, POST …/cancel, …/reschedule, …/reschedule-proposals/{id}/accept|decline, /availability/holds, POST /hmos/coverage-checks/{id}/self-pay-consent). Deep link mediconnect://appointments/{id}, kept in memory through sign-in
   (app)/directory/walkin/[serviceId].tsx  join a walk-in queue (GET /walk-ins/join-preview, POST /walk-ins); closed, full and not-allowed answers are screens
   (app)/walkin/[id].tsx       the patient's own place: number, place in line, estimate range, "It's your turn", cancel (GET /walk-ins/{id}, POST /walk-ins/{id}/cancel)
 ```
 
 Realtime (`RealtimeProvider`): every signed-in user gets the user channel (`presence-user.{userId}`, hints `NotificationCreated` and `WalkInEntryUpdated`); a doctor with a profile also gets `presence-doctor.{id}`. "Live" needs only the channels that user can have. A patient's walk-in entry is refetched on every hint (no version check: an entry can move to another queue), on focus and on reconnect, and polled every 30 s while not live. The join preview refreshes every 60 s, live or not, and stops after a 422. Alerts may not arrive while the app is closed; the screens say so.
+
+A moved visit stays confirmed, and HMO never blocks a move. An unanswered cancel, move or answer is read back from the visit and can be resent with the same key.
 
 Visits refetch on any notification hint, reconnect, foreground and screen focus. There is no push registration or notification list yet.
 

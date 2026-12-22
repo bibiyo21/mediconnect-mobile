@@ -8,7 +8,9 @@ import { fetchVisit, visitKeys, type AppointmentDetail } from '@/features/appoin
 import { CancelPanel } from '@/features/appointments/CancelPanel';
 import { fee, payerName, placeName, STATUS_LABELS, when } from '@/features/appointments/copy';
 import { CoveragePanel } from '@/features/appointments/CoveragePanel';
+import { MovePanel } from '@/features/appointments/MovePanel';
 import type { ActionName, Note } from '@/features/appointments/Outcome';
+import { ProposalPanel } from '@/features/appointments/ProposalPanel';
 import { reservedText } from '@/features/booking/flow';
 import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
@@ -29,7 +31,8 @@ export default function Visit() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const visit = useQuery({ queryKey: visitKeys.one(id), queryFn: () => fetchVisit(id), refetchInterval });
   const [note, setNote] = useState<Note | null>(null);
-  const [active, setActive] = useState<ActionName | null>(null);
+  // One action at a time: cancel, move, or the answer to one proposal.
+  const [active, setActive] = useState<string | null>(null);
   const { refetch } = visit;
   useRefetchOnFocus(refetch);
 
@@ -57,19 +60,21 @@ export default function Visit() {
     return result.isError ? undefined : result.data;
   };
 
-  // A read can settle an unanswered request.
+  // A read can settle an unanswered request, or withdraw the offer being answered.
   const proven = note?.settled?.(v);
   if (note && proven) {
     setNote({ at: note.at, ...proven });
     setActive(null);
   }
-  const panel = (name: ActionName) => ({
+  const offer = `proposal:${v.reschedule_proposal?.id}`;
+  if (active?.startsWith('proposal:') && active !== offer) setActive(null);
+  const panel = (name: ActionName, key: string = name) => ({
     visit: v,
     offline,
     reload,
-    open: active === name,
-    blocked: active !== null && active !== name,
-    onOpen: (open: boolean) => setActive(open ? name : null),
+    open: active === key,
+    blocked: active !== null && active !== key,
+    onOpen: (open: boolean) => setActive(open ? key : null),
     note: note?.at === name ? note : null,
     onNote: setNote,
   });
@@ -86,10 +91,10 @@ export default function Visit() {
       {v.status === 'PENDING_PAYMENT' ? (
         <Notice tone="warning" message={`This visit is not confirmed until it is paid. This app cannot take payment yet.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '')} Pay on the MediConnect website (online payment may not work yet), or contact the clinic.`} />
       ) : null}
-      {v.reschedule_proposal ? (
-        <Notice tone="warning" message={`A new time was proposed: ${when(v.reschedule_proposal.starts_at)}. This visit has not moved. Answer on the MediConnect website by ${when(v.reschedule_proposal.expires_at)}, or contact the clinic.`} />
+      {v.needs_rescheduling ? (
+        <Notice tone="warning" message={`The clinic changed its schedule and this visit needs a new time. ${v.reschedule_proposal ? 'See the proposed time below.' : v.allowed_actions.includes('reschedule') ? 'Move it below, or contact the clinic.' : 'Contact the clinic.'}`} />
       ) : null}
-      {v.needs_rescheduling && !v.reschedule_proposal ? <Notice tone="warning" message="The clinic changed its schedule and this visit needs a new time. Moving is not available in this app yet. Use the MediConnect website or contact the clinic." /> : null}
+      <ProposalPanel key={v.reschedule_proposal?.id ?? 'none'} {...panel('proposal', offer)} />
       <Card title="Details">
         <Fact label="Status" value={STATUS_LABELS[v.status]} />
         {v.status === 'CANCELLED' && v.cancelled_by_party ? <Fact label="Cancelled by" value={{ PATIENT: 'The patient or a guardian', DOCTOR: 'The doctor', CLINIC: 'The clinic', SYSTEM: 'MediConnect' }[v.cancelled_by_party]} /> : null}
@@ -111,6 +116,7 @@ export default function Visit() {
         </Card>
       ) : null}
       {v.coverage ? <CoveragePanel key={`${v.coverage.id}:${v.starts_at}`} visit={v} coverage={v.coverage} offline={offline} onChanged={reload} /> : null}
+      <MovePanel {...panel('move')} />
       <CancelPanel {...panel('cancel')} />
       <Button label="My visits" variant="secondary" onPress={toList} />
     </Screen>

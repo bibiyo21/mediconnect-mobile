@@ -45,7 +45,7 @@ export default function Visits() {
       {items.map((v) => (
         <Card key={v.id} title={when(v.starts_at)}>
           <Text style={styles.label}>{STATUS_LABELS[v.status]}</Text>
-          {v.has_open_reschedule_proposal ? <Notice tone="warning" message="A new time was proposed. This visit has not moved." /> : null}
+          {v.has_open_reschedule_proposal ? <Notice tone="warning" message="A new time was proposed. This visit has not moved. Open it to answer." /> : null}
           <Text style={styles.body}>{`${v.doctor.display_name} · ${v.service.name}`}</Text>
           <Text style={styles.body}>{placeName(v.location)}</Text>
           <Text style={styles.meta}>{`For ${v.patient.first_name} ${v.patient.last_name} · Reference ${v.reference_code}`}</Text>

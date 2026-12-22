@@ -37,6 +37,21 @@ export async function cancelVisit(id: string, body: CancelBody, idempotencyKey: 
   take(await api.POST('/appointments/{id}/cancel', { body, params: { path: { id }, header: { 'Idempotency-Key': idempotencyKey } } }));
 }
 
+export async function moveVisit(id: string, reservationId: string, idempotencyKey: string): Promise<Appointment> {
+  await prepareWrites();
+  return take<Appointment>(await api.POST('/appointments/{id}/reschedule', { body: { reservation_id: reservationId }, params: { path: { id }, header: { 'Idempotency-Key': idempotencyKey } } }));
+}
+
+export async function answerProposal(id: string, proposalId: string, answer: 'accept' | 'decline', idempotencyKey: string): Promise<Appointment> {
+  await prepareWrites();
+  const params = { path: { id, proposalId }, header: { 'Idempotency-Key': idempotencyKey } };
+  return take<Appointment>(
+    answer === 'accept'
+      ? await api.POST('/appointments/{id}/reschedule-proposals/{proposalId}/accept', { params })
+      : await api.POST('/appointments/{id}/reschedule-proposals/{proposalId}/decline', { params }),
+  );
+}
+
 /** Records the agreement only: nothing is charged and the visit does not change. */
 export async function consentSelfPay(coverageId: string, acceptedFee: number, idempotencyKey: string): Promise<void> {
   await prepareWrites();

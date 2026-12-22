@@ -94,3 +94,49 @@ export const CONSENT_REFUSALS: Record<string, string> = {
   coverage_not_failed: 'The clinic’s answer changed, so your agreement was not saved. Check what is shown now.',
   fee_changed: 'The fee changed, so nothing was saved. Check the fee shown and confirm again.',
 };
+
+export const movedText = (startsAt: string) => `Your visit was moved to ${when(startsAt)}.`;
+export const DECLINED = 'You declined the new time. Your visit has not changed.';
+
+/** After an agreement to pay, a move keeps it and nothing is asked of the HMO. Otherwise the clinic is asked again. */
+export const moveNote = (selfPayConsented: boolean) =>
+  selfPayConsented
+    ? 'Your agreement to pay the fee yourself stays in place. The clinic is not asked about your HMO again.'
+    : 'Moving keeps your visit booked. The clinic is asked to check your HMO coverage again.';
+
+export const MOVE_UNKNOWN = 'We do not know whether your visit was moved. Press "Confirm new time" again; it will not move twice.';
+export const MOVE_CHECK = 'We could not tell whether your earlier request moved this visit. Check the time shown on this screen.';
+/** One plain message per reason. `again`: another time may still work; otherwise the visit cannot be moved here. */
+export const MOVE_REFUSALS: Record<string, { text: string; again?: boolean }> = {
+  reschedule_patient_only: { text: 'Only the patient or their guardian can move this visit here. Contact the clinic.' },
+  reschedule_not_confirmed: { text: 'Only a confirmed visit can be moved. Its current status is shown on this screen.' },
+  reschedule_started: { text: 'This visit has already started, so it cannot be moved. Contact the clinic.' },
+  reschedule_window_closed: { text: 'It is now too close to the visit to move this paid visit here. Contact the clinic.' },
+  reschedule_other_patient: { text: 'The held time was for a different patient. Please choose a time again.', again: true },
+  reschedule_other_service: { text: 'That time is for a different service. Choose another time. To change the service, contact the clinic.', again: true },
+  reschedule_price_differs: { text: 'The fee for this service has changed, so this visit cannot be moved. Contact the clinic.' },
+};
+
+export const PROPOSAL_CLOSED = 'This proposed time is no longer open. Check the time shown on this screen.';
+export const PROPOSAL_CHANGED = 'The proposed time changed while you were looking. Check what is shown now.';
+export const PROPOSAL_CHECK = 'We could not tell whether your earlier answer went through. Check the time shown on this screen.';
+export const ANSWER_UNKNOWN = {
+  accept: 'We do not know whether your visit was moved. Press "Yes, accept new time" again; it will not move twice.',
+  decline: 'We do not know whether your answer was received. Press "Yes, decline it" again; it will not be sent twice.',
+};
+export const PROPOSAL_REFUSALS: Record<string, string> = {
+  proposal_closed: PROPOSAL_CLOSED,
+  reschedule_patient_only: 'Only the patient or their guardian can answer this. Contact the clinic.',
+  reschedule_not_confirmed: 'Only a confirmed visit can be moved. Its current status is shown on this screen.',
+  reschedule_started: 'This visit has already started, so it cannot be moved. Contact the clinic.',
+  reschedule_price_differs: 'The fee for this service has changed, so this time cannot be accepted. Contact the clinic.',
+};
+
+/** No cancellation line for an HMO visit with a fee: the server sends no time, and it is not "free". */
+export function acceptRule(visit: Pick<AppointmentDetail, 'fee' | 'payer_type'>, until: string | null, now: number = Date.now()): string {
+  if (visit.fee.amount === 0) return 'This visit has no fee.';
+  if (visit.payer_type === 'HMO' || !until) return '';
+  return Date.parse(until) > now
+    ? `If you accept, free cancellation applies until ${when(until)}.`
+    : `If you accept, you cannot cancel for free: free cancellation for the new time ended on ${when(until)}.`;
+}
