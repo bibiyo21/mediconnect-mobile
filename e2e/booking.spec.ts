@@ -182,7 +182,14 @@ test('opening the screen again shows the visit already booked with this doctor',
 });
 
 test('an ended session returns to the welcome screen', async ({ page }) => {
-  await mockBooking(page, { hold: (route) => route.fulfill(refuse(401, 'UNAUTHENTICATED', 'Unauthenticated.')) });
+  let ended = false;
+  await mockBooking(page, {
+    hold: (route) => {
+      ended = true;
+      return route.fulfill(refuse(401, 'UNAUTHENTICATED', 'Unauthenticated.'));
+    },
+  });
+  await page.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(refuse(401, 'UNAUTHENTICATED', 'Unauthenticated.')) : route.fallback()));
   await holdFirstTime(page);
   await expect(page.getByText(/Your session ended/)).toBeVisible();
 });

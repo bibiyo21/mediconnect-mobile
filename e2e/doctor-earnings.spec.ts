@@ -27,7 +27,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expectNoHorizontalScroll(page);
       expect(await axeViolations(page)).toEqual([]);
       await page.getByRole('button', { name: 'Show more' }).click();
-      await expect(page.getByText('Being prepared')).toBeVisible();
+      await expect(page.getByText('Being prepared', { exact: true })).toBeVisible();
     });
 
     test('a failed read offers a retry; offline says so', async ({ page, context }) => {
