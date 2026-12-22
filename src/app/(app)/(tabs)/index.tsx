@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BrandIcon, Button, Card, Notice, Screen, TextField, type BrandIconName } from '@/components/ui';
 import { fetchMe } from '@/features/auth/api';
+import { fetchNotifications, notificationKeys } from '@/features/notifications/api';
+import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import { LIVE_STATUSES } from '@/features/walkins/patientApi';
 import { useMyEntries } from '@/features/walkins/patientHooks';
 import { STATUS_SHORT, TURN_BANNER } from '@/features/walkins/patientCopy';
@@ -25,12 +27,17 @@ export default function Home() {
   // Only accounts with the PATIENT role have a patient profile; staff-only accounts do not ask.
   const mine = useMyEntries(me.data?.roles.includes('PATIENT') ?? false);
   const live = (mine.data ?? []).filter((e) => LIVE_STATUSES.includes(e.status));
+  const { refetchInterval } = useRealtimeStatus();
+  // The count only; the hint for a new notification refetches it.
+  const notices = useQuery({ queryKey: notificationKeys.unread, queryFn: () => fetchNotifications(null), refetchInterval });
+  const unread = notices.data?.unread ?? 0;
   const [query, setQuery] = useState('');
   const search = () => router.push(query.trim() ? { pathname: '/search', params: { q: query.trim() } } : '/search');
 
   return (
     <Screen topInset title={name ? `Hello, ${name}` : 'Hello'} subtitle="Welcome to MediConnect.">
       <Notice tone="warning" message="In an emergency, call 911 or go to the nearest emergency room. MediConnect is not for emergencies." />
+      <Button label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} variant="secondary" onPress={() => router.push('/notifications')} />
       {me.data?.roles.includes('DOCTOR') ? (
         <Card title="Clinic day">
           <Text style={styles.body}>Check in or out, take a break, and see today’s shifts at your clinics.</Text>

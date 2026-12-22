@@ -1,5 +1,6 @@
 import { router, Stack, type Href } from 'expo-router';
 import { useEffect } from 'react';
+import { registerForPush } from '@/features/notifications/push';
 import { RealtimeProvider } from '@/features/realtime/RealtimeProvider';
 import { takePendingVisit } from '@/lib/pendingLink';
 import { useNavigationTheme, useTheme } from '@/theme/useTheme';
@@ -14,6 +15,11 @@ export default function AppLayout() {
     return () => clearTimeout(timer);
   }, []);
 
+  // Does nothing until the app has a push module (features/notifications/push).
+  useEffect(() => {
+    void registerForPush().catch(() => undefined);
+  }, []);
+
   const { colors } = useTheme();
   const nav = useNavigationTheme(colors);
   return (
@@ -21,6 +27,7 @@ export default function AppLayout() {
       <Stack screenOptions={{ ...nav.stack, headerBackButtonDisplayMode: 'minimal' }}>
         {/* The title names the back link on pushed screens ("MediConnect, back"), not the route group. */}
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'MediConnect' }} />
+        <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
         <Stack.Screen name="devices" options={{ title: 'Signed-in devices' }} />
         <Stack.Screen name="profile" options={{ title: 'Your profile' }} />
         <Stack.Screen name="contact" options={{ title: 'Contact details' }} />

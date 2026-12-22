@@ -99,6 +99,7 @@ src/app/
   (app)/hmo-cards/index.tsx   saved HMO cards, own and dependents', masked (GET/DELETE /patients/me/hmo-memberships)
   (app)/hmo-cards/new.tsx     add a card: listed HMO (GET /search/hmos, /hmos/{id}/plans) or "not listed" (POST /hmos/match, then /hmos/submissions)
   (app)/hmo-cards/[id].tsx    edit a card; only changed fields are sent (PATCH). The route holds the card id only
+  (app)/notifications.tsx     the user's inbox: newest first, "Show more", unread count, mark one or all read, open the visit, walk-in place or clinic day (GET /notifications, POST /notifications/{id}/read, /read-all)
   (app)/devices.tsx           signed-in devices (GET /auth/devices, DELETE /auth/devices/{id})
   (app)/directory/book/[doctorId].tsx  book an in-person visit: time, patient, hold with countdown (POST /availability/holds), self-pay or HMO card, confirm (POST /appointments)
   (app)/search.tsx            find a doctor (GET /search/doctors); open times today, tomorrow or on a chosen date up to 30 days ahead
@@ -114,7 +115,9 @@ Realtime (`RealtimeProvider`): every signed-in user gets the user channel (`pres
 
 A moved visit stays confirmed, and HMO never blocks a move. A read that a write waits on calls the API directly (not React Query `refetch()`, which pauses offline and would send the write on reconnect). A visit in view is shown again after sign-in if the stored session had expired. An HMO the register does not list stays visible with a warning and cannot be used to book (`hmo_not_on_register`). An unanswered cancel, move or answer is read back from the visit and can be resent with the same key.
 
-Visits refetch on any notification hint, reconnect, foreground and screen focus. There is no push registration or notification list yet.
+Visits refetch on any notification hint, reconnect, foreground and screen focus. The notification list and the unread count on home refetch on the same triggers. Nothing of them is stored on the device.
+
+Push: `features/notifications/push.ts` registers a token from a `PushTokenSource` after sign-in. There is no native push module yet, so the source has no token and nothing is sent.
 
 Booking: writes carry an Idempotency-Key, kept while an answer is unknown; an HMO visit is confirmed at once with coverage pending; a priced self-pay visit ends on "Payment needed", with a button to pay on the visit. An unanswered booking asks before the patient leaves; leaving releases the hold first (the server refuses that once it was booked) and never books just to find out; the booking screen lists upcoming visits with the same doctor (GET /appointments), so nothing is stored on the device.
 

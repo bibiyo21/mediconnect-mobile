@@ -56,6 +56,8 @@ export async function mockApi(page: Page, { signedIn, doctor = null }: { signedI
   );
   // The home tab reads the patient's own walk-in places (5.10); none by default, so every signed-in spec stays offline-safe.
   await page.route('**/api/v1/walk-ins/queue', (route) => route.fulfill(ok([])));
+  // The home tab reads the unread count (6M-6); an empty inbox by default.
+  await page.route(/\/api\/v1\/notifications(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: [], meta: { next_cursor: null, unread_count: 0 }, message: null }) }));
   await page.route('**/api/v1/auth/devices', (route) =>
     route.fulfill(ok([{ id: 'd1', platform: 'WEB', device_name: null, app_version: null, last_seen_at: '2026-11-18T00:15:00Z', created_at: '2026-11-18T00:14:00Z', current: true }])),
   );
