@@ -13,9 +13,12 @@ export { useSession };
 /** At start-up, and again from "Try again". */
 export const checkSession = () => session.restore(hasCookieSession);
 
+/** A tab hidden for longer than this is covered until the server answers: someone else may be looking now. */
+const LONG_HIDDEN_MS = 15 * 60_000;
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   // A browser that cannot send its tabs a message hides the page while it asks who is signed in.
-  const [cover, setCover] = useState<'loading' | 'unavailable' | null>(null);
+  const [cover, setCover] = useState<'loading' | 'unavailable' | 'refused' | null>(null);
   const { colors } = useTheme();
   /** Only the newest check may uncover the page: an older answer can predate the change. */
   const latest = useRef(0);
@@ -27,17 +30,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Signed in or out meanwhile, or no answer: leave the screen as it is.
       if (session.getState().signOutReason !== signOutReason || found === 'unanswered') return;
       await session.signOut(found === 'open' ? 'stillOpen' : 'endedHere');
+      // Noticed here only: the other tabs may still show what they read earlier.
+      if (found === 'ended') tellOtherTabs('changed');
       return;
     }
     if (status !== 'signedIn') return;
     const check = ++latest.current;
     if (hide) setCover('loading');
     const found = await recheckCookieSession();
+    // A newer check is running: this answer may predate the change it is asking about.
+    if (check !== latest.current) return;
     if (found === 'ended') await session.signOut('expired');
     // Another person's session: start over, so nothing of the previous one stays in memory.
     else if (found === 'otherAccount') window.location.reload();
+    else if (found === 'refused') setCover('refused');
     // Without an answer, a page that was covered stays covered.
-    else if (check === latest.current) setCover((shown) => (found === 'unanswered' && (hide || shown) ? 'unavailable' : null));
+    else setCover((shown) => (found === 'unanswered' && (hide || shown) ? 'unavailable' : null));
   };
 
   useEffect(() => {
@@ -53,8 +61,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // Only a phone can get here by throwing (secure storage); the web check reports "unavailable".
     checkSession().catch(() => session.signOut(null));
     if (Platform.OS !== 'web') return unsubscribe;
+    let hiddenSince: number | null = null;
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void recheck();
+      if (document.visibilityState === 'hidden') {
+        hiddenSince ??= Date.now();
+        return;
+      }
+      const long = hiddenSince !== null && Date.now() - hiddenSince >= LONG_HIDDEN_MS;
+      hiddenSince = null;
+      void recheck(long || !canTellTabs);
     };
     const unlisten = onTabNews((news) => {
       // Ran out, or someone signed in: cover the page and ask who it is, in every browser.
@@ -77,7 +92,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         <Modal visible transparent>
           {/* Opaque to the edges: nothing of the page behind may show. */}
           <View style={{ flex: 1, backgroundColor: colors.background }}>
-            <SessionCheck state={cover} onRetry={() => void recheck()} />
+            <SessionCheck state={cover} onRetry={() => void recheck(true)} />
           </View>
         </Modal>
       ) : null}

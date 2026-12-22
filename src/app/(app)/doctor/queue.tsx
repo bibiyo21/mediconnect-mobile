@@ -17,13 +17,16 @@ import { OverrideConfirm } from '@/features/walkins/OverrideConfirm';
 import { PriorityDialog } from '@/features/walkins/PriorityDialog';
 import { PRIORITY_REASON_LABELS, protectedWindowText, queueErrorMessage } from '@/features/walkins/copy';
 import { useBoard, useConsultation } from '@/features/walkins/hooks';
-import { keepsKey } from '@/features/booking/flow';
+import { inDoubt, keepsKey } from '@/features/booking/flow';
+import { actionMark, LANDED, MOVED_NOT_SENT, NOT_READ, QueueDoubt, SENT_AS_NEW } from '@/features/walkins/doubt';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { entryActions, type QueueAction } from '@/features/walkins/queueActions';
 import {
   callEntry,
   callNext,
   endConsultation,
+  fetchBoard,
+  fetchConsultation,
   interruptConsultation,
   noShowEntry,
   openQueue,
@@ -60,6 +63,8 @@ interface Job {
   intent: string;
   action: QueueAction | QueueLevelAction;
   entryId: string | null;
+  /** Call next: the queue whose head is called. */
+  queueId?: string;
   /** Pause and open: sent without a key. `run` then gets an empty string and ignores it. */
   keyless?: boolean;
   run: (key: string) => Promise<unknown>;
@@ -78,6 +83,9 @@ export default function DoctorQueue() {
   const { live } = useRealtimeStatus();
   const offline = useOffline();
   const [keys] = useState(() => new IntentKeys());
+  // Writes sent without a final answer: what the board showed when each was first pressed.
+  const [doubts] = useState(() => new Map<string, string>());
+  const [info, setInfo] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [priorityFor, setPriorityFor] = useState<WalkInEntry | null>(null);
   const [override, setOverride] = useState<{ entry: WalkInEntry; windowText: string } | null>(null);
@@ -101,29 +109,89 @@ export default function DoctorQueue() {
   }, [refetchPresence, refetchBoard, refetchConsultation, runningConsultationId]);
   useRefetchOnFocus(refetchAll);
 
+  /** The board and the consultation status as they are on the server now. Not `refetch()`: that pauses offline. */
+  async function readMark(job: Job): Promise<string> {
+    const fresh = await fetchBoard(clinicLocationId as string, doctorId as string);
+    queryClient.setQueryData(walkinKeys.board(clinicLocationId as string, doctorId as string), fresh);
+    const entry = fresh.queues.flatMap((q) => q.entries).find((e) => e.id === job.entryId);
+    let status = null;
+    if (entry?.status === 'IN_CONSULTATION' && entry.consultation_id) {
+      const read = await fetchConsultation(entry.consultation_id);
+      queryClient.setQueryData(walkinKeys.consultation(entry.consultation_id), read);
+      status = read.status;
+    }
+    return actionMark(fresh, job.queueId ?? null, job.entryId, status);
+  }
+
+  const forget = (intent: string) => {
+    doubts.delete(intent);
+    keys.settle(intent, false);
+  };
+
   const run = useMutation({
     mutationFn: async (job: Job) => {
-      if (job.keyless) return job.run('');
+      if (job.keyless) return void (await job.run(''));
+      const shown = actionMark(board.data, job.queueId ?? null, job.entryId, job.entryId === running?.id ? (consultation.data?.status ?? null) : null);
+      const lost = doubts.get(job.intent);
+      let sentAsNew = false;
+      if (lost !== undefined) {
+        const now = await readMark(job).catch(() => {
+          throw new QueueDoubt(NOT_READ);
+        });
+        if (now !== lost) {
+          forget(job.intent);
+          // Not yet on screen when pressed: the doctor decides again, on the list as it is.
+          if (now !== shown) throw new QueueDoubt(MOVED_NOT_SENT);
+          sentAsNew = true;
+        }
+      }
       const key = keys.keyFor(job.intent);
       try {
-        const result = await job.run(key);
-        keys.settle(job.intent, false);
-        return result;
+        await job.run(key);
+        forget(job.intent);
+        return sentAsNew;
       } catch (error) {
         // Keep the key while the answer is not final: a network failure may have reached the server, and
-        // IDEMPOTENCY_IN_PROGRESS means the first request is still running. The retry replays the same key.
-        keys.settle(job.intent, keepsKey(error));
+        // IDEMPOTENCY_IN_PROGRESS means the first request is still running. So do a 5xx, 401, 419, 429 and
+        // CONCURRENT_MODIFICATION (see keepsKey). The retry replays the same key, unless the board has moved.
+        if (!keepsKey(error)) {
+          forget(job.intent);
+          throw error;
+        }
+        const before = doubts.get(job.intent) ?? shown;
+        doubts.set(job.intent, before);
+        if (inDoubt(error)) {
+          // No answer to the read either: the next press reads again.
+          const now = await readMark(job).catch(() => before);
+          if (now !== before) {
+            forget(job.intent);
+            throw new QueueDoubt(LANDED);
+          }
+        }
         throw error;
       }
     },
-    onMutate: () => setNotice(null),
-    onSuccess: (_result, job) => {
+    onMutate: () => {
+      setNotice(null);
+      setInfo(null);
+    },
+    onSuccess: (sentAsNew, job) => {
+      // The queue has moved on: an earlier unanswered press is not this one any more.
+      for (const intent of [...doubts.keys()]) forget(intent);
+      if (sentAsNew) setInfo(SENT_AS_NEW);
       setPriorityFor(null);
       setOverride(null);
       void queryClient.invalidateQueries({ queryKey: ['walkin-board'] });
       if (job.consultationId) void queryClient.invalidateQueries({ queryKey: walkinKeys.consultation(job.consultationId) });
     },
     onError: (error, job) => {
+      if (error instanceof QueueDoubt) {
+        // Any open dialog was about the list as it was.
+        setPriorityFor(null);
+        setOverride(null);
+        setNotice(error.message);
+        return;
+      }
       setNotice(queueErrorMessage(error));
       if (error instanceof WalkInError && error.code === 'APPOINTMENT_WINDOW_PROTECTED' && job.overrideTarget && job.overrideTarget.priority_level !== 'NORMAL') {
         setOverride({ entry: job.overrideTarget, windowText: protectedWindowText(error) });
@@ -179,7 +247,7 @@ export default function DoctorQueue() {
 
   function onCallNext(queue: BoardQueue) {
     const head = queue.entries.find((e) => e.status === 'WAITING');
-    run.mutate({ intent: `call-next:${queue.id}`, action: 'callNext', entryId: null, run: (k) => callNext(queue.id, k), overrideTarget: head });
+    run.mutate({ intent: `call-next:${queue.id}`, action: 'callNext', entryId: null, queueId: queue.id, run: (k) => callNext(queue.id, k), overrideTarget: head });
   }
 
   if (presence.isPending || doctor.isPending || (clinicLocationId !== null && board.isPending)) {
@@ -224,6 +292,7 @@ export default function DoctorQueue() {
         </>
       ) : null}
       {notice && !noticeBeside ? <Notice tone="error" message={notice} /> : null}
+      {info ? <Notice tone="info" message={info} /> : null}
 
       {override ? (
         <OverrideConfirm

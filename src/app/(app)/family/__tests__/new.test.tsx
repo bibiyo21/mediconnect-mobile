@@ -3,7 +3,7 @@ import { ApiError } from '@mediconnect/api-client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { View } from 'react-native';
-import { addDependent } from '@/features/patients/api';
+import { addDependent, fetchDependents } from '@/features/patients/api';
 import AddFamilyMember from '../new';
 
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), replace: jest.fn(), canGoBack: () => true } }));
@@ -11,7 +11,7 @@ jest.mock('@/components/ui/Screen', () => {
   const { View: V } = jest.requireActual('react-native');
   return { Screen: ({ children }: { children: React.ReactNode }) => <V>{children}</V> };
 });
-jest.mock('@/features/patients/api', () => ({ addDependent: jest.fn() }));
+jest.mock('@/features/patients/api', () => ({ addDependent: jest.fn(), fetchDependents: jest.fn() }));
 
 const add = jest.mocked(addDependent);
 const refused = (status: number, errors: Record<string, string[]> = {}) => new ApiError(status, { success: false, message: 'Nope.', errors, code: 'X' } as never);
@@ -28,7 +28,10 @@ async function fillIn() {
   await act(async () => { fireEvent.press(screen.getByRole('checkbox')); });
 }
 
-beforeEach(() => add.mockReset());
+beforeEach(() => {
+  add.mockReset();
+  jest.mocked(fetchDependents).mockReset().mockResolvedValue([]);
+});
 afterEach(async () => { await cleanup(); });
 
 it('a refusal ends the attempt: the corrected form goes with a new key', async () => {
@@ -55,4 +58,14 @@ it.each([['no answer', new TypeError('Network request failed')], ['a 504', refus
   await tap('Try again');
   expect(add).toHaveBeenCalledTimes(3);
   for (const call of add.mock.calls) expect(call).toEqual(add.mock.calls[0]);
+});
+
+it('after an unknown outcome the family list is read again and shown before another add (review-6m5d m-2)', async () => {
+  add.mockRejectedValueOnce(refused(504));
+  jest.mocked(fetchDependents).mockResolvedValue([{ id: 'dep1', first_name: 'Lia', last_name: 'Sample', relationship: 'CHILD' } as never]);
+  await fillIn();
+  await tap('Add family member');
+  expect(await screen.findByText('Your family list now')).toBeTruthy();
+  expect(await screen.findByText('Lia Sample')).toBeTruthy();
+  expect(screen.getByText(/Check your family list before adding them again/)).toBeTruthy();
 });

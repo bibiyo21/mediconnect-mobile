@@ -28,6 +28,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
       await expect(page.getByText(/We do not know whether they were added/)).toBeVisible();
       await expect(page.getByLabel('First name', { exact: true })).not.toBeEditable();
+      // The list as the server has it now, before anyone adds again (review-6m5d m-2).
+      await expect(page.getByText('Your family list now')).toBeVisible();
       await expectNoHorizontalScroll(page);
       expect(await axeViolations(page)).toEqual([]);
 

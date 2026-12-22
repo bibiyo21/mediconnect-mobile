@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { View } from 'react-native';
 import * as walkinApi from '@/features/walkins/api';
 import { WalkInError } from '@/features/walkins/api';
+import { LANDED, MOVED_NOT_SENT, NOT_READ } from '@/features/walkins/doubt';
 import { usePresenceState } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import QueueScreen from '../queue';
@@ -359,5 +360,75 @@ describe('error copy on a refused call', () => {
       await tap(await screen.findByRole('button', { name: 'Call next patient' }));
     });
     expect(await screen.findByText('This queue is closed for today.')).toBeTruthy();
+  });
+});
+
+describe('a lost answer and the next press (review-6m5d m-1)', () => {
+  const ana = entry({ id: 'm1', label: 'A-60' });
+  const ben = entry({ id: 'm2', label: 'A-61', queue_number: 2 });
+  const lost = () => new WalkInError(504, { code: 'SERVER_ERROR', message: 'x' } as never);
+  const callNextButton = () => screen.getByRole('button', { name: 'Call next patient' });
+
+  it('says so when the call had worked, and the next press is a new call with a new key', async () => {
+    let entries = [ana, ben];
+    mocked.fetchBoard.mockImplementation(async () => board(entries));
+    mocked.callNext.mockImplementationOnce(async () => {
+      entries = [{ ...ana, status: 'CALLED' }, ben];
+      throw lost();
+    });
+    mocked.callNext.mockResolvedValueOnce({});
+    await renderScreen();
+    await tap(await screen.findByRole('button', { name: 'Call next patient' }));
+    expect(await screen.findByText(LANDED)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Recall A-60' })).toBeTruthy();
+
+    // Seen and finished; the next patient is a separate action.
+    entries = [ben];
+    await tap(callNextButton());
+    await waitFor(() => expect(mocked.callNext).toHaveBeenCalledTimes(2));
+    expect(mocked.callNext.mock.calls[1][1]).not.toBe(mocked.callNext.mock.calls[0][1]);
+  });
+
+  it('reads the queue before sending again: a change not yet on screen is shown and nothing is sent', async () => {
+    let entries = [ana, ben];
+    let down = false;
+    mocked.fetchBoard.mockImplementation(async () => {
+      if (down) throw new TypeError('Network request failed');
+      return board(entries);
+    });
+    mocked.callNext.mockImplementationOnce(async () => {
+      entries = [ben];
+      down = true;
+      throw lost();
+    });
+    mocked.callNext.mockResolvedValueOnce({});
+    await renderScreen();
+    await tap(await screen.findByRole('button', { name: 'Call next patient' }));
+    await waitFor(() => expect(mocked.callNext).toHaveBeenCalledTimes(1));
+
+    await tap(callNextButton());
+    expect(await screen.findByText(NOT_READ)).toBeTruthy();
+    expect(mocked.callNext).toHaveBeenCalledTimes(1);
+
+    down = false;
+    await tap(callNextButton());
+    expect(await screen.findByText(MOVED_NOT_SENT)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Call A-60' })).toBeNull();
+    expect(mocked.callNext).toHaveBeenCalledTimes(1);
+
+    await tap(callNextButton());
+    await waitFor(() => expect(mocked.callNext).toHaveBeenCalledTimes(2));
+    expect(mocked.callNext.mock.calls[1][1]).not.toBe(mocked.callNext.mock.calls[0][1]);
+  });
+
+  it('a queue that has not moved is retried with the same key', async () => {
+    mocked.fetchBoard.mockResolvedValue(board([ana, ben]));
+    mocked.callNext.mockRejectedValueOnce(lost()).mockResolvedValueOnce({});
+    await renderScreen();
+    await tap(await screen.findByRole('button', { name: 'Call next patient' }));
+    await waitFor(() => expect(mocked.callNext).toHaveBeenCalledTimes(1));
+    await tap(callNextButton());
+    await waitFor(() => expect(mocked.callNext).toHaveBeenCalledTimes(2));
+    expect(mocked.callNext.mock.calls[1][1]).toBe(mocked.callNext.mock.calls[0][1]);
   });
 });

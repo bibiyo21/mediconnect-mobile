@@ -198,6 +198,39 @@ test.describe('walk-in queue (mocked API)', () => {
     await expect(page.getByRole('button', { name: 'Call A-102', exact: true })).toBeDisabled();
     await context.setOffline(false);
   });
+
+  test('a call-next whose answer was lost says it worked, and the next press is a new call (review-6m5d m-1)', async ({ page }) => {
+    await mockDoctorDay(page, { presence: 'IN', board: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [mixedQueue()] } });
+    const keys: string[] = [];
+    let called = false;
+    await page.route('**/api/v1/walk-ins/queues/*/call-next', (route) => {
+      keys.push(route.request().headers()['idempotency-key']);
+      return route.fallback();
+    });
+    // The server does the work; the answer is lost on the way back.
+    await page.route('**/api/v1/walk-ins/queues/*/call-next', async (route) => {
+      if (called) return route.fallback();
+      called = true;
+      keys.push(route.request().headers()['idempotency-key']);
+      await page.evaluate(() => undefined);
+      return route.fulfill({ status: 504, contentType: 'text/html', body: '<p>gateway</p>' });
+    });
+    await page.route('**/api/v1/walk-ins/queue?**', (route) => {
+      if (!called) return route.fallback();
+      const queue = mixedQueue();
+      queue.entries = queue.entries.map((e) => (e.id === 'e2' ? { ...e, status: 'CALLED' } : e));
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, data: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [queue] }, meta: {}, message: null }) });
+    });
+    await openQueue(page);
+    await page.getByRole('button', { name: 'Call next patient', exact: true }).click();
+    await expect(page.getByText(/it looks like it went through/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Recall A-102', exact: true })).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    expect(await axeViolations(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Call next patient', exact: true }).click();
+    await expect.poll(() => keys.length).toBe(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
 });
 
 /*

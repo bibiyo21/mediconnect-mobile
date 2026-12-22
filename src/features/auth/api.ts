@@ -293,15 +293,16 @@ async function fetchSessionAccountId(): Promise<string | null> {
 
 /**
  * Web build, when the tab is shown again: the cookie may have ended, or changed hands, in another tab.
- * No answer ends nothing.
+ * No answer ends nothing, and nor does a refusal (403).
  */
-export async function recheckCookieSession(): Promise<'unchanged' | 'unanswered' | 'ended' | 'otherAccount'> {
+export async function recheckCookieSession(): Promise<'unchanged' | 'unanswered' | 'refused' | 'ended' | 'otherAccount'> {
   const shown = accountId;
   let now: string | null;
   try {
     now = await fetchSessionAccountId();
-  } catch {
-    return 'unanswered';
+  } catch (error) {
+    // 403: the server answered, and will not serve this account.
+    return error instanceof ApiError && error.status === 403 ? 'refused' : 'unanswered';
   }
   // Signed out or in here meanwhile: the answer is about an earlier session.
   if (accountId !== shown || session.getState().status !== 'signedIn') return 'unchanged';
