@@ -211,10 +211,21 @@ export async function requestAccountDeletion(currentPassword: string): Promise<s
   return data.deletion_scheduled_for;
 }
 
-/** Ends the session on the server, then locally even if the server call fails. */
+/**
+ * Ends the session.
+ * Phones delete their tokens at once, whether or not the server answered.
+ * Web build: the cookie is HttpOnly, so only the server can end it. Without its answer
+ * (success, or 401 for "no session left") this throws and the person stays signed in.
+ */
 export async function signOut(): Promise<void> {
-  try {
+  if (session.mode === 'cookie') {
     await prepareWrites();
+    const { response, error } = await api.POST('/auth/logout');
+    if (!response.ok && response.status !== 401) throw new ApiError(response.status, error);
+    await session.signOut('user');
+    return;
+  }
+  try {
     await api.POST('/auth/logout');
   } finally {
     await session.signOut('user');

@@ -71,6 +71,7 @@ Only public values go in `EXPO_PUBLIC_*`. They are compiled into the bundle and 
   - A refresh that finishes after the user signed out (or in again) is discarded and never written back to SecureStore.
 - **Auth endpoints never retry:** a 401 from login, register, refresh or MFA verify does not trigger refresh-and-retry.
 - **Web build:** the Sanctum session cookie (HttpOnly) plus `X-XSRF-TOKEN`. Nothing is written to `localStorage` or `sessionStorage`.
+- **Web sign-out** needs the server's answer (success or 401): the cookie is HttpOnly. Without one the person stays signed in, is told so and can retry. Phones delete their tokens at once.
 - **Sign-out** (by the user or on expiry) clears the React Query cache, so no account data outlives the session.
 - **In-memory only:** registration drafts, verification tokens and MFA challenge ids are held in memory (`RegistrationDraft` context). They are never put in route params, which would show in web URLs, and never persisted.
 - **MFA:** an account that must still set up MFA (a privileged role) is not signed in. The patient app has no MFA setup flow.

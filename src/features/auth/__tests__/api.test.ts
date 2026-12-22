@@ -1,4 +1,4 @@
-import { confirmContactChange, requestAccountDeletion, register, requestContactChangeCode, requestPasswordResetCode, resetPassword, signIn } from '../api';
+import { confirmContactChange, signOut, requestAccountDeletion, register, requestContactChangeCode, requestPasswordResetCode, resetPassword, signIn } from '../api';
 import { api, session } from '@/lib/api';
 
 jest.mock('@/lib/api', () => ({
@@ -167,5 +167,40 @@ describe('account deletion', () => {
 
     await expect(requestAccountDeletion('wrong')).rejects.toThrow('Validation failed');
     expect(session.signOut).not.toHaveBeenCalled();
+  });
+});
+
+describe('sign out', () => {
+  const answer = (status: number) => ({ error: status < 300 ? undefined : { code: 'X', message: 'm' }, response: new Response(null, { status }) });
+  const as = (mode: 'cookie' | 'token') => Object.assign(session, { mode });
+  beforeEach(() => jest.clearAllMocks());
+  afterAll(() => Object.assign(session, { mode: undefined }));
+
+  it.each([200, 401])('web: a %i answer signs out', async (status) => {
+    as('cookie');
+    jest.mocked(api.POST).mockResolvedValue(answer(status) as never);
+    await signOut();
+    expect(session.signOut).toHaveBeenCalledWith('user');
+  });
+
+  it.each([419, 500])('web: a %i answer keeps the person signed in', async (status) => {
+    as('cookie');
+    jest.mocked(api.POST).mockResolvedValue(answer(status) as never);
+    await expect(signOut()).rejects.toMatchObject({ status });
+    expect(session.signOut).not.toHaveBeenCalled();
+  });
+
+  it('web: no answer keeps the person signed in', async () => {
+    as('cookie');
+    jest.mocked(api.POST).mockRejectedValue(new TypeError('offline'));
+    await expect(signOut()).rejects.toThrow('offline');
+    expect(session.signOut).not.toHaveBeenCalled();
+  });
+
+  it('phone: drops its tokens even with no answer', async () => {
+    as('token');
+    jest.mocked(api.POST).mockRejectedValue(new TypeError('offline'));
+    await expect(signOut()).rejects.toThrow('offline');
+    expect(session.signOut).toHaveBeenCalledWith('user');
   });
 });

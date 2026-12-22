@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, LinkButton, Notice, Screen, StateView } from '@/components/ui';
 import { fetchMe, signOut } from '@/features/auth/api';
+import { session } from '@/lib/api';
 import { userMessage } from '@/lib/errors';
 import { space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
@@ -59,8 +60,9 @@ export default function Account() {
         <Button label="Signed-in devices" variant="secondary" onPress={() => router.push('/devices')} />
         <LinkButton label="Delete my account" onPress={() => router.push('/delete-account')} />
       </Card>
-      {logout.isError ? <Notice tone="error" message="You are signed out on this device. We could not reach the server to end the session there." /> : null}
-      <Button label="Sign out" variant="danger" onPress={() => logout.mutate()} loading={logout.isPending} />
+      {/* Only the web build can get here: phones sign out whatever the server says. */}
+      {logout.isError && session.mode === 'cookie' ? <Notice tone="error" message={`You are still signed in. ${userMessage(logout.error)}`} /> : null}
+      <Button label={logout.isError && session.mode === 'cookie' ? 'Try signing out again' : 'Sign out'} variant="danger" onPress={() => logout.mutate()} loading={logout.isPending} />
     </Screen>
   );
 }
