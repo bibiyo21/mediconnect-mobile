@@ -163,8 +163,13 @@ test('a refused or unanswered cancel is said beside the button, in view', async 
 
 test('a link opened while signed out is followed after sign-in, with a way back', async ({ page }) => {
   await mockVisits(page);
-  await page.route('**/api/v1/auth/me', (route) => route.fulfill(refuse(401, 'UNAUTHENTICATED')));
-  await page.route('**/api/v1/auth/login', (route) => route.fulfill(reply({ user: { id: 'u1', email: 'patient@example.test', roles: ['PATIENT'] }, device_id: 'd1', mfa: { setup_required: false } })));
+  // Signed out until the sign-in: from then on the server knows the browser.
+  let signedIn = false;
+  await page.route('**/api/v1/auth/me', (route) => (signedIn ? route.fallback() : route.fulfill(refuse(401, 'UNAUTHENTICATED'))));
+  await page.route('**/api/v1/auth/login', (route) => {
+    signedIn = true;
+    return route.fulfill(reply({ user: { id: 'u1', email: 'patient@example.test', roles: ['PATIENT'] }, device_id: 'd1', mfa: { setup_required: false } }));
+  });
   await page.goto('/appointments/ap1');
   await page.getByRole('button', { name: 'Sign in' }).click({ timeout: 45_000 });
   await page.getByLabel('Email or mobile number').fill('patient@example.test');
