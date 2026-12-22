@@ -257,7 +257,7 @@ test('a patient browses from home to a doctor, their fee and their clinic', asyn
   await page.getByRole('button', { name: 'Search', exact: true }).click({ timeout: 45_000 });
   await page.getByRole('link', { name: /Dr\. Ana Reyes/ }).click();
   await expect(page.getByText('₱650.00')).toBeVisible();
-  await expect(page.getByText('Booking through MediConnect is not available yet', { exact: false }).last()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Book a visit' }).last()).toBeVisible();
   await page.getByRole('link', { name: 'About Santos Family Clinic' }).click();
   await expect(page.getByRole('heading', { name: 'Santos Family Clinic', exact: true })).toBeVisible();
 });

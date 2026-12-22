@@ -44,6 +44,11 @@ export default function Account() {
           )}
         </Card>
       ) : null}
+      {me.data?.roles.includes('PATIENT') ? (
+        <Card title="Visits">
+          <Button label="My visits" variant="secondary" onPress={() => router.push('/appointments')} />
+        </Card>
+      ) : null}
       <Card title="Family">
         <Button label="Family members" variant="secondary" onPress={() => router.push('/family')} />
       </Card>

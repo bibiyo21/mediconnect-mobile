@@ -127,6 +127,7 @@ export default function BookVisit() {
   return (
     <Screen title={TITLE} subtitle={d.display_name}>
       {flow.message ? <Notice tone={flow.message.tone} message={flow.message.text} /> : null}
+      {flow.message?.text.includes('My visits') ? <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} /> : null}
       {offline ? <Notice tone="warning" message="You are offline. Connect to book." /> : null}
       <Text style={styles.meta}>In-person visits only. Online consultations cannot be booked yet. Times are in Philippine time and can change until you hold one.</Text>
       {open.length === 0 && !flow.holdUnknown ? (
@@ -206,6 +207,7 @@ function Review({ flow, hold, slot, doctorName, place, service, fee, patientName
   return (
     <Screen title="Check and book" subtitle={doctorName}>
       {flow.message ? <Notice tone={flow.message.tone} message={flow.message.text} /> : null}
+      {flow.bookUnknown ? <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} /> : null}
       <Countdown hold={hold} waiting={flow.busy || flow.bookUnknown} onExpired={flow.expire} />
       <Card title="Your visit">
         <Fact label="When" value={when(hold.starts_at)} />
@@ -269,7 +271,8 @@ function Result({ booked, note, onBack }: { booked: Appointment; note?: string; 
         <Fact label="Payment" value={booked.payer_type === 'HMO' ? 'HMO' : 'Self-pay'} />
       </Card>
       {booked.payer_type === 'HMO' ? <Notice tone="warning" message={COVERAGE_PENDING} /> : null}
-      <Button label="Back to doctor" onPress={onBack} />
+      <Button label="View this visit" onPress={() => router.replace({ pathname: '/appointments/[id]', params: { id: booked.id } })} />
+      <Button label="Back to doctor" variant="secondary" onPress={onBack} />
     </Screen>
   );
 }

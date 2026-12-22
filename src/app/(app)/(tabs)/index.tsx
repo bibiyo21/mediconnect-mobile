@@ -16,7 +16,7 @@ import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
  */
 const UPCOMING: readonly { icon: BrandIconName; title: string; body: string; phase: string }[] = [
   { icon: 'find-a-doctor', title: 'More search filters', body: 'Filter doctors by HMO and by available dates and times.', phase: 'Phases 4 and 7' },
-  { icon: 'book-appointment', title: 'Appointments', body: 'Book clinic visits and online consultations.', phase: 'Phases 4–6' },
+  { icon: 'book-appointment', title: 'Online consultations', body: 'Book online consultations.', phase: 'Phases 4–6' },
   { icon: 'hmo-coverage', title: 'HMO memberships', body: 'Save your HMO card details for faster booking.', phase: 'Phase 7' },
 ];
 
@@ -50,6 +50,12 @@ export default function Home() {
               </View>
             </View>
           ))}
+        </Card>
+      ) : null}
+      {me.data?.roles.includes('PATIENT') ? (
+        <Card title="My visits">
+          <Text style={styles.body}>See your booked visits and your family members’.</Text>
+          <Button label="Open my visits" variant="secondary" onPress={() => router.push('/appointments')} />
         </Card>
       ) : null}
       <Card title="Find a doctor">

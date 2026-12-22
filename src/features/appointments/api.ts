@@ -1,0 +1,53 @@
+/**
+ * The patient's visits (own and dependents'). Every value is the server's answer: fees, states, what may be done and
+ * what cancelling would do. Visits stay in memory only.
+ */
+import type { components } from '@mediconnect/api-client';
+import { take } from '@/features/walkins/api';
+import { api, prepareWrites } from '@/lib/api';
+
+export type Appointment = components['schemas']['AppointmentResource'];
+export type AppointmentDetail = components['schemas']['AppointmentDetailResource'];
+export type CancelBody = components['schemas']['CancelAppointmentRequest'];
+
+export type VisitView = 'upcoming' | 'past';
+/** `boundary` is fixed by the first page, so "Show more" continues the same list. */
+export type VisitPageParam = { boundary: string; cursor?: string } | null;
+export type VisitPage = { items: Appointment[]; next: VisitPageParam };
+
+/** A visit that has just started stays under Upcoming, where the patient looks for the reference code at the clinic. */
+const STARTED_LOOKBACK_MS = 2 * 60 * 60 * 1000;
+
+export async function fetchVisits(view: VisitView, param: VisitPageParam): Promise<VisitPage> {
+  const boundary = param?.boundary ?? new Date(Date.now() - STARTED_LOOKBACK_MS).toISOString();
+  const range = view === 'upcoming' ? { from: boundary } : { to: boundary, order: 'desc' as const };
+  const result = await api.GET('/appointments', { params: { query: { ...range, cursor: param?.cursor } } });
+  const items = take<Appointment[]>(result);
+  const meta = (result.data as { meta?: { next_cursor?: string | null } | string } | undefined)?.meta;
+  const cursor = typeof meta === 'object' ? meta.next_cursor : null;
+  return { items, next: cursor ? { boundary, cursor } : null };
+}
+
+export async function fetchVisit(id: string): Promise<AppointmentDetail> {
+  return take<AppointmentDetail>(await api.GET('/appointments/{id}', { params: { path: { id } } }));
+}
+
+export async function cancelVisit(id: string, body: CancelBody, idempotencyKey: string): Promise<void> {
+  await prepareWrites();
+  take(await api.POST('/appointments/{id}/cancel', { body, params: { path: { id }, header: { 'Idempotency-Key': idempotencyKey } } }));
+}
+
+/** Records the agreement only: nothing is charged and the visit does not change. */
+export async function consentSelfPay(coverageId: string, acceptedFee: number, idempotencyKey: string): Promise<void> {
+  await prepareWrites();
+  take(await api.POST('/hmos/coverage-checks/{id}/self-pay-consent', {
+    body: { consent: true, accepted_fee_amount: acceptedFee },
+    params: { path: { id: coverageId }, header: { 'Idempotency-Key': idempotencyKey } },
+  }));
+}
+
+export const visitKeys = {
+  all: ['appointments'] as const,
+  list: (view: VisitView) => ['appointments', 'list', view] as const,
+  one: (id: string) => ['appointments', 'one', id] as const,
+};

@@ -4,13 +4,13 @@ import type { Membership } from '@/features/hmo/api';
 
 export const HOLD_ENDED = 'Your hold on this time has ended. Please choose a time again.';
 export const UNKNOWN_HOLD = 'We do not know whether the time was held. Press "Try again"; it will not hold it twice.';
-export const CHECK_FIRST = 'Before booking again, check My appointments on the MediConnect website, or ask the clinic.';
+export const CHECK_FIRST = 'Before booking again, check My visits, or ask the clinic.';
 export const COVERAGE_PENDING =
   'Your visit is confirmed. Your HMO coverage is not confirmed yet: the clinic checks it before or at the visit. Bring your HMO card, because the clinic sees only its last 4 characters here.';
 export const COVERAGE_BEFORE_BOOKING =
   'If you book with an HMO card, your visit is confirmed at once, but your coverage is not: the clinic checks it before or at the visit. Booking is refused if the card, doctor or clinic cannot be used for that HMO.';
 export const PAYMENT_NEEDED =
-  'You do not have a visit yet: it is not confirmed until you pay. This app cannot take payment yet, and nothing was charged. Open My appointments on the MediConnect website (online payment may not work yet), or contact the clinic.';
+  'You do not have a visit yet: it is not confirmed until you pay. This app cannot take payment yet, and nothing was charged. It is listed in My visits. Pay on the MediConnect website (online payment may not work yet), or contact the clinic.';
 
 /**
  * Whether a retry must reuse the Idempotency-Key: the outcome is unknown (network, 5xx), the server released the key

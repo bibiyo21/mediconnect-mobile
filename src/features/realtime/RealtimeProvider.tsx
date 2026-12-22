@@ -3,6 +3,7 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import type { RealtimeClient, RealtimeConnectionState, WalkInEntryUpdatedHint } from '@mediconnect/api-client/realtime';
+import { visitKeys } from '@/features/appointments/api';
 import { fetchMe } from '@/features/auth/api';
 import { fetchMyDoctorProfile } from '@/features/doctors/api';
 import { presenceKeys } from '@/features/presence/keys';
@@ -37,8 +38,8 @@ const REAUTH_COOLDOWN_MS = 60_000;
  */
 const channelCountFor = (isDoctor: boolean) => (isDoctor ? 2 : 1);
 
-/** Query keys the signed-in screens share, refetched on reconnect, foreground and hints (the doctor's, then the patient's own walk-in). */
-const DATA_PREFIXES = [presenceKeys.me, presenceKeys.day, presenceKeys.previewPrefix, ['walkin-board'], ['walkin-entry'], ['walkin-join-preview'], myWalkinKeys.mine] as const;
+/** Query keys the signed-in screens share, refetched on reconnect, foreground and hints (the doctor's, then the patient's own walk-in and visits). */
+const DATA_PREFIXES = [presenceKeys.me, presenceKeys.day, presenceKeys.previewPrefix, ['walkin-board'], ['walkin-entry'], ['walkin-join-preview'], myWalkinKeys.mine, visitKeys.all] as const;
 
 /**
  * Held walk-in board versions per queue (queue_version is per queue, and queues are per day). Written here when a hint

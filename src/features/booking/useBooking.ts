@@ -3,7 +3,9 @@
  * Nothing is persisted and nothing about the patient goes into the route.
  */
 import { ApiError } from '@mediconnect/api-client';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { visitKeys } from '@/features/appointments/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { session } from '@/lib/api';
 import { userMessage } from '@/lib/errors';
@@ -16,6 +18,7 @@ export type Held = Hold & {
 };
 
 export function useBooking(refetchTimes: () => unknown) {
+  const queryClient = useQueryClient();
   const [keys] = useState(() => new IntentKeys());
   const [hold, setHold] = useState<Held | null>(null);
   const [booked, setBooked] = useState<Appointment | null>(null);
@@ -75,8 +78,9 @@ export function useBooking(refetchTimes: () => unknown) {
     try {
       const made = await bookAppointment(body, keys.keyFor(intent));
       keys.settle(intent, false);
-      if (leaving) setMessage({ tone: 'info', text: 'Your earlier request had booked this visit, so the time was not released. To give it up, cancel it on the MediConnect website.' });
+      if (leaving) setMessage({ tone: 'info', text: 'Your earlier request had booked this visit, so the time was not released. To give it up, cancel it in My visits.' });
       setBooked(made);
+      void queryClient.invalidateQueries({ queryKey: visitKeys.all });
     } catch (error) {
       keys.settle(intent, keepsKey(error));
       expired(error);

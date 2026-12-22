@@ -1,0 +1,121 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile } from './helpers';
+
+/** The patient's visits (6M-2). The API is mocked; synthetic data only. */
+const reply = (data: unknown, meta: object = {}) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta, message: null }) });
+const refuse = (status: number, code: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: false, code, message: 'Refused.', errors: {} }) });
+
+const summary = {
+  id: 'ap1', reference_code: 'MC-TEST-0001', status: 'CONFIRMED', consultation_type: 'IN_PERSON', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:20:00Z', timezone: 'Asia/Manila',
+  patient: { id: patientProfile.id, first_name: 'Lia', last_name: 'Reyes' }, doctor: { id: 'd1', display_name: 'Dr. Ana Reyes' },
+  location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' }, service: { id: 's1', name: 'Consultation' },
+  payer_type: 'HMO', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: null, cancelled_by_party: null, cancellation_reason: null, refund_eligibility: null,
+  needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false,
+};
+const detail = (over: object = {}) => ({
+  ...summary, history: [], allowed_actions: ['cancel'], reschedule_proposal: null, doctor_service_mode_id: 'm1',
+  cancellation_preview: { refund_eligibility: null, refund_request_amount: null, free_cancel_until: '2030-01-14T01:00:00Z' },
+  coverage: { id: 'cov1', status: 'UNAVAILABLE', loa_required: null, checked_at: null, self_pay_consented: false }, ...over,
+});
+
+async function mockVisits(page: Page, { list }: { list?: (route: Route) => unknown } = {}) {
+  const sent: { path: string; key: string | undefined; body: unknown }[] = [];
+  let current = detail();
+  await mockApi(page, { signedIn: true });
+  await page.route(/\/api\/v1\/appointments(\?.*)?$/, (route) => {
+    if (list) return list(route);
+    const url = new URL(route.request().url());
+    const past = url.searchParams.has('to');
+    return route.fulfill(reply(past ? [] : [summary], { next_cursor: null }));
+  });
+  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply(current)));
+  const record = (route: Route) => {
+    const r = route.request();
+    sent.push({ path: new URL(r.url()).pathname, key: r.headers()['idempotency-key'], body: r.postDataJSON() });
+  };
+  await page.route(/\/hmos\/coverage-checks\/cov1\/self-pay-consent$/, (route) => {
+    record(route);
+    current = detail({ coverage: { ...current.coverage, self_pay_consented: true } });
+    return route.fulfill(reply(current.coverage));
+  });
+  await page.route(/\/appointments\/ap1\/cancel$/, (route) => {
+    record(route);
+    current = detail({ status: 'CANCELLED', cancelled_by_party: 'PATIENT', allowed_actions: [], cancellation_preview: null });
+    return route.fulfill(reply(current));
+  });
+  return sent;
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`${scheme} mode`, () => {
+    test.use({ colorScheme: scheme });
+
+    test('from home to a visit: agree to pay, then cancel', async ({ page }) => {
+      const sent = await mockVisits(page);
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Open my visits' }).click({ timeout: 45_000 });
+      await expect(page.getByText('For Lia Reyes · Reference MC-TEST-0001')).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      expect(await axeViolations(page)).toEqual([]);
+
+      await page.getByRole('button', { name: 'View visit MC-TEST-0001' }).click();
+      await expect(page.getByText('HMO coverage: HMO could not be reached')).toBeVisible();
+      expect(await axeViolations(page)).toEqual([]);
+      await page.getByRole('button', { name: 'Pay the fee myself' }).click();
+      await expect(page.getByText('Tick the box to agree.')).toBeVisible();
+      expect(sent).toHaveLength(0);
+      await page.getByRole('checkbox', { name: 'I agree to pay ₱650.00 myself at the clinic.' }).click();
+      await page.getByRole('button', { name: 'Pay the fee myself' }).click();
+      await expect(page.getByText(/You agreed to pay ₱650.00 yourself/)).toBeVisible();
+
+      await page.getByRole('button', { name: 'Cancel visit' }).click();
+      await expect(page.getByText(/Cancelling will not open a refund request/)).toBeVisible();
+      await page.getByRole('radio', { name: 'I booked it by mistake' }).click();
+      await expectNoHorizontalScroll(page);
+      expect(await axeViolations(page)).toEqual([]);
+      await page.getByRole('button', { name: 'Yes, cancel it' }).click();
+      await expect(page.getByText('The visit was cancelled.')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Cancel visit' })).toHaveCount(0);
+      expect(sent.map((s) => s.body)).toEqual([{ consent: true, accepted_fee_amount: 65000 }, { reason: 'BOOKED_BY_MISTAKE', expected_refund_eligibility: null }]);
+      expect(sent.every((s) => Boolean(s.key))).toBe(true);
+    });
+  });
+}
+
+test('a link opens the visit, and an unknown one says so', async ({ page }) => {
+  await mockVisits(page);
+  await page.goto('/appointments/ap1');
+  await expect(page.getByText('Reference MC-TEST-0001', { exact: true })).toBeVisible({ timeout: 45_000 });
+  await page.route(/\/api\/v1\/appointments\/nope$/, (route) => route.fulfill(refuse(404, 'NOT_FOUND')));
+  await page.goto('/appointments/nope');
+  await expect(page.getByText('We could not find that visit.')).toBeVisible({ timeout: 45_000 });
+  expect(await axeViolations(page)).toEqual([]);
+});
+
+test('past visits are empty, a failed load can be retried, and offline is said', async ({ page, context }) => {
+  let fail = true;
+  await mockVisits(page, { list: (route) => route.fulfill(fail ? refuse(500, 'SERVER_ERROR') : reply([], { next_cursor: null })) });
+  await page.goto('/appointments');
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 45_000 });
+  fail = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('You have no upcoming visits.')).toBeVisible();
+  await page.getByRole('radio', { name: 'Past' }).click();
+  await expect(page.getByText('You have no past visits.')).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+  await context.setOffline(true);
+  await expect(page.getByText('You are offline. This may be out of date.')).toBeVisible();
+});
+
+test('show more follows the cursor', async ({ page }) => {
+  await mockVisits(page, {
+    list: (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get('cursor');
+      return route.fulfill(cursor ? reply([{ ...summary, id: 'ap2', reference_code: 'MC-TEST-0002' }], { next_cursor: null }) : reply([summary], { next_cursor: 'c2' }));
+    },
+  });
+  await page.goto('/appointments');
+  await page.getByRole('button', { name: 'Show more' }).click({ timeout: 45_000 });
+  await expect(page.getByText(/MC-TEST-0002/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0);
+});
