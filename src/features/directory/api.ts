@@ -28,7 +28,7 @@ export const fetchClinicDoctors = async (id: string) => unwrap(await api.GET('/c
 const LANGUAGES: Record<string, string> = { en: 'English', fil: 'Filipino', ceb: 'Cebuano', ilo: 'Ilocano', hil: 'Hiligaynon' };
 export const languageName = (code: string) => LANGUAGES[code] ?? code.toUpperCase();
 export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-export const BOOKING_NOTICE = 'Booking through MediConnect is not available yet. Contact the clinic directly to make an appointment.';
+export const BOOKING_NOTICE = 'You can book in-person visits from a doctor’s page. Online consultations cannot be booked yet.';
 
 /** One row per HMO with the places it is accepted at, each with its plan and approval-letter limits. */
 export function groupAcceptedHmos(rows: AcceptedHmo[], locations: { clinic_location_id: string; clinic_name: string; location_name: string }[]) {

@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ChoiceGroup, LinkButton, Notice, Screen, StateView } from '@/components/ui';
-import { BOOKING_NOTICE, fetchAcceptedHmos, fetchDoctor, fetchDoctorServices, groupAcceptedHmos, languageName, type PublicDoctor, type PublicService } from '@/features/directory/api';
+import { fetchAcceptedHmos, fetchDoctor, fetchDoctorServices, groupAcceptedHmos, languageName, type PublicDoctor, type PublicService } from '@/features/directory/api';
 import { useJoinPreview } from '@/features/walkins/patientHooks';
 import { fetchOpenTimes, type OpenTime } from '@/features/scheduling/api';
 import { formatManilaTime } from '@/features/scheduling/format';
@@ -29,7 +29,11 @@ export default function DirectoryDoctor() {
   return (
     <Screen title={d.display_name} subtitle={[d.professional_title, d.primary_specialty].filter(Boolean).join(' · ') || undefined}>
       {d.licence_verified ? <Notice tone="success" message="PRC licence checked by MediConnect." /> : null}
-      <Notice tone="info" message={BOOKING_NOTICE} />
+      {all.some((s) => s.consultation_type === 'IN_PERSON') ? (
+        <Button label="Book a visit" onPress={() => router.push({ pathname: '/directory/book/[doctorId]', params: { doctorId: d.id } })} />
+      ) : (
+        <Notice tone="info" message="Online booking through MediConnect is not available for this doctor yet. Contact the clinic directly." />
+      )}
       <Card title="About">
         <Text style={styles.body}>{d.biography ?? 'No biography yet.'}</Text>
         {d.specialties.length ? <Text style={styles.meta}>Specialties: {d.specialties.map((s) => `${s.name}${s.board_certified ? ' (board certified)' : ''}`).join(', ')}</Text> : null}
@@ -77,8 +81,7 @@ function AcceptedHmos({ doctorId, locations }: { doctorId: string; locations: Pu
 
 /**
  * Open times for the next two weeks (increment 4.10), from the advisory
- * availability read. Shown as text, not buttons: booking arrives in Phase 6,
- * and every time is confirmed by the clinic.
+ * availability read. Shown as text: a time is chosen on the booking screen.
  */
 function OpenTimes({ doctorId, places }: { doctorId: string; places: { key: string; label: string }[] }) {
   const styles = useThemedStyles(createStyles);
