@@ -19,6 +19,7 @@ export default function Welcome() {
         <Text style={styles.tagline}>Find doctors, book consultations and keep your care in one place.</Text>
       </View>
       {signOutReason === 'expired' ? <Notice tone="warning" message="Your session ended. Please sign in again." /> : null}
+      {signOutReason === 'unverified' ? <Notice tone="warning" message="We could not check your sign-in. You may still be signed in on this browser." /> : null}
       {signOutReason === 'deletionRequested' ? (
         <Notice tone="info" message={`Your account is scheduled for deletion${signOutDetail ? ` on ${formatManilaDate(signOutDetail)}` : ''}. To keep it, sign in before then.`} />
       ) : null}

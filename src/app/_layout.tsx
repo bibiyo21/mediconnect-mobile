@@ -2,10 +2,12 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PrivacyCover } from '@/components/PrivacyCover';
 import '@/lib/pendingLink';
 import { queryClient } from '@/lib/queryClient';
+import { SessionCheck } from '@/features/session/SessionCheck';
 import { SessionProvider, useSession } from '@/features/session/SessionProvider';
 import { useTheme, useNavigationTheme } from '@/theme/useTheme';
 
@@ -21,7 +23,9 @@ function RootNavigator() {
     if (status !== 'restoring') SplashScreen.hideAsync().catch(() => undefined);
   }, [status]);
 
-  if (status === 'restoring') return null;
+  // A phone waits behind the splash screen; the web build has none, so it says what it is doing.
+  if (status === 'restoring') return Platform.OS === 'web' ? <SessionCheck state="loading" /> : null;
+  if (status === 'unavailable') return <SessionCheck state="unavailable" />;
 
   const signedIn = status === 'signedIn';
   return (

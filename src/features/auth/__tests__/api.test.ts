@@ -39,8 +39,17 @@ describe('auth api', () => {
   it('does not sign in a privileged account that still needs MFA setup', async () => {
     jest.mocked(api.POST).mockResolvedValue(ok({ user, device_id: 'd1', mfa: { setup_required: true }, tokens: { access_token: 'limited', refresh_token: null } }) as never);
 
-    await expect(signIn('admin@example.test', 'pw')).resolves.toEqual({ kind: 'mfaSetupRequired' });
+    await expect(signIn('admin@example.test', 'pw')).resolves.toEqual({ kind: 'mfaSetupRequired', leftOpen: false });
     expect(session.signIn).not.toHaveBeenCalled();
+    // The limited session is ended with its own token (M-1 / m-1 of review-6m5).
+    expect(jest.mocked(api.POST).mock.calls[1]).toMatchObject(['/auth/logout', { headers: { Authorization: 'Bearer limited' } }]);
+  });
+
+  it.each([['cookie', true], ['token', false]] as const)('%s: an unanswered end of the limited session is left open only on the web', async (mode, leftOpen) => {
+    Object.assign(session, { mode });
+    jest.mocked(api.POST).mockResolvedValueOnce(ok({ user, device_id: 'd1', mfa: { setup_required: true } }) as never).mockRejectedValueOnce(new TypeError('offline'));
+    await expect(signIn('admin@example.test', 'pw')).resolves.toEqual({ kind: 'mfaSetupRequired', leftOpen });
+    Object.assign(session, { mode: undefined });
   });
 
   it('sends the displayed legal versions and normalizes a mobile number', async () => {

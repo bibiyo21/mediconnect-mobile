@@ -211,3 +211,31 @@ describe('SessionManager request cancellation (search, increment 3.6)', () => {
   });
 });
 
+
+describe('SessionManager (web cookie mode) start-up check', () => {
+  const manager = () => new SessionManager(API, jest.fn(), memoryStore(), 'cookie');
+
+  it.each([[true, 'signedIn'], [false, 'signedOut']] as const)('an answer of %s is %s', async (answer, status) => {
+    const session = manager();
+    await session.restore(async () => answer);
+    expect(session.getState().status).toBe(status);
+  });
+
+  it('a check without an answer is unavailable, not signed out, and can be repeated', async () => {
+    const session = manager();
+    await session.restore(async () => Promise.reject(new TypeError('offline')));
+    expect(session.getState().status).toBe('unavailable');
+    await session.restore(async () => true);
+    expect(session.getState().status).toBe('signedIn');
+  });
+
+  it('drops a late answer after "Sign in instead"', async () => {
+    const session = manager();
+    let answer!: (signedIn: boolean) => void;
+    const check = session.restore(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    await session.signOut('unverified');
+    answer(true);
+    await check;
+    expect(session.getState()).toEqual({ status: 'signedOut', signOutReason: 'unverified' });
+  });
+});

@@ -5,12 +5,14 @@ import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Button, LinkButton, Notice, Screen, TextField } from '@/components/ui';
 import { signIn } from '@/features/auth/api';
+import { MfaSetupNotice } from '@/features/auth/MfaSetupNotice';
 import { useRegistrationDraft } from '@/features/auth/RegistrationDraft';
 import { applyServerErrors } from '@/lib/forms';
 import { signInSchema, type SignInForm } from '@/lib/validation';
 
 export default function SignIn() {
   const [formError, setFormError] = useState<string | null>(null);
+  const [mfaSetup, setMfaSetup] = useState<{ leftOpen: boolean } | null>(null);
   const { draft, update } = useRegistrationDraft();
   // One-time notice (for example "password changed"), shown until the next action here.
   const notice = draft.signInNotice;
@@ -26,7 +28,7 @@ export default function SignIn() {
         update({ mfaChallengeId: result.challengeId });
         router.push('/mfa');
       }
-      if (result.kind === 'mfaSetupRequired') setFormError('This account needs two-step verification set up, which is not available in the patient app.');
+      if (result.kind === 'mfaSetupRequired') setMfaSetup({ leftOpen: result.leftOpen });
       // signedIn: the root navigator switches to the app.
     },
     onError: (error) => setFormError(applyServerErrors(error, setError, { identifier: 'identifier', password: 'password' })),
@@ -34,13 +36,14 @@ export default function SignIn() {
 
   const submit = handleSubmit((values) => {
     setFormError(null);
+    setMfaSetup(null);
     if (notice) update({ signInNotice: undefined });
     mutation.mutate(values);
   });
 
   return (
     <Screen title="Welcome back" subtitle="Sign in with your email address or mobile number.">
-      {notice && !formError ? <Notice tone="success" message={notice} /> : null}
+      {notice && !formError && !mfaSetup ? <Notice tone="success" message={notice} /> : null}
       <Controller
         control={control}
         name="identifier"
@@ -76,6 +79,7 @@ export default function SignIn() {
         )}
       />
       {formError ? <Notice tone="error" message={formError} /> : null}
+      {mfaSetup ? <MfaSetupNotice leftOpen={mfaSetup.leftOpen} /> : null}
       <Button label="Sign in" onPress={submit} loading={mutation.isPending} />
       <LinkButton
         label="Forgot your password?"

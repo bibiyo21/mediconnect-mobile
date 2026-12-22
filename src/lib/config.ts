@@ -26,3 +26,13 @@ export const REALTIME = {
   port: process.env.EXPO_PUBLIC_REVERB_PORT ? Number(process.env.EXPO_PUBLIC_REVERB_PORT) : undefined,
   scheme: process.env.EXPO_PUBLIC_REVERB_SCHEME === 'https' ? ('https' as const) : ('http' as const),
 };
+
+/** Time limit for a session check, a sign-out and other requests a person waits on. */
+export const REQUEST_TIMEOUT_MS = 10_000;
+
+/** AbortSignal.timeout() does not exist in React Native. */
+export function timeoutSignal(ms: number = REQUEST_TIMEOUT_MS): AbortSignal {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}

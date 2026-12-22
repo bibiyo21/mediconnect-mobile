@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Button, Notice, Screen, TextField } from '@/components/ui';
 import { completeMfa } from '@/features/auth/api';
+import { MfaSetupNotice } from '@/features/auth/MfaSetupNotice';
 import { useRegistrationDraft } from '@/features/auth/RegistrationDraft';
 import { applyServerErrors } from '@/lib/forms';
 import { mfaSchema, type CodeForm } from '@/lib/validation';
@@ -13,12 +14,13 @@ export default function Mfa() {
   const { draft } = useRegistrationDraft();
   const challenge = draft.mfaChallengeId;
   const [formError, setFormError] = useState<string | null>(null);
+  const [mfaSetup, setMfaSetup] = useState<{ leftOpen: boolean } | null>(null);
   const { control, handleSubmit, setError, formState } = useForm<CodeForm>({ resolver: zodResolver(mfaSchema), defaultValues: { code: '' } });
 
   const mutation = useMutation({
     mutationFn: (values: CodeForm) => completeMfa(challenge ?? '', values.code),
     onSuccess: (result) => {
-      if (result.kind === 'mfaSetupRequired') setFormError('This account needs two-step verification set up, which is not available in the patient app.');
+      if (result.kind === 'mfaSetupRequired') setMfaSetup({ leftOpen: result.leftOpen });
     },
     onError: (error) => setFormError(applyServerErrors(error, setError, { code: 'code' })),
   });
@@ -34,6 +36,7 @@ export default function Mfa() {
 
   const submit = handleSubmit((values) => {
     setFormError(null);
+    setMfaSetup(null);
     mutation.mutate(values);
   });
 
@@ -57,6 +60,7 @@ export default function Mfa() {
         )}
       />
       {formError ? <Notice tone="error" message={formError} /> : null}
+      {mfaSetup ? <MfaSetupNotice leftOpen={mfaSetup.leftOpen} /> : null}
       <Button label="Verify" onPress={submit} loading={mutation.isPending} />
     </Screen>
   );

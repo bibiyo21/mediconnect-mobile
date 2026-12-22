@@ -11,8 +11,8 @@
 import { Platform } from 'react-native';
 import { tokenStore, type StoredSession } from './tokenStore';
 
-export type SessionStatus = 'restoring' | 'signedOut' | 'signedIn';
-export type SignOutReason = 'user' | 'expired' | 'deletionRequested' | null;
+export type SessionStatus = 'restoring' | 'signedOut' | 'signedIn' | 'unavailable';
+export type SignOutReason = 'user' | 'expired' | 'deletionRequested' | 'unverified' | null;
 
 export interface SessionState {
   status: SessionStatus;
@@ -56,10 +56,23 @@ export class SessionManager {
     return () => this.listeners.delete(listener);
   };
 
-  /** Called once at app start, behind the splash screen. */
+  /**
+   * Called at app start, behind the splash screen, and again by "Try again".
+   * Web build: `signedInWithCookie` throws when the server gave no usable answer. That is not
+   * "signed out": the cookie may still open the account.
+   */
   async restore(signedInWithCookie: () => Promise<boolean>): Promise<void> {
     if (this.mode === 'cookie') {
-      this.setState({ status: (await signedInWithCookie()) ? 'signedIn' : 'signedOut', signOutReason: null });
+      this.setState({ status: 'restoring', signOutReason: null });
+      const generation = this.generation;
+      let status: SessionStatus;
+      try {
+        status = (await signedInWithCookie()) ? 'signedIn' : 'signedOut';
+      } catch {
+        status = 'unavailable';
+      }
+      // A sign-in or "Sign in instead" happened meanwhile: this answer is old.
+      if (generation === this.generation) this.setState({ status, signOutReason: null });
       return;
     }
 

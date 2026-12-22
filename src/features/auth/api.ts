@@ -5,7 +5,7 @@
 import { ApiError, unwrap, type components } from '@mediconnect/api-client';
 import Constants from 'expo-constants';
 import { api, prepareWrites, session } from '@/lib/api';
-import { LEGAL_VERSIONS } from '@/lib/config';
+import { LEGAL_VERSIONS, timeoutSignal } from '@/lib/config';
 import { deviceInfo } from '@/lib/device';
 import { isEmail, normalizeMobile } from '@/lib/validation';
 
@@ -25,7 +25,8 @@ interface SignedIn {
 export type SignInResult =
   | { kind: 'signedIn'; user: Account }
   | { kind: 'mfaRequired'; challengeId: string }
-  | { kind: 'mfaSetupRequired' };
+  /** leftOpen: web build only, the limited session could not be confirmed as ended. */
+  | { kind: 'mfaSetupRequired'; leftOpen: boolean };
 
 function device() {
   const info = deviceInfo();
@@ -37,11 +38,26 @@ export function contactField(contact: string): { email: string } | { mobile: str
   return isEmail(value) ? { email: value } : { mobile: normalizeMobile(value) };
 }
 
+/** Ends the server session a sign-in opened; false when it may still be open. */
+export async function endLimitedSession(accessToken: string | null = null): Promise<boolean> {
+  try {
+    await prepareWrites();
+    const { response } = await api.POST('/auth/logout', { signal: timeoutSignal(), ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}) });
+    // 401: there is no session left to end.
+    return response.ok || response.status === 401;
+  } catch {
+    return false;
+  }
+}
+
 async function completeSignIn(data: SignedIn): Promise<SignInResult> {
   if (data.mfa.setup_required) {
     // Privileged accounts must set up an authenticator first. That flow is not
-    // part of the patient app; the access token is limited to MFA setup anyway.
-    return { kind: 'mfaSetupRequired' };
+    // part of the patient app. The server has already opened a session limited to
+    // that setup, which needs no password again: end it before saying anything.
+    const ended = await endLimitedSession(data.tokens?.access_token ?? null);
+    // A phone discards the token here, so nothing is left to use.
+    return { kind: 'mfaSetupRequired', leftOpen: !ended && session.mode === 'cookie' };
   }
   await session.signIn(data.tokens ? { access_token: data.tokens.access_token, refresh_token: data.tokens.refresh_token, device_id: data.device_id } : null);
   return { kind: 'signedIn', user: data.user };
@@ -232,8 +248,13 @@ export async function signOut(): Promise<void> {
   }
 }
 
-/** Web build: is there a valid session cookie? */
+/**
+ * Web build: is there a valid session cookie? Only a 401 means no. Anything else
+ * without a success (429, 5xx, no network, no answer in time) throws.
+ */
 export async function hasCookieSession(): Promise<boolean> {
-  const result = await api.GET('/auth/me');
-  return result.response.ok;
+  const { response, error } = await api.GET('/auth/me', { signal: timeoutSignal() });
+  if (response.status === 401) return false;
+  if (!response.ok) throw new ApiError(response.status, error);
+  return true;
 }
