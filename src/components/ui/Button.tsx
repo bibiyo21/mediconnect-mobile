@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
+import type { ComponentRef, Ref } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { radius, size, space, typography } from '@/theme/tokens';
 import { useTheme, useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 
@@ -11,14 +12,16 @@ interface Props {
   accessibilityHint?: string;
   /** When the visible label repeats on one screen; start it with the visible label. */
   accessibilityLabel?: string;
+  ref?: Ref<ComponentRef<typeof View>>;
 }
 
-export function Button({ label, onPress, variant = 'primary', loading = false, disabled = false, accessibilityHint, accessibilityLabel }: Props) {
+export function Button({ label, onPress, variant = 'primary', loading = false, disabled = false, accessibilityHint, accessibilityLabel, ref }: Props) {
   const inactive = disabled || loading;
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}

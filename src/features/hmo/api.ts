@@ -13,7 +13,13 @@ export type MatchResult = { outcome: 'EXACT' | 'CANDIDATES' | 'NO_MATCH'; candid
 export type SubmitResult = { outcome: 'MATCHED' | 'SUBMITTED'; hmo: HmoOption | null; submission: { id: string } | null };
 
 export async function fetchCards(): Promise<Membership[]> {
-  return unwrap(await api.GET('/patients/me/hmo-memberships', { params: { query: { per_page: 100 } } }));
+  const all: Membership[] = [];
+  // Every page: a patient with dependents can hold more than the 100 one page carries.
+  for (let page = 1; ; page++) {
+    const rows = unwrap(await api.GET('/patients/me/hmo-memberships', { params: { query: { per_page: 100, page } } }));
+    all.push(...rows);
+    if (rows.length < 100) return all;
+  }
 }
 
 /** Verified organizations only, matched on names and aliases. An empty `q` lists them by name. */

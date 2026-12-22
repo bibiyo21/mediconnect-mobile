@@ -3,6 +3,7 @@ import { SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { PrivacyCover } from '@/components/PrivacyCover';
 import { queryClient } from '@/lib/queryClient';
 import { SessionProvider, useSession } from '@/features/session/SessionProvider';
 import { useTheme, useNavigationTheme } from '@/theme/useTheme';
@@ -41,6 +42,7 @@ export default function RootLayout() {
         <SessionProvider>
           <StatusBar style="auto" />
           <RootNavigator />
+          <PrivacyCover />
         </SessionProvider>
       </QueryClientProvider>
     </SafeAreaProvider>

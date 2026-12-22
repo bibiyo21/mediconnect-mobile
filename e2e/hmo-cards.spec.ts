@@ -36,13 +36,15 @@ test('adding a card: an unlisted name is matched first, the card is sent once an
   await page.goto('/hmo-cards');
   await page.getByRole('button', { name: 'Add a card' }).click({ timeout: 45_000 });
   await page.getByRole('button', { name: 'Save card' }).click();
-  await expect(page.getByText('Choose an HMO, or send us its name if it is not listed.')).toBeVisible();
+  // The first invalid field takes focus, so its message is on screen.
+  await expect(page.getByLabel('Find an HMO')).toBeFocused();
+  await expect(page.getByText('Choose an HMO, or send us its name if it is not listed.')).toBeInViewport();
 
   await page.getByRole('button', { name: 'My HMO is not listed' }).click();
   await page.getByLabel('HMO name, as written on your card').fill('Sampel Health');
   await page.getByRole('button', { name: 'Send for review' }).click();
   await page.getByRole('button', { name: 'Use Sample Health HMO' }).click();
-  await expect(page.getByText('is on our list, so we chose it for you', { exact: false })).toBeVisible();
+  await expect(page.getByText('You chose Sample Health HMO from our list.')).toBeVisible();
 
   await page.getByRole('radio', { name: 'Sample Gold' }).click();
   await page.getByLabel('Card number').fill('ZZ-9988-7766');
@@ -64,10 +66,25 @@ test('removing a card asks first', async ({ page }) => {
   await mockHmo(page);
   await page.goto('/hmo-cards');
   await page.getByRole('button', { name: /^Remove Sample Health HMO/ }).click({ timeout: 45_000 });
+  await expect(page.locator(':focus')).toContainText('Remove this card');
+  await page.getByRole('button', { name: 'Keep it' }).click();
+  await expect(page.getByRole('button', { name: /^Remove Sample Health HMO/ })).toBeFocused();
+  await page.getByRole('button', { name: /^Remove Sample Health HMO/ }).click();
   await expect(page.getByText('Past bookings keep their record of it', { exact: false })).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
   const request = page.waitForRequest((r) => r.method() === 'DELETE');
   await page.getByRole('button', { name: 'Yes, remove it' }).click();
   expect((await request).url()).toContain(CARD);
-  await expect(page.getByText('The card was removed.')).toBeVisible();
+  await expect(page.getByText('The card was removed.')).toBeInViewport();
+  await expect(page.locator(':focus')).toContainText('The card was removed.');
+});
+
+test('a save that fails offline says so where the patient is looking', async ({ page }) => {
+  await mockApi(page, { signedIn: true });
+  await mockHmo(page);
+  await page.goto(`/hmo-cards/${CARD}`);
+  await page.getByLabel('Name on the card').fill('Ana R. Reyes', { timeout: 45_000 });
+  await page.route(/\/api\/v1\/patients\/me\/hmo-memberships\/[^/?]+$/, (route) => route.abort('internetdisconnected'));
+  await page.getByRole('button', { name: 'Save card' }).click();
+  await expect(page.getByText('We could not reach MediConnect.', { exact: false })).toBeInViewport();
 });

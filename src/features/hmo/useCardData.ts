@@ -16,7 +16,9 @@ export function useCardData() {
   const retry = () => all.forEach((q) => void q.refetch());
 
   if (cards.data && profile.data && dependents.data) {
-    return { status: 'ready' as const, cards: cards.data, selfId: profile.data.id, dependents: dependents.data };
+    // A removed dependent's card can linger in the cached list; the server no longer allows anything with it.
+    const owners = new Set([profile.data.id, ...dependents.data.map((d) => d.id)]);
+    return { status: 'ready' as const, cards: cards.data.filter((c) => owners.has(c.patient_profile_id)), selfId: profile.data.id, dependents: dependents.data };
   }
   const failed = all.find((q) => q.isError);
   if (failed) return { status: 'error' as const, message: userMessage(failed.error), retry };

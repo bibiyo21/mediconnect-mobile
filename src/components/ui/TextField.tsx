@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ComponentRef, type Ref } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { radius, size, space, typography } from '@/theme/tokens';
 import { useTheme, useThemedStyles, type ThemeColors } from '@/theme/useTheme';
@@ -7,6 +7,8 @@ interface Props extends Omit<TextInputProps, 'style'> {
   label: string;
   error?: string;
   hint?: string;
+  /** Lets a form move focus to the first invalid field. */
+  ref?: Ref<ComponentRef<typeof TextInput>>;
 }
 
 /**

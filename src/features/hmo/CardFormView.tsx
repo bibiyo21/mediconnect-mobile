@@ -3,10 +3,12 @@ import { ApiError, newIdempotencyKey } from '@mediconnect/api-client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { Controller, useForm, useWatch, type Path } from 'react-hook-form';
 import { Button, ChoiceGroup, Notice, TextField } from '@/components/ui';
 import type { Dependent } from '@/features/patients/api';
 import { IntentKeys, keepsKey } from '@/features/walkins/idempotency';
+import { fieldErrors } from '@/lib/errors';
 import { applyServerErrors } from '@/lib/forms';
 import { formatDateInput } from '@/lib/validation';
 import { addCard, cardLabel, fetchPlans, updateCard, type Membership } from './api';
@@ -28,9 +30,11 @@ export function leaveForm(): void {
 /** The answer may or may not have been saved: the retry must replay the same key. */
 const inDoubt = (error: unknown) => keepsKey(error) || (error instanceof ApiError && error.status >= 500);
 
-export function CardFormView({ card, selfId, dependents, cards }: { card: Membership | null; selfId: string; dependents: Dependent[]; cards: Membership[] }) {
+export function CardFormView({ card: latest, selfId, dependents, cards }: { card: Membership | null; selfId: string; dependents: Dependent[]; cards: Membership[] }) {
+  // The card as it was when the form opened: a background refetch must not turn another device's change into an edit.
+  const [card] = useState(latest);
   const queryClient = useQueryClient();
-  const { control, handleSubmit, setValue, setError, getValues, formState } = useForm<CardForm>({
+  const { control, handleSubmit, setValue, setError, setFocus, getValues, formState } = useForm<CardForm>({
     resolver: zodResolver(cardSchema(card === null)),
     defaultValues: toForm(card, selfId),
   });
@@ -61,14 +65,21 @@ export function CardFormView({ card, selfId, dependents, cards }: { card: Member
         throw error;
       }
     },
-    onSuccess: async () => {
+    onSuccess: () => {
       setFlash('The card was saved.');
-      await queryClient.invalidateQueries({ queryKey: CARDS_KEY });
+      void queryClient.invalidateQueries({ queryKey: CARDS_KEY }); // not awaited: a slow reload must not hold the form
       leaveForm();
     },
     onError: (error) => {
       const general = applyServerErrors(error, setError, FIELD_MAP);
-      setFormError(!card && inDoubt(error) ? 'We do not know whether the card was saved. Press "Save card" again; it will not be saved twice.' : general);
+      const fields = fieldErrors(error);
+      const message = !card && inDoubt(error)
+        ? 'We do not know whether the card was saved. Press "Save card" again; it will not be saved twice.'
+        : (general ?? Object.values(fields).join(' '));
+      setFormError(message);
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
+      const invalid = Object.keys(fields).find((name) => FIELD_MAP[name]);
+      if (general === null && invalid) setFocus(FIELD_MAP[invalid]);
     },
   });
 
@@ -91,6 +102,7 @@ export function CardFormView({ card, selfId, dependents, cards }: { card: Member
       name={name}
       render={({ field }) => (
         <TextField
+          ref={field.ref}
           label={label}
           value={field.value}
           onChangeText={name.startsWith('valid_') ? (v) => field.onChange(formatDateInput(v)) : field.onChange}
@@ -115,19 +127,26 @@ export function CardFormView({ card, selfId, dependents, cards }: { card: Member
 
   return (
     <>
-      {formError ? <Notice tone="error" message={formError} /> : null}
       {card ? null : (
         <>
           {choice('patient_profile_id', 'Whose card is it?', [
             { value: selfId, label: 'Myself' },
             ...dependents.map((d) => ({ value: d.id, label: `${d.first_name} ${d.last_name}` })),
           ])}
-          <HmoPicker
-            hmoId={values.hmo_id}
-            submissionId={values.hmo_submission_id}
-            onChooseHmo={(id) => chooseHmo(id)}
-            onSubmitted={(id) => chooseHmo('', id)}
-            error={errors.hmo_id?.message}
+          {/* A Controller only so that a missing HMO moves focus to the search box. */}
+          <Controller
+            control={control}
+            name="hmo_id"
+            render={({ field }) => (
+              <HmoPicker
+                inputRef={field.ref}
+                hmoId={values.hmo_id}
+                submissionId={values.hmo_submission_id}
+                onChooseHmo={(id) => chooseHmo(id)}
+                onSubmitted={(id) => chooseHmo('', id)}
+                error={errors.hmo_id?.message}
+              />
+            )}
           />
         </>
       )}
@@ -135,7 +154,7 @@ export function CardFormView({ card, selfId, dependents, cards }: { card: Member
         ? choice('hmo_plan_id', 'Plan (optional)', [{ value: '', label: 'Not sure' }, ...plans.data.map((p) => ({ value: p.id, label: p.name }))])
         : null}
       {text('membership_number', card ? 'New card number (leave blank to keep it)' : 'Card number', { maxLength: 80, autoCorrect: false, spellCheck: false, autoCapitalize: 'characters' })}
-      {text('member_name', 'Name on the card', { maxLength: 200 })}
+      {text('member_name', 'Name on the card', { maxLength: 200, autoCorrect: false, autoCapitalize: 'words' })}
       {choice('relationship_to_principal', 'Relationship to the principal member (optional)', RELATIONSHIP_OPTIONS)}
       {dependentMember && offered.length > 0
         ? choice('principal_member_id', 'Principal member’s saved card (optional)', [
@@ -145,6 +164,8 @@ export function CardFormView({ card, selfId, dependents, cards }: { card: Member
         : null}
       {text('valid_from', 'Valid from (optional)', date)}
       {text('valid_until', 'Valid until (optional)', date)}
+      {/* Beside the button that was pressed: at the top of this long form it would be off screen. */}
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Save card" onPress={submit} loading={save.isPending} />
       <Button label="Cancel" variant="secondary" disabled={save.isPending} onPress={leaveForm} />
     </>

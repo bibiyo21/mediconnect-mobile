@@ -19,6 +19,13 @@ describe('card form', () => {
     expect(cardSchema(false).safeParse({ ...toForm(card, 'p1'), valid_until: '2027-02-30' }).success).toBe(false);
   });
 
+  it('accepts the dashes and full-width characters the server accepts', () => {
+    for (const membership_number of ['AB–1234', 'AB—1234', 'ＡＢ１２３４']) {
+      expect(cardSchema(false).safeParse({ ...toForm(card, 'p1'), membership_number }).success).toBe(true);
+    }
+    expect(cardSchema(false).safeParse({ ...toForm(card, 'p1'), membership_number: 'AB_1234' }).success).toBe(false);
+  });
+
   it('sends only what changed', () => {
     expect(toChanges(card, toForm(card, 'p1'), '')).toEqual({});
     expect(toChanges(card, { ...toForm(card, 'p1'), membership_number: ' 99887766 ', valid_until: '' }, '')).toEqual({ membership_number: '99887766', valid_until: null });
@@ -42,6 +49,6 @@ describe('card form', () => {
 
   it('never words an unlisted HMO as accredited', () => {
     expect(cardWarning(card)).toBeNull();
-    expect(cardWarning({ ...card, hmo: null, submission: { id: 's', submitted_name: 'X', status: 'PENDING', pending_review: true } })).toContain('not a listed or accredited');
+    expect(cardWarning({ ...card, hmo: null, submission: { id: 's', submitted_name: 'X', status: 'PENDING_REVIEW', pending_review: true } })).toContain('not a listed or accredited');
   });
 });

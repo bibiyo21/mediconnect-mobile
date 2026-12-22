@@ -25,7 +25,8 @@ export function cardSchema(adding: boolean) {
       hmo_submission_id: z.string(),
       hmo_plan_id: z.string(),
       membership_number: z.string().refine((v) => {
-        const bare = v.replace(/[\s-]/g, '');
+        // As the server reads it (MembershipNumber::from): full-width characters and any dash are accepted.
+        const bare = v.normalize('NFKC').replace(/[\s\p{Pd}]/gu, '');
         return bare === '' ? !adding && v.trim() === '' : /^[A-Za-z0-9]{4,40}$/.test(bare);
       }, adding ? 'Enter the card number: 4 to 40 letters or digits.' : 'Use 4 to 40 letters or digits, or leave it blank.'),
       member_name: z.string().trim().min(2, 'Enter the name on the card.').max(200),
