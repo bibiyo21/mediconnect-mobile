@@ -1,12 +1,13 @@
 import { newIdempotencyKey } from '@mediconnect/api-client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ChoiceGroup, Notice, Screen, StateView, TextField } from '@/components/ui';
 import { addOnlineAcceptance, endAcceptance, fetchAcceptances, type Acceptance, type NewAcceptance } from '@/features/acceptances/api';
-import { day, refusal, statusOf, UNKNOWN_END, UNKNOWN_SAVE } from '@/features/acceptances/copy';
+import { day, endQuestion, refusal, statusOf, UNKNOWN_END, UNKNOWN_SAVE } from '@/features/acceptances/copy';
 import { inDoubt, keepsKey } from '@/features/booking/flow';
 import { fetchMyDoctorProfile } from '@/features/doctors/api';
+import { focusElement } from '@/features/hmo/focus';
 import { fetchPlans, optionLabel, REGULATOR_WARNING, searchHmos, type HmoOption } from '@/features/hmo/api';
 import { useOffline } from '@/features/presence/hooks';
 import { isDate } from '@/features/scheduling/format';
@@ -42,29 +43,49 @@ function Content({ doctorId, status, rows, offline }: { doctorId: string; status
   const styles = useThemedStyles(createStyles);
   const queryClient = useQueryClient();
   const reload = () => queryClient.invalidateQueries({ queryKey: ['acceptances', doctorId] });
-  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  // The row is shown as the server now has it at once; the list is read again behind it.
+  const patch = (change: (all: Acceptance[]) => Acceptance[]) => queryClient.setQueryData<Acceptance[]>(['acceptances', doctorId], (all) => all && change(all));
+  const [notice, setNotice] = useState<{ id: string; tone: 'success' | 'error'; text: string } | null>(null);
   const [ending, setEnding] = useState<string | null>(null);
   const today = manilaToday(new Date());
+
+  // The pressed button is replaced or changed, so focus is moved by hand: to the question, back to the button, or to the result.
+  const [focusOn, setFocusOn] = useState<{ on: 'question' | 'button' | 'result'; id: string } | null>(null);
+  const focusTarget = useRef<ComponentRef<typeof View>>(null);
+  useEffect(() => {
+    if (focusOn) focusElement(focusTarget.current);
+  }, [focusOn]);
+  const isTarget = (on: 'question' | 'button' | 'result', id: string) => focusOn?.on === on && focusOn.id === id;
 
   const end = useMutation({
     networkMode: 'always', // offline fails at once with a message instead of waiting
     mutationFn: (a: Acceptance) => endAcceptance(doctorId, a.id),
-    onSuccess: async () => {
+    onSuccess: (_, a) => {
       setEnding(null);
-      setNotice({ tone: 'success', text: 'The acceptance was ended.' });
-      await reload();
+      setNotice({ id: a.id, tone: 'success', text: 'The acceptance was ended.' });
+      setFocusOn({ on: 'result', id: a.id });
+      patch((all) => all.map((row) => (row.id === a.id ? { ...row, expired: true } : row)));
+      void reload();
     },
-    onError: async (error) => {
-      setNotice({ tone: 'error', text: inDoubt(error) ? UNKNOWN_END : refusal(error) });
+    onError: (error, a) => {
+      setNotice({ id: a.id, tone: 'error', text: inDoubt(error) ? UNKNOWN_END : refusal(error) });
+      setFocusOn({ on: 'result', id: a.id });
       setEnding(null);
-      await reload();
+      void reload();
     },
   });
+
+  const result = notice ? (
+    <View ref={isTarget('result', notice.id) ? focusTarget : undefined} accessible tabIndex={-1}>
+      <Notice tone={notice.tone} message={notice.text} />
+    </View>
+  ) : null;
 
   return (
     <Screen title={TITLE} subtitle="HMOs you accept for online consultations. Your clinic adds in-person acceptance.">
       {offline ? <Notice tone="warning" message="You are offline. Connect to make changes." /> : null}
-      {notice ? <Notice tone={notice.tone} message={notice.text} /> : null}
+      {/* A row that left the list still gets its answer. */}
+      {notice && !rows.some((a) => a.id === notice.id) ? result : null}
       <Card title="Your online acceptance">
         {rows.length === 0 ? <StateView state="empty" message="You have not sent any HMO for online consultations." /> : null}
         {rows.map((a) => {
@@ -80,21 +101,32 @@ function Content({ doctorId, status, rows, offline }: { doctorId: string; status
               </Text>
               {a.hmo.regulator_not_listed ? <Notice tone="warning" message={REGULATOR_WARNING} /> : null}
               {a.verification_status === 'REJECTED' && a.review_note ? <Notice tone="error" message={`Reason: ${a.review_note}`} /> : null}
+              {notice?.id === a.id ? result : null}
               {!s.open ? null : ending === a.id ? (
                 <>
-                  <Text style={styles.body}>Patients will no longer see that you accept {name} online. To restore it you send it again.</Text>
+                  <View ref={isTarget('question', a.id) ? focusTarget : undefined} accessible tabIndex={-1}>
+                    <Text style={styles.body}>{endQuestion(a, name)}</Text>
+                  </View>
                   <Button label="Yes, end acceptance" variant="danger" loading={end.isPending} disabled={offline} onPress={() => end.mutate(a)} />
-                  <Button label="Keep it" variant="secondary" disabled={end.isPending} onPress={() => setEnding(null)} />
+                  <Button label="Keep it" variant="secondary" disabled={end.isPending} onPress={() => { setEnding(null); setFocusOn({ on: 'button', id: a.id }); }} />
                 </>
               ) : (
-                <Button label="End acceptance" accessibilityLabel={`End acceptance of ${what}`} variant="secondary" disabled={offline || end.isPending} onPress={() => { setNotice(null); setEnding(a.id); }} />
+                <Button ref={isTarget('button', a.id) ? focusTarget : undefined} label="End acceptance" accessibilityLabel={`End acceptance of ${what}`} variant="secondary" disabled={offline || end.isPending} onPress={() => { setNotice(null); setEnding(a.id); setFocusOn({ on: 'question', id: a.id }); }} />
               )}
             </View>
           );
         })}
       </Card>
       {status === 'VERIFIED' || status === 'ACTIVE' ? (
-        <AddForm doctorId={doctorId} offline={offline} today={today} onSent={reload} />
+        <AddForm
+          doctorId={doctorId}
+          offline={offline}
+          today={today}
+          onSent={(row) => {
+            if (row) patch((all) => [...all.filter((r) => r.id !== row.id), row]);
+            void reload();
+          }}
+        />
       ) : (
         <Notice tone="info" message="You can add HMO acceptance once your doctor profile is verified." />
       )}
@@ -104,7 +136,7 @@ function Content({ doctorId, status, rows, offline }: { doctorId: string; status
 
 const EMPTY: NewAcceptance = { hmoId: '', planId: '', loa: '', from: '', until: '' };
 
-function AddForm({ doctorId, offline, today, onSent }: { doctorId: string; offline: boolean; today: string; onSent: () => Promise<unknown> }) {
+function AddForm({ doctorId, offline, today, onSent }: { doctorId: string; offline: boolean; today: string; onSent: (row?: Acceptance) => void }) {
   const [form, setForm] = useState<NewAcceptance>(() => ({ ...EMPTY, from: today }));
   const [text, setText] = useState('');
   const q = useDebouncedValue(text.trim());
@@ -124,22 +156,23 @@ function AddForm({ doctorId, offline, today, onSent }: { doctorId: string; offli
     mutationFn: async (body: NewAcceptance) => {
       const intent = JSON.stringify(body);
       try {
-        await addOnlineAcceptance(doctorId, body, keys.keyFor(intent));
+        const row = await addOnlineAcceptance(doctorId, body, keys.keyFor(intent));
         keys.settle(intent, false);
+        return row;
       } catch (error) {
         keys.settle(intent, keepsKey(error));
         throw error;
       }
     },
-    onSuccess: async () => {
+    onSuccess: (row) => {
       setForm({ ...EMPTY, from: today });
       setChosen(null);
       setResult({ tone: 'success', text: 'Sent for review. Patients see it only after MediConnect verifies it.' });
-      await onSent();
+      onSent(row);
     },
-    onError: async (error) => {
+    onError: (error) => {
       setResult({ tone: 'error', text: inDoubt(error) ? UNKNOWN_SAVE : refusal(error) });
-      await onSent();
+      onSent();
     },
   });
 
@@ -188,6 +221,8 @@ function AddForm({ doctorId, offline, today, onSent }: { doctorId: string; offli
       <TextField label="Accepted from" value={form.from} onChangeText={(from) => set({ from })} hint="YYYY-MM-DD" autoCapitalize="none" error={errors.from} />
       <TextField label="Accepted until (optional)" value={form.until} onChangeText={(until) => set({ until })} hint="YYYY-MM-DD" autoCapitalize="none" error={errors.until} />
       {result ? <Notice tone={result.tone} message={result.text} /> : null}
+      {/* The fields may be far above: what is missing is repeated beside the button that was pressed. */}
+      {Object.keys(errors).length > 0 ? <Notice tone="error" message={`Not sent. ${Object.values(errors).join(' ')}`} /> : null}
       <Button label="Send for review" onPress={submit} loading={send.isPending} disabled={offline || !plansReady} />
     </Card>
   );

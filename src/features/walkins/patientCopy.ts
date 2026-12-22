@@ -9,14 +9,14 @@ import type { JoinPreview, MyEntry } from './patientApi';
 
 export const ESTIMATE_NOTE = 'This is an estimate, not a guarantee.';
 export const MAY_NOT_BE_SERVED = 'You may not be served today.';
-export const HMO_NOTE = 'HMO coverage is confirmed by the clinic. The name you type is not checked by MediConnect.';
+export const HMO_NOTE = 'Only the clinic can confirm HMO coverage. The name you type is not checked by MediConnect.';
 export const SAVED_CARD_NOTE = 'The clinic checks this card. Your coverage is not confirmed until the clinic says so. Bring the card: the clinic sees only its last 4 characters here.';
 export const TYPE_NAME_INSTEAD = 'Type the HMO name instead';
 export const CARDS_FAILED = 'Your saved cards could not load. You can still type the HMO name, or pay yourself.';
 /** A refused card never stops the join: the other ways stay on the form. */
 export const cardRefusedText = (reason: string) => `${reason.replace(/ You can still book and pay for the visit yourself\./, '')} You are not in the queue yet. Choose another card, type the HMO name, or pay yourself.`;
 
-/** The clinic's answer for a saved card, as it affects a walk-in. Only VERIFIED says confirmed; no answer ever costs the place. */
+/** The clinic's answer for a saved card, while the place is live. Only VERIFIED says confirmed; no answer ever costs the place. */
 export const WALKIN_COVERAGE: Record<NonNullable<MyEntry['coverage']>['status'], string> = {
   NOT_CHECKED: 'HMO coverage: not confirmed. The clinic has not checked it. Bring your HMO card.',
   PENDING: 'HMO coverage: not confirmed yet. The clinic checks it. Bring your HMO card.',
@@ -25,6 +25,22 @@ export const WALKIN_COVERAGE: Record<NonNullable<MyEntry['coverage']>['status'],
   UNAVAILABLE: 'HMO coverage: the clinic could not reach your HMO, so it is not confirmed. You keep your place and can pay at the clinic yourself.',
   EXPIRED: 'HMO coverage: not confirmed. The check is closed without an answer. Ask the clinic.',
 };
+
+type CoverageStatus = NonNullable<MyEntry['coverage']>['status'];
+
+const OPEN_QUESTIONS = 'Ask the clinic about anything still open.';
+
+/** A skipped place is not kept until the desk puts it back, and an ended one has nothing left to check or bring. */
+export function walkinCoverageText(status: MyEntry['status'], coverage: CoverageStatus): string {
+  if (status === 'SKIPPED') return WALKIN_COVERAGE[coverage].replace('You keep your place and can', 'You can');
+  if (status === 'REGISTERED' || status === 'WAITING' || status === 'CALLED' || status === 'IN_CONSULTATION') return WALKIN_COVERAGE[coverage];
+  const recorded: Partial<Record<CoverageStatus, string>> = {
+    VERIFIED: 'the clinic had recorded it as confirmed',
+    REJECTED: 'the clinic could not confirm it',
+    UNAVAILABLE: 'the clinic could not reach your HMO, so it was not confirmed',
+  };
+  return `HMO coverage: ${recorded[coverage] ?? 'it was not confirmed'}. ${OPEN_QUESTIONS}`;
+}
 
 export const FEE_NOTE = 'Paid at the clinic. Nothing is charged in the app, and the clinic sets the final charge.';
 export const PRIVACY_NOTE = 'The clinic sees your name and queue number so it can call you.';
@@ -87,7 +103,7 @@ export function joinOutcome(error: unknown): JoinOutcome {
       return { kind: 'screen', title: 'The queue is full', message: 'The queue has reached its limit for today. You can ask the clinic when you arrive.' };
     case 'ENTRY_ALREADY_LIVE': {
       const entryId = error.errors.entry_id?.[0];
-      return { kind: 'screen', title: 'You are already in this queue', message: 'This person already has a place in line. Open it to see where it stands.', entryId };
+      return { kind: 'screen', title: 'You are already in this queue', message: 'This person already has a place in line, with the way to pay chosen when it was made. Open it to see where it stands.', entryId };
     }
     case 'DAILY_LIMIT_REACHED':
       return {

@@ -107,7 +107,7 @@ test.describe('join screen', () => {
     const fx = await mockPatientWalkIn(page);
     await openJoin(page);
     await page.getByRole('radio', { name: 'I have an HMO', exact: true }).click();
-    await expect(page.getByText('HMO coverage is confirmed by the clinic. The name you type is not checked by MediConnect.')).toBeVisible();
+    await expect(page.getByText('Only the clinic can confirm HMO coverage. The name you type is not checked by MediConnect.')).toBeVisible();
     await page.getByRole('button', { name: 'Join queue', exact: true }).click();
     await expect(page.getByText(/Enter the HMO name as printed on your card/)).toBeVisible();
     expect(count(fx, 'POST /walk-ins')).toBe(0);

@@ -83,12 +83,24 @@ export default function JoinWalkIn() {
 
   const fee = p.fee;
   const feeText = fee && fee.currency === 'PHP' ? (fee.amount === 0 ? 'The listed fee is free.' : `Listed fee: ₱${centavosToPesos(fee.amount)}.`) : null;
-  const usable = (cards.data ?? []).filter((c) => c.patient_profile_id === chosen && !cardBlocked(c, p.local_date));
+  const mine = (cards.data ?? []).filter((c) => c.patient_profile_id === chosen);
+  const usable = mine.filter((c) => !cardBlocked(c, p.local_date));
+  const blocked = mine.filter((c) => cardBlocked(c, p.local_date));
   // Another patient, or a card that became unusable, leaves nothing chosen.
   const cardId = payer === 'HMO' && usable.some((c) => c.id === card) ? card : '';
   const hmoError = payer === 'HMO' && !cardId && tried && hmoName.trim().length < 2 ? 'Enter the HMO name as printed on your card (at least 2 letters).' : undefined;
   const needsAck = p.requires_late_risk_acknowledgement || outcome?.kind === 'late_risk';
   const ackError = needsAck && tried && !ack ? 'Tick this box to join.' : undefined;
+
+  // What was typed or picked belongs to one person: it is never carried to the next.
+  const choosePerson = (next: string) => {
+    if (next === chosen) return;
+    setWho(next);
+    setHmoName('');
+    setCard('');
+    setOutcome(null);
+    setTried(false);
+  };
 
   const submit = async () => {
     setTried(true);
@@ -125,7 +137,7 @@ export default function JoinWalkIn() {
         ))}
       </Card>
       <Card title="Who is joining?">
-        <ChoiceGroup<string> label="Patient" variant="list" value={chosen} onChange={setWho} options={people} />
+        <ChoiceGroup<string> label="Patient" variant="list" value={chosen} onChange={choosePerson} options={people} />
       </Card>
       <Card title="Payment at the clinic">
         <Text style={styles.body}>{feeText ?? 'The clinic will tell you the fee.'}</Text>
@@ -156,6 +168,11 @@ export default function JoinWalkIn() {
             options={[...usable.map((c) => ({ value: c.id, label: cardLabel(c) })), { value: '', label: TYPE_NAME_INSTEAD }]}
           />
         ) : null}
+        {payer === 'HMO'
+          ? blocked.map((c) => (
+              <Text key={c.id} style={styles.meta}>{cardLabel(c)} cannot be used: {cardBlocked(c, p.local_date)}.</Text>
+            ))
+          : null}
         {cardId ? <Text style={styles.meta}>{SAVED_CARD_NOTE}</Text> : null}
         {payer === 'HMO' && !cardId ? (
           <TextField label="HMO name on your card" value={hmoName} onChangeText={setHmoName} error={hmoError} maxLength={120} autoCapitalize="words" hint="Just the name. Do not type your card or member number." />

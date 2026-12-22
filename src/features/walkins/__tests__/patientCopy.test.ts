@@ -1,6 +1,6 @@
 import { ApiError } from '@mediconnect/api-client';
 import { WalkInError } from '../api';
-import { joinOutcome, previewRefusalText, previewWaitLines, STATUS_BODY, STATUS_HEADLINE, waitLines, rangeText, ESTIMATE_NOTE, MAY_NOT_BE_SERVED, refusalText } from '../patientCopy';
+import { joinOutcome, previewRefusalText, previewWaitLines, STATUS_BODY, STATUS_HEADLINE, waitLines, rangeText, ESTIMATE_NOTE, MAY_NOT_BE_SERVED, refusalText, HMO_NOTE, walkinCoverageText, WALKIN_COVERAGE } from '../patientCopy';
 
 const err = (code: string, extra: { reason_code?: string; errors?: Record<string, string[]> } = {}) =>
   new WalkInError(409, { success: false, message: 'server text', errors: extra.errors ?? {}, code, reason_code: extra.reason_code } as never);
@@ -76,5 +76,22 @@ describe('copy never overstates', () => {
   it('no status line promises a time, coverage or that the doctor will see the patient', () => {
     const all = [...Object.values(STATUS_HEADLINE), ...Object.values(STATUS_BODY)].join(' ').toLowerCase();
     expect(all).not.toMatch(/guarantee|covered|accredit|will be seen|exactly/);
+  });
+
+  it('coverage lines never promise coverage, and only VERIFIED speaks of a confirmation as given', () => {
+    const statuses = ['REGISTERED', 'WAITING', 'CALLED', 'IN_CONSULTATION', 'SKIPPED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'] as const;
+    for (const key of Object.keys(WALKIN_COVERAGE) as (keyof typeof WALKIN_COVERAGE)[]) {
+      for (const status of statuses) {
+        const text = walkinCoverageText(status, key).toLowerCase();
+        expect(text).not.toMatch(/guarantee|covered|accredit/);
+        if (key !== 'VERIFIED') expect(text).not.toContain('as confirmed');
+        if (status === 'SKIPPED' || status === 'COMPLETED' || status === 'CANCELLED' || status === 'NO_SHOW') expect(text).not.toContain('keep your place');
+      }
+    }
+  });
+
+  it('the HMO note cannot be read as already confirmed, and a second join says the first payment choice stays', () => {
+    expect(HMO_NOTE.startsWith('Only the clinic can confirm HMO coverage.')).toBe(true);
+    expect(joinOutcome(err('ENTRY_ALREADY_LIVE'))).toMatchObject({ message: expect.stringContaining('way to pay chosen when it was made') });
   });
 });

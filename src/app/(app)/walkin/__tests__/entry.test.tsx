@@ -9,6 +9,7 @@ import { View } from 'react-native';
 import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import * as patientApi from '@/features/walkins/patientApi';
+import { WALKIN_COVERAGE } from '@/features/walkins/patientCopy';
 import EntryScreen from '../[id]';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn() }, useLocalSearchParams: () => ({ id: 'en1' }) }));
@@ -178,5 +179,34 @@ describe('cancel', () => {
     await tap(screen.getByRole('button', { name: 'Yes, leave the queue' }));
     const [first, second] = mocked.cancelMyEntry.mock.calls;
     expect(first[1]).toBe(second[1]);
+  });
+});
+
+describe('HMO coverage on the place (review-7m4 M-1, m-6)', () => {
+  const covered = (status: patientApi.MyEntry['status'], coverage: NonNullable<patientApi.MyEntry['coverage']>['status']) =>
+    entry({ status, estimate: null, payer_type: 'HMO', coverage: { status: coverage, hmo_name: 'Sample HMO' } as never });
+  const line = () => screen.getByText(/^HMO coverage:/).props.children as string;
+
+  it.each([
+    ['CANCELLED', 'REJECTED', 'HMO coverage: the clinic could not confirm it. Ask the clinic about anything still open.'],
+    ['COMPLETED', 'PENDING', 'HMO coverage: it was not confirmed. Ask the clinic about anything still open.'],
+    ['NO_SHOW', 'NOT_CHECKED', 'HMO coverage: it was not confirmed. Ask the clinic about anything still open.'],
+    ['COMPLETED', 'VERIFIED', 'HMO coverage: the clinic had recorded it as confirmed. Ask the clinic about anything still open.'],
+  ] as const)('an ended place (%s, %s) promises no place and asks for no card', async (status, coverage, text) => {
+    mocked.fetchMyEntry.mockResolvedValue(covered(status, coverage));
+    await renderScreen();
+    expect(line()).toBe(text);
+  });
+
+  it('a skipped place is not promised back', async () => {
+    mocked.fetchMyEntry.mockResolvedValue(covered('SKIPPED', 'REJECTED'));
+    await renderScreen();
+    expect(line()).toBe('HMO coverage: the clinic could not confirm it. You can pay at the clinic yourself.');
+  });
+
+  it.each(['REJECTED', 'UNAVAILABLE', 'VERIFIED', 'EXPIRED'] as const)('a live place shows the %s answer', async (coverage) => {
+    mocked.fetchMyEntry.mockResolvedValue(covered('WAITING', coverage));
+    await renderScreen();
+    expect(line()).toBe(WALKIN_COVERAGE[coverage]);
   });
 });

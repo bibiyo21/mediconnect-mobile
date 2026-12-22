@@ -72,7 +72,7 @@ describe('join form', () => {
     expect(screen.queryByLabelText('HMO name on your card')).toBeNull();
     await tap(screen.getByRole('radio', { name: 'I have an HMO' }));
     expect(screen.getByLabelText('HMO name on your card')).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'I have an HMO' }).props.accessibilityHint).toBe('HMO coverage is confirmed by the clinic. The name you type is not checked by MediConnect.');
+    expect(screen.getByRole('radio', { name: 'I have an HMO' }).props.accessibilityHint).toBe('Only the clinic can confirm HMO coverage. The name you type is not checked by MediConnect.');
   });
 
   it('shows the listed fee from the {amount, currency} wire shape, and no peso figure for another currency', async () => {
@@ -254,5 +254,50 @@ describe('a saved HMO card', () => {
     await act(async () => { fireEvent.changeText(screen.getByLabelText('HMO name on your card'), 'Sample HMO'); });
     await join();
     expect(mocked.joinQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('a typed HMO name does not follow the next person chosen', async () => {
+    mocked.joinQueue.mockResolvedValue(entry);
+    await renderScreen();
+    await chooseHmo();
+    await act(async () => { fireEvent.changeText(screen.getByLabelText('HMO name on your card'), 'Sample HMO'); });
+    await tap(screen.getByRole('radio', { name: 'Lia Reyes' }));
+    expect(screen.getByLabelText('HMO name on your card').props.value).toBe('');
+    await join();
+    expect(mocked.joinQueue).not.toHaveBeenCalled();
+  });
+
+  it('a chosen card does not follow the next person, nor come back with the first', async () => {
+    jest.mocked(fetchCards).mockResolvedValue([card()] as never);
+    mocked.joinQueue.mockResolvedValue(entry);
+    await renderScreen();
+    await chooseHmo();
+    await tap(cardRadio());
+    await tap(screen.getByRole('radio', { name: 'Lia Reyes' }));
+    expect(screen.queryByRole('radio', { name: /Sample HMO/ })).toBeNull();
+    await tap(screen.getByRole('radio', { name: 'Me (Ana Reyes)' }));
+    expect(cardRadio().props.accessibilityState.checked).toBe(false);
+  });
+
+  it('a lost answer keeps the key for the same card and takes a new one once the card changes', async () => {
+    jest.mocked(fetchCards).mockResolvedValue([card(), card({ id: 'c2', membership_number_masked: '••••9999' })] as never);
+    mocked.joinQueue.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(entry);
+    await renderScreen();
+    await chooseHmo();
+    await tap(cardRadio());
+    await join();
+    await join();
+    await tap(screen.getByRole('radio', { name: 'Sample HMO · ••••9999' }));
+    await join();
+    const [first, second, third] = mocked.joinQueue.mock.calls;
+    expect(second[1]).toBe(first[1]);
+    expect(third[1]).not.toBe(first[1]);
+  });
+
+  it('says why a saved card cannot be used', async () => {
+    jest.mocked(fetchCards).mockResolvedValue([card({ valid_until: '2026-11-01' })] as never);
+    await renderScreen();
+    await chooseHmo();
+    expect(screen.getByText('Sample HMO · ••••4321 cannot be used: it has expired by that date.')).toBeTruthy();
   });
 });

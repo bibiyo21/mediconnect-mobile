@@ -10,7 +10,7 @@ async function open(page: Page, doctor: 'VERIFIED' | 'REGISTERED' = 'VERIFIED') 
   const state = await mockAcceptances(page);
   await page.goto('/doctor/hmos');
   await expect(page.getByRole('heading', { name: 'Online HMO acceptance' })).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByText('Verified. Patients can see it on your profile. It does not promise coverage.')).toBeVisible();
+  await expect(page.getByText('Verified. Shown to patients while your profile, the HMO and the plan are active. It does not promise coverage.')).toBeVisible();
   return state;
 }
 
