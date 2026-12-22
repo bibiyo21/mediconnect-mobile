@@ -397,4 +397,17 @@ describe('SessionManager (web cookie mode): a 401 on any request ends the sessio
     await pending;
     expect(session.getState().status).toBe('signedIn');
   });
+
+  it('a slow 401 ends nothing once a later request was served', async () => {
+    const answers: ((r: Response) => void)[] = [];
+    const session = new SessionManager(API, jest.fn(() => new Promise<Response>((r) => answers.push(r))), memoryStore(), 'cookie');
+    await session.signIn(null);
+    const older = session.fetch(new Request(`${API}/auth/me`));
+    const newer = session.fetch(new Request(`${API}/auth/me`));
+    answers[1](json(200, {}));
+    await newer;
+    answers[0](json(401, {}));
+    await older;
+    expect(session.getState().status).toBe('signedIn');
+  });
 });

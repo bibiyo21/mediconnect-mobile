@@ -16,12 +16,12 @@ for (const scheme of ['light', 'dark'] as const) {
     }
     await other.goto('/account');
     await expect(other.getByText('patient@example.test (verified)')).toBeVisible({ timeout: 45_000 });
-    await page.goto('/');
-    await expect(page.getByRole('link', { name: 'HMO cards' }).or(page.getByRole('button', { name: 'HMO cards' })).first()).toBeVisible({ timeout: 45_000 });
+    await page.goto('/account');
+    await expect(page.getByRole('button', { name: 'HMO cards' })).toBeVisible({ timeout: 45_000 });
 
     over = true;
-    await page.route('**/api/v1/hmo**', (route) => route.fulfill(unauthenticated));
-    await page.getByRole('link', { name: 'HMO cards' }).or(page.getByRole('button', { name: 'HMO cards' })).first().click();
+    await page.route('**/api/v1/patients/me/hmo-memberships**', (route) => route.fulfill(unauthenticated));
+    await page.getByRole('button', { name: 'HMO cards' }).click();
 
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
     await expect(other.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();

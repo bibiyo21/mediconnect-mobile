@@ -62,6 +62,9 @@ export class SessionManager {
   private renewal: Promise<Renewal> | null = null;
   /** Bumped on every sign-in and sign-out; a refresh that started before one is discarded. */
   private generation = 0;
+  /** Web build: order of requests, and the newest one the server served. */
+  private sent = 0;
+  private served = 0;
   private readonly listeners = new Set<Listener>();
 
   constructor(
@@ -199,10 +202,12 @@ export class SessionManager {
     const request = input instanceof Request && !init ? input : new Request(input, init);
     if (this.mode === 'cookie') {
       const generation = this.generation;
+      const order = ++this.sent;
       const response = await this.baseFetch(request);
+      if (response.ok) this.served = Math.max(this.served, order);
       // The browser's session is over, whichever request noticed it. SessionProvider tells the other tabs.
-      // An answer from before a later sign-in or sign-out says nothing about the current session.
-      if (response.status === 401 && generation === this.generation && this.state.status === 'signedIn' && !isAuthEndpoint(request.url) && !isSignOut(request.url)) {
+      // A late answer says nothing once someone signed in or out, or a later request was served.
+      if (response.status === 401 && generation === this.generation && order > this.served && this.state.status === 'signedIn' && !isAuthEndpoint(request.url) && !isSignOut(request.url)) {
         await this.signOut('expired');
       }
       return response;
