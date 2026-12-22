@@ -12,3 +12,8 @@ describe('pesosToCentavos', () => {
     expect(pesosToCentavos(centavosToPesos(123456))).toBe(123456);
   });
 });
+
+it('writes the sign of a negative amount once, in front', () => {
+  expect(centavosToPesos(-150050)).toBe('-1500.50');
+  expect(centavosToPesos(-5)).toBe('-0.05');
+});

@@ -97,7 +97,7 @@ describe('ending a row', () => {
 });
 
 describe('sending an HMO', () => {
-  const choose = () => tap(screen.getByRole('radio', { name: 'Sample HMO' }));
+  const choose = async () => tap(await screen.findByRole('radio', { name: 'Sample HMO' }));
 
   it('says what is missing beside the button', async () => {
     await renderScreen();
@@ -141,7 +141,7 @@ describe('sending an HMO', () => {
     jest.mocked(fetchPlans).mockRejectedValue(failure(500));
     await renderScreen();
     await choose();
-    expect(screen.getByText('The plans of this HMO did not load.')).toBeTruthy();
+    expect(await screen.findByText('The plans of this HMO did not load.')).toBeTruthy();
     expect(button('Send for review').props.accessibilityState.disabled).toBe(true);
   });
 });

@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { View } from 'react-native';
 import * as walkinApi from '@/features/walkins/api';
 import { WalkInError } from '@/features/walkins/api';
-import { LANDED, MOVED_NOT_SENT, NOT_READ } from '@/features/walkins/doubt';
+import { LANDED, MOVED_NOT_SENT, NOBODY_CALLED, NOT_READ } from '@/features/walkins/doubt';
 import { usePresenceState } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import QueueScreen from '../queue';
@@ -419,6 +419,37 @@ describe('a lost answer and the next press (review-6m5d m-1)', () => {
     await tap(callNextButton());
     await waitFor(() => expect(mocked.callNext).toHaveBeenCalledTimes(2));
     expect(mocked.callNext.mock.calls[1][1]).not.toBe(mocked.callNext.mock.calls[0][1]);
+  });
+
+  it('a new first in line is not a call: it says nobody was called, and the next press uses a new key', async () => {
+    let entries = [ana, ben];
+    mocked.fetchBoard.mockImplementation(async () => board(entries));
+    mocked.callNext.mockImplementationOnce(async () => {
+      entries = [ben, ana];
+      throw lost();
+    });
+    mocked.callNext.mockResolvedValueOnce({});
+    await renderScreen();
+    await tap(await screen.findByRole('button', { name: 'Call next patient' }));
+    expect(await screen.findByText(NOBODY_CALLED)).toBeTruthy();
+    expect(screen.queryByText(LANDED)).toBeNull();
+    await tap(callNextButton());
+    await waitFor(() => expect(mocked.callNext).toHaveBeenCalledTimes(2));
+    expect(mocked.callNext.mock.calls[1][1]).not.toBe(mocked.callNext.mock.calls[0][1]);
+  });
+
+  it('pausing the queue does not drop the key of an unanswered call', async () => {
+    mocked.fetchBoard.mockResolvedValue(board([ana, ben]));
+    mocked.callNext.mockRejectedValueOnce(lost()).mockResolvedValueOnce({});
+    mocked.pauseQueue.mockResolvedValue({});
+    await renderScreen();
+    await tap(await screen.findByRole('button', { name: 'Call next patient' }));
+    await waitFor(() => expect(mocked.callNext).toHaveBeenCalledTimes(1));
+    await tap(screen.getByRole('button', { name: /Pause/ }));
+    await waitFor(() => expect(mocked.pauseQueue).toHaveBeenCalled());
+    await tap(callNextButton());
+    await waitFor(() => expect(mocked.callNext).toHaveBeenCalledTimes(2));
+    expect(mocked.callNext.mock.calls[1][1]).toBe(mocked.callNext.mock.calls[0][1]);
   });
 
   it('a queue that has not moved is retried with the same key', async () => {

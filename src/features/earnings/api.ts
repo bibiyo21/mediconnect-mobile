@@ -8,7 +8,7 @@ export type Earnings = components['schemas']['MyEarningsResource'];
 export type Payout = components['schemas']['PayoutResource'];
 export type PayoutPage = { items: Payout[]; next: number | null };
 
-export const earningsKeys = { summary: ['doctor-money', 'summary'] as const, payouts: ['doctor-money', 'payouts'] as const };
+export const earningsKeys = { all: ['doctor-money'] as const, summary: ['doctor-money', 'summary'] as const, payouts: ['doctor-money', 'payouts'] as const };
 
 export async function fetchEarnings(): Promise<Earnings> {
   return unwrap(await api.GET('/doctors/me/earnings'));

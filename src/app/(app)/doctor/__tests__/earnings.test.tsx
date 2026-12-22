@@ -1,6 +1,6 @@
 /** Doctor earnings, read only (6M-6). Synthetic data only. */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react-native';
+import { act, cleanup, render, screen } from '@testing-library/react-native';
 import { View } from 'react-native';
 import { fetchEarnings, fetchPayouts, peso } from '@/features/earnings/api';
 import Earnings from '../earnings';
@@ -23,13 +23,15 @@ it('writes centavos as pesos', () => {
 
 it('shows the ready amount, the masked account and the empty payout list', async () => {
   jest.mocked(fetchEarnings).mockResolvedValue({
-    withdrawable: { amount: 150000, currency: 'PHP', completed: 150000, kept: 0 }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3,
-    account: { method: 'BANK', bank_code: 'TEST', account_name: 'Synthetic Doctor', last4: '0000', masked_number: '****0000', verification_status: 'PENDING' },
+    withdrawable: { amount: 150000, currency: 'PHP', completed: 120000, kept: 30000 }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3,
+    account: { method: 'BANK', bank_code: 'TEST', account_name: 'Synthetic Doctor', last4: '0000', masked_number: '•••• 0000', verification_status: 'PENDING' },
   });
   jest.mocked(fetchPayouts).mockResolvedValue({ items: [], next: null });
   await renderScreen();
   expect(await screen.findByText('₱1,500.00')).toBeTruthy();
-  expect(screen.getByText('Paid to TEST, Synthetic Doctor, ****0000')).toBeTruthy();
+  expect(screen.getByText('Payouts go to TEST, Synthetic Doctor, •••• 0000')).toBeTruthy();
+  expect(screen.getByText('From completed visits: ₱1,200.00. Kept from cancelled or missed visits: ₱300.00.')).toBeTruthy();
+  expect(screen.getByText(/open refund is held until the refund is decided/)).toBeTruthy();
   expect(screen.getByText(/waiting to be checked/)).toBeTruthy();
   expect(screen.getByText('You have no payouts yet.')).toBeTruthy();
 });
@@ -39,4 +41,25 @@ it('says when the earnings could not be read', async () => {
   jest.mocked(fetchPayouts).mockRejectedValue(new TypeError('x'));
   await renderScreen();
   expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+});
+
+const summary = { withdrawable: { amount: 0, currency: 'PHP', completed: 0, kept: 0 }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3, account: null };
+
+it.each([['FAILED', 'Failed'], ['CANCELLED', 'Cancelled']] as const)('a %s payout shows its state and no bank reference', async (status, label) => {
+  jest.mocked(fetchEarnings).mockResolvedValue(summary as never);
+  jest.mocked(fetchPayouts).mockResolvedValue({ items: [{ id: 'p1', status, amount: { amount: 90000, currency: 'PHP' }, account: null, created_at: '2026-12-01T02:00:00Z', paid_at: null, bank_reference: 'REF-000009' }] as never, next: null });
+  await renderScreen();
+  expect(await screen.findByText(label)).toBeTruthy();
+  expect(screen.queryByText(/REF-000009/)).toBeNull();
+});
+
+it('marks the amount that stays after a failed refresh as possibly out of date', async () => {
+  jest.mocked(fetchEarnings).mockResolvedValueOnce(summary as never).mockRejectedValue(new TypeError('x'));
+  jest.mocked(fetchPayouts).mockResolvedValue({ items: [], next: null });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  await render(<QueryClientProvider client={client}><View><Earnings /></View></QueryClientProvider>);
+  await screen.findByText('₱0.00');
+  expect(screen.queryByText('This may be out of date.')).toBeNull();
+  await act(async () => { await client.refetchQueries(); });
+  expect(await screen.findByText('This may be out of date.')).toBeTruthy();
 });

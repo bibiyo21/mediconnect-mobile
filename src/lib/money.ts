@@ -13,5 +13,6 @@ export function pesosToCentavos(input: string): number | null {
 
 /** 65000 → "650.00" (for prefilling a fee field). */
 export function centavosToPesos(centavos: number): string {
-  return `${Math.floor(centavos / 100)}.${String(centavos % 100).padStart(2, '0')}`;
+  const whole = Math.abs(centavos);
+  return `${centavos < 0 ? '-' : ''}${Math.floor(whole / 100)}.${String(whole % 100).padStart(2, '0')}`;
 }

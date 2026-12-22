@@ -18,7 +18,7 @@ import { PriorityDialog } from '@/features/walkins/PriorityDialog';
 import { PRIORITY_REASON_LABELS, protectedWindowText, queueErrorMessage } from '@/features/walkins/copy';
 import { useBoard, useConsultation } from '@/features/walkins/hooks';
 import { inDoubt, keepsKey } from '@/features/booking/flow';
-import { actionMark, LANDED, MOVED_NOT_SENT, NOT_READ, QueueDoubt, SENT_AS_NEW } from '@/features/walkins/doubt';
+import { actionMark, LANDED, NOBODY_CALLED, calledSince, MOVED_NOT_SENT, NOT_READ, QueueDoubt, SENT_AS_NEW } from '@/features/walkins/doubt';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { entryActions, type QueueAction } from '@/features/walkins/queueActions';
 import {
@@ -165,7 +165,7 @@ export default function DoctorQueue() {
           const now = await readMark(job).catch(() => before);
           if (now !== before) {
             forget(job.intent);
-            throw new QueueDoubt(LANDED);
+            throw new QueueDoubt(job.entryId === null && !calledSince(before, now) ? NOBODY_CALLED : LANDED);
           }
         }
         throw error;
@@ -177,7 +177,8 @@ export default function DoctorQueue() {
     },
     onSuccess: (sentAsNew, job) => {
       // The queue has moved on: an earlier unanswered press is not this one any more.
-      for (const intent of [...doubts.keys()]) forget(intent);
+      // Pausing or opening the queue says nothing about a call or a recall that got no answer.
+      if (!job.keyless) for (const intent of [...doubts.keys()]) forget(intent);
       if (sentAsNew) setInfo(SENT_AS_NEW);
       setPriorityFor(null);
       setOverride(null);

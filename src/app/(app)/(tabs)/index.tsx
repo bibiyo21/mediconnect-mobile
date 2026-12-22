@@ -30,14 +30,14 @@ export default function Home() {
   const { refetchInterval } = useRealtimeStatus();
   // The count only; the hint for a new notification refetches it.
   const notices = useQuery({ queryKey: notificationKeys.unread, queryFn: () => fetchNotifications(null), refetchInterval });
-  const unread = notices.data?.unread ?? 0;
+  const unread = notices.data ? notices.data.unread : notices.isError ? null : 0;
   const [query, setQuery] = useState('');
   const search = () => router.push(query.trim() ? { pathname: '/search', params: { q: query.trim() } } : '/search');
 
   return (
     <Screen topInset title={name ? `Hello, ${name}` : 'Hello'} subtitle="Welcome to MediConnect.">
       <Notice tone="warning" message="In an emergency, call 911 or go to the nearest emergency room. MediConnect is not for emergencies." />
-      <Button label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} variant="secondary" onPress={() => router.push('/notifications')} />
+      <Button label={unread === null ? 'Notifications, unread count not available' : unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} variant="secondary" onPress={() => router.push('/notifications')} />
       {me.data?.roles.includes('DOCTOR') ? (
         <Card title="Clinic day">
           <Text style={styles.body}>Check in or out, take a break, and see today’s shifts at your clinics.</Text>

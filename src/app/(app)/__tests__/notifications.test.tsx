@@ -5,10 +5,20 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 import { fetchVisit } from '@/features/appointments/api';
 import { fetchMe } from '@/features/auth/api';
+import { fetchMyDoctorProfile } from '@/features/doctors/api';
 import { fetchNotifications, markAllRead, markRead } from '@/features/notifications/api';
 import Notifications from '../notifications';
 
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), dismissTo: jest.fn() } }));
+const mockBlur: { current: (() => void) | void } = { current: undefined };
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), dismissTo: jest.fn() },
+  useFocusEffect: (effect: () => () => void) => {
+    const { useEffect: run } = jest.requireActual('react');
+    run(() => {
+      mockBlur.current = effect();
+    }, [effect]);
+  },
+}));
 jest.mock('@/components/ui/Screen', () => {
   const { View: V } = jest.requireActual('react-native');
   return { Screen: ({ children }: { children: React.ReactNode }) => <V>{children}</V> };
@@ -81,4 +91,61 @@ it('a failed load can be retried', async () => {
   await screen.findByRole('button', { name: 'Try again' });
   await tap('Try again');
   expect(await screen.findByText('Title a')).toBeTruthy();
+});
+
+const account = async (roles = ['PATIENT', 'DOCTOR']) => {
+  jest.mocked(fetchMe).mockResolvedValue({ roles } as never);
+  jest.mocked(fetchNotifications).mockResolvedValue({ items: [note('a')], next: null, unread: 25 });
+  await renderScreen();
+  await screen.findByText('Title a');
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Open: Title a/ }).props.accessibilityState.disabled).toBeFalsy());
+};
+
+it('shows the unread total of the server, not the number of items loaded', async () => {
+  await account(['PATIENT']);
+  expect(screen.getByText('25 unread')).toBeTruthy();
+});
+
+it('a doctor whose profile cannot be read stays here, unread, and can press again', async () => {
+  jest.mocked(fetchVisit).mockResolvedValue({ doctor: { id: 'd1' } } as never);
+  jest.mocked(fetchMyDoctorProfile).mockRejectedValueOnce(new TypeError('x'));
+  await account();
+  await tap(/^Open: Title a/);
+  expect(screen.getByText(/could not check where this leads/)).toBeTruthy();
+  expect(router.push).not.toHaveBeenCalled();
+  expect(markRead).not.toHaveBeenCalled();
+  await tap(/^Open: Title a/);
+  expect(router.push).toHaveBeenCalledWith('/doctor/appointments');
+});
+
+it('a second press is ignored, and leaving before the answer goes nowhere', async () => {
+  let answer!: (v: unknown) => void;
+  jest.mocked(fetchVisit).mockReturnValue(new Promise((r) => (answer = r)) as never);
+  await account();
+  await tap(/^Open: Title a/);
+  await tap(/^Open: Title a/);
+  expect(fetchVisit).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    mockBlur.current?.();
+    answer({ doctor: { id: 'd1' } });
+  });
+  expect(router.push).not.toHaveBeenCalled();
+});
+
+it('"Open" on a visit waits until the account is known', async () => {
+  jest.mocked(fetchMe).mockReturnValue(new Promise(() => {}) as never);
+  jest.mocked(fetchNotifications).mockResolvedValue({ items: [note('a')], next: null, unread: 1 });
+  await renderScreen();
+  await screen.findByText('Title a');
+  expect(screen.getByRole('button', { name: /^Open: Title a/ }).props.accessibilityState.disabled).toBe(true);
+});
+
+it('a failed "mark as read" says so and the item stays new, until "mark all" works', async () => {
+  jest.mocked(markRead).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await account(['PATIENT']);
+  await tap(/^Mark as read: Title a/);
+  expect(await screen.findByText(/could not reach MediConnect/)).toBeTruthy();
+  expect(screen.getByText('New')).toBeTruthy();
+  await tap('Mark all as read');
+  await waitFor(() => expect(screen.queryByText(/could not reach MediConnect/)).toBeNull());
 });

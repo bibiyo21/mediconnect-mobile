@@ -174,6 +174,14 @@ describe('RealtimeProvider wiring', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['walkin-mine'] });
   });
 
+  it('a notice hint reads the doctor earnings again, so a changed payout account is not shown from memory', async () => {
+    const { invalidate } = await setup(['DOCTOR']);
+    const notice = fake.listens.find((l) => l.channel === 'user.u1' && l.event === '.NotificationCreated')!.handler;
+    invalidate.mockClear();
+    await act(async () => { notice({ type: 'payouts.account_changed' }); });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['doctor-money'] });
+  });
+
   it('leaves both channels, disconnects and clears held versions on unmount', async () => {
     const { unmount } = await setup();
     heldBoardVersions.set('q1', 3);

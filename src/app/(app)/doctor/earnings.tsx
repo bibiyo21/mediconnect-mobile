@@ -3,6 +3,7 @@ import { StyleSheet, Text } from 'react-native';
 import { Card, Notice, Button, Screen, StateView } from '@/components/ui';
 import { earningsKeys, fetchEarnings, fetchPayouts, PAYOUT_STATUS, peso } from '@/features/earnings/api';
 import { useOffline } from '@/features/presence/hooks';
+import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 import { formatManilaDate } from '@/lib/dates';
 import { userMessage } from '@/lib/errors';
@@ -13,7 +14,8 @@ import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 export default function DoctorEarnings() {
   const styles = useThemedStyles(createStyles);
   const offline = useOffline();
-  const summary = useQuery({ queryKey: earningsKeys.summary, queryFn: fetchEarnings });
+  const { refetchInterval } = useRealtimeStatus();
+  const summary = useQuery({ queryKey: earningsKeys.summary, queryFn: fetchEarnings, refetchInterval });
   const payouts = useInfiniteQuery({
     queryKey: earningsKeys.payouts,
     queryFn: ({ pageParam }) => fetchPayouts(pageParam),
@@ -34,6 +36,7 @@ export default function DoctorEarnings() {
   return (
     <Screen title="Earnings and payouts">
       {offline && money ? <Notice tone="warning" message="You are offline. This may be out of date." /> : null}
+      {!offline && money && failed ? <Notice tone="warning" message="This may be out of date." /> : null}
       {loading ? (
         offline ? (
           <StateView state="error" message="You are offline. Connect to the internet to see your earnings." onRetry={reload} />
@@ -46,10 +49,13 @@ export default function DoctorEarnings() {
       {money ? (
         <Card title="Ready to be paid">
           <Text style={styles.amount}>{peso(money.withdrawable)}</Text>
-          <Text style={styles.body}>{`Smallest payout: ${peso(money.minimum_amount)}. Money becomes ready ${money.hold_days_after_completion} days after a visit is completed.`}</Text>
+          <Text style={styles.body}>{`Smallest payout: ${peso(money.minimum_amount)}. Money becomes ready ${money.hold_days_after_completion} days after a visit is completed, cancelled or missed. Money with an open refund is held until the refund is decided. Payouts below are already taken off this amount.`}</Text>
+          {money.withdrawable.kept > 0 ? (
+            <Text style={styles.body}>{`From completed visits: ${peso({ amount: money.withdrawable.completed })}. Kept from cancelled or missed visits: ${peso({ amount: money.withdrawable.kept })}.`}</Text>
+          ) : null}
           {money.account ? (
             <>
-              <Text style={styles.body}>{`Paid to ${money.account.bank_code}, ${money.account.account_name}, ${money.account.masked_number}`}</Text>
+              <Text style={styles.body}>{`Payouts go to ${money.account.bank_code}, ${money.account.account_name}, ${money.account.masked_number}`}</Text>
               {money.account.verification_status === 'PENDING' ? <Notice tone="info" message="This account is waiting to be checked. Nothing is paid to it until then." /> : null}
             </>
           ) : (

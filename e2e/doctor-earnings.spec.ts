@@ -4,7 +4,7 @@ import { axeViolations, expectNoHorizontalScroll, mockApi } from './helpers';
 /** Doctor earnings and payouts, read only (6M-6). Synthetic data only. */
 const ok = (data: unknown, meta: object = {}) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta, message: null }) });
 const payout = (id: string, amount: number, status: string) => ({
-  id, doctor_profile_id: 'doc1', doctor_name: 'Dr. Ana Reyes', amount: { amount, currency: 'PHP' }, status, account: { method: 'BANK', bank_code: 'TEST', account_name: 'Synthetic Doctor', last4: '0000', masked_number: '****0000', status: 'ACTIVE', verification_status: 'VERIFIED' },
+  id, doctor_profile_id: 'doc1', doctor_name: 'Dr. Ana Reyes', amount: { amount, currency: 'PHP' }, status, account: { method: 'BANK', bank_code: 'TEST', account_name: 'Synthetic Doctor', last4: '0000', masked_number: '•••• 0000', status: 'ACTIVE', verification_status: 'VERIFIED' },
   created_by: null, created_at: '2026-12-01T02:00:00Z', approved_by: null, approved_at: null, approval_note: null, paid_at: status === 'PAID' ? '2026-12-03T02:00:00Z' : null, bank_reference: status === 'PAID' ? 'REF-000001' : null, cancelled_at: null, cancel_reason: null, can_approve: false,
 });
 

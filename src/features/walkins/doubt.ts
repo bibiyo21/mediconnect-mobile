@@ -7,10 +7,18 @@ import type { ConsultationStatus, QueueBoard } from './api';
 
 export const LANDED =
   'We did not get an answer, but the list has changed since you pressed, so it looks like it went through. Check the list before you press again.';
+export const NOBODY_CALLED = 'The list changed and nobody was called. Check who is first, then press again.';
 export const MOVED_NOT_SENT =
   'The list changed since your earlier try, which may have gone through. Nothing was sent this time. Check the list, then press again if you still need to.';
 export const NOT_READ = 'We could not read the queue again, so nothing was sent. Try again.';
 export const SENT_AS_NEW = 'The list changed since your earlier try, so this was sent as a new action.';
+
+/** Call next worked only if someone is called or being seen now who was not before: a new first in line is not a call. */
+export function calledSince(before: string, after: string): boolean {
+  const busy = (mark: string) => mark.split('|').slice(1).map((part) => part.split(':')[0]);
+  const was = busy(before);
+  return busy(after).some((id) => !was.includes(id));
+}
 
 /** Thrown instead of, or after, a send: the message says what happened. */
 export class QueueDoubt extends Error {}

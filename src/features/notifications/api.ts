@@ -7,7 +7,7 @@ import { take } from '@/features/walkins/api';
 import { api, prepareWrites } from '@/lib/api';
 
 export type Notification = components['schemas']['NotificationResource'];
-export type NotificationPage = { items: Notification[]; next: string | null; unread: number };
+export type NotificationPage = { items: Notification[]; next: string | null; /** null: the server did not say, which is not the same as none. */ unread: number | null };
 
 export const notificationKeys = {
   all: ['notifications'] as const,
@@ -20,7 +20,7 @@ export async function fetchNotifications(cursor: string | null): Promise<Notific
   const items = take<Notification[]>(result);
   const meta = (result.data as { meta?: { next_cursor?: string | null; unread_count?: number } | string } | undefined)?.meta;
   const known = typeof meta === 'object' ? meta : undefined;
-  return { items, next: known?.next_cursor ?? null, unread: known?.unread_count ?? 0 };
+  return { items, next: known?.next_cursor ?? null, unread: known?.unread_count ?? null };
 }
 
 export async function markRead(id: string): Promise<void> {
