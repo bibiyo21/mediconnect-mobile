@@ -20,9 +20,9 @@ export function statusOf(a: Pick<Acceptance, 'verification_status' | 'expired' |
 }
 
 /** What ending a row does: a row still waiting for review was never shown to anyone. */
-export const endQuestion = (a: Pick<Acceptance, 'verification_status'>, name: string) =>
+export const endQuestion = (a: Pick<Acceptance, 'verification_status' | 'effective_from'>, name: string, today: string) =>
   a.verification_status === 'VERIFIED'
-    ? `Patients will no longer see that you accept ${name} online. To restore it you send it again.`
+    ? `${a.effective_from > today ? 'Patients will not see' : 'Patients will no longer see'} that you accept ${name} online. To restore it you send it again.`
     : `This withdraws your request for ${name}. Patients do not see it now.`;
 
 export const UNKNOWN_SAVE = 'We do not know whether it was sent. Press "Send for review" again; it is not added twice.';

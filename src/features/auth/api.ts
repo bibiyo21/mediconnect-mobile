@@ -285,10 +285,10 @@ export async function hasCookieSession(): Promise<boolean> {
 }
 
 async function fetchSessionAccountId(): Promise<string | null> {
-  const { data, response, error } = await api.GET('/auth/me', { signal: timeoutSignal() });
+  const response = await session.whoAmI(timeoutSignal());
   if (response.status === 401) return null;
-  if (!response.ok || !data) throw new ApiError(response.status, error);
-  return data.data.id;
+  if (!response.ok) throw new ApiError(response.status, undefined);
+  return ((await response.json()) as { data: Account }).data.id;
 }
 
 /**
@@ -297,15 +297,17 @@ async function fetchSessionAccountId(): Promise<string | null> {
  */
 export async function recheckCookieSession(): Promise<'unchanged' | 'unanswered' | 'refused' | 'ended' | 'otherAccount'> {
   const shown = accountId;
+  const asked = session.epoch;
   let now: string | null;
   try {
     now = await fetchSessionAccountId();
   } catch (error) {
+    if (session.epoch !== asked) return 'unchanged';
     // 403: the server answered, and will not serve this account.
     return error instanceof ApiError && error.status === 403 ? 'refused' : 'unanswered';
   }
   // Signed out or in here meanwhile: the answer is about an earlier session.
-  if (accountId !== shown || session.getState().status !== 'signedIn') return 'unchanged';
+  if (session.epoch !== asked || session.getState().status !== 'signedIn') return 'unchanged';
   if (now === null) return 'ended';
   return shown !== null && now !== shown ? 'otherAccount' : 'unchanged';
 }

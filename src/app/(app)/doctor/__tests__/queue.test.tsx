@@ -438,6 +438,18 @@ describe('a lost answer and the next press (review-6m5d m-1)', () => {
     expect(mocked.callNext.mock.calls[1][1]).not.toBe(mocked.callNext.mock.calls[0][1]);
   });
 
+  it('a call whose patient was then skipped is not said never to have happened (review-7m4b m-5)', async () => {
+    let entries = [ana, ben];
+    mocked.fetchBoard.mockImplementation(async () => board(entries));
+    mocked.callNext.mockImplementationOnce(async () => {
+      entries = [{ ...ana, status: 'SKIPPED' }, ben];
+      throw lost();
+    });
+    await renderScreen();
+    await tap(await screen.findByRole('button', { name: 'Call next patient' }));
+    expect(await screen.findByText('The list changed and nobody is being called now. Check the list, then press again.')).toBeTruthy();
+  });
+
   it('pausing the queue does not drop the key of an unanswered call', async () => {
     mocked.fetchBoard.mockResolvedValue(board([ana, ben]));
     mocked.callNext.mockRejectedValueOnce(lost()).mockResolvedValueOnce({});

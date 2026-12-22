@@ -16,7 +16,6 @@ import { countdownText, inDoubt, keepsKey, secondsLeft } from '@/features/bookin
 import { focusElement } from '@/features/hmo/focus';
 import { WalkInError } from '@/features/walkins/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
-import { session } from '@/lib/api';
 import { userMessage } from '@/lib/errors';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
@@ -144,7 +143,6 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
       await reload();
     } catch (error) {
       keys.current.settle(intent, keepsKey(error));
-      if (error instanceof ApiError && error.status === 401 && session.mode === 'cookie') void session.signOut('expired');
       if (error instanceof ApiError && error.code === 'DEPENDENCY_UNAVAILABLE') {
         say('error', PAY_UNAVAILABLE);
         void refetch();

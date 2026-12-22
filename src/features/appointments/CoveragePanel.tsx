@@ -6,7 +6,6 @@ import { Button, Card, Checkbox, Notice } from '@/components/ui';
 import { inDoubt, keepsKey } from '@/features/booking/flow';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { WalkInError } from '@/features/walkins/api';
-import { session } from '@/lib/api';
 import { userMessage } from '@/lib/errors';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
@@ -47,7 +46,6 @@ export function CoveragePanel({ visit, coverage, offline, onChanged }: Props) {
       await onChanged();
     } catch (error) {
       keys.settle(intent, keepsKey(error));
-      if (error instanceof ApiError && error.status === 401 && session.mode === 'cookie') void session.signOut('expired');
       const refusal = error instanceof WalkInError && error.reasonCode ? CONSENT_REFUSALS[error.reasonCode] : undefined;
       const text = inDoubt(error) ? CONSENT_UNKNOWN : refusal ?? userMessage(error);
       setMessage(text);

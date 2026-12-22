@@ -10,7 +10,6 @@ import { inDoubt, keepsKey } from '@/features/booking/flow';
 import { focusElement } from '@/features/hmo/focus';
 import { WalkInError } from '@/features/walkins/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
-import { session } from '@/lib/api';
 import { userMessage } from '@/lib/errors';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
@@ -115,7 +114,6 @@ export function CancelPanel({ visit, offline, reload, open, blocked, onOpen, not
         await reload();
       } else {
         if (error instanceof ApiError && error.status === 422) setUnknown(false);
-        if (error instanceof ApiError && error.status === 401 && session.mode === 'cookie') void session.signOut('expired');
         say('error', userMessage(error), unknown ? { settled } : {});
       }
     } finally {

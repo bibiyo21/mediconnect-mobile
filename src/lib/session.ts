@@ -6,7 +6,17 @@
  * reuse as theft, so refreshes are single-flight: concurrent 401s wait for the
  * same refresh instead of each spending the token.
  *
- * Web build: Sanctum session cookie; nothing is stored by this module. A 401 on any other request ends the session here.
+ * Web build: Sanctum session cookie; nothing is stored by this module.
+ *
+ * THE WEB SESSION RULES (review-7m4b). Change them here, with a test, and nowhere else.
+ *  1. No screen or feature signs out on a 401. Every request goes through `fetch` below, which decides.
+ *  2. A 401 is a doubt, not a verdict: `fetch` announces it (`onDoubt`) and SessionProvider covers the tab and asks
+ *     GET /auth/me (`whoAmI`). 401 there ends the session; 200 uncovers. No success elsewhere ever cancels a doubt:
+ *     public endpoints answer 200 without a session.
+ *  3. A check's answer counts only for the sign-in it was asked about (`epoch`), and only the newest check's does.
+ *     The same holds for the 401 of a request sent before a later sign-in or sign-out.
+ *  4. Not doubts: sign-in requests and sign-out (the caller's own answer), and STEP_UP_REQUIRED.
+ *     MFA_REQUIRED ends the session at once: this app cannot set MFA up, and /auth/me would not say so.
  */
 import { Platform } from 'react-native';
 import { tokenStore, type StoredSession } from './tokenStore';
@@ -62,9 +72,7 @@ export class SessionManager {
   private renewal: Promise<Renewal> | null = null;
   /** Bumped on every sign-in and sign-out; a refresh that started before one is discarded. */
   private generation = 0;
-  /** Web build: order of requests, and the newest one the server served. */
-  private sent = 0;
-  private served = 0;
+  private readonly doubts = new Set<() => void>();
   private readonly listeners = new Set<Listener>();
 
   constructor(
@@ -77,6 +85,22 @@ export class SessionManager {
   }
 
   getState = (): SessionState => this.state;
+
+  /** Changes on every sign-in and sign-out: an answer asked for under another number is about another session. */
+  get epoch(): number {
+    return this.generation;
+  }
+
+  /** Web build: a request was answered 401 while this tab shows someone as signed in. */
+  onDoubt = (listener: () => void): (() => void) => {
+    this.doubts.add(listener);
+    return () => this.doubts.delete(listener);
+  };
+
+  /** Web build: the session check itself. It bypasses `fetch`, so its own 401 starts no further check. */
+  whoAmI(signal: AbortSignal): Promise<Response> {
+    return this.baseFetch(new Request(`${this.apiUrl}/auth/me`, { headers: { Accept: 'application/json' }, credentials: 'include', signal }));
+  }
 
   subscribe = (listener: Listener): (() => void) => {
     this.listeners.add(listener);
@@ -202,14 +226,8 @@ export class SessionManager {
     const request = input instanceof Request && !init ? input : new Request(input, init);
     if (this.mode === 'cookie') {
       const generation = this.generation;
-      const order = ++this.sent;
       const response = await this.baseFetch(request);
-      if (response.ok) this.served = Math.max(this.served, order);
-      // The browser's session is over, whichever request noticed it. SessionProvider tells the other tabs.
-      // A late answer says nothing once someone signed in or out, or a later request was served.
-      if (response.status === 401 && generation === this.generation && order > this.served && this.state.status === 'signedIn' && !isAuthEndpoint(request.url) && !isSignOut(request.url)) {
-        await this.signOut('expired');
-      }
+      if (response.status === 401 && !isAuthEndpoint(request.url) && !isSignOut(request.url)) await this.doubt(response, generation);
       return response;
     }
 
@@ -217,6 +235,7 @@ export class SessionManager {
       await this.refresh();
     }
 
+    const generation = this.generation;
     const retry = request.clone();
     const response = await this.baseFetch(this.withToken(request));
 
@@ -224,8 +243,23 @@ export class SessionManager {
       return response;
     }
 
-    return (await this.refresh()) ? this.baseFetch(this.withToken(retry)) : response;
+    // Someone signed in or out meanwhile: this request is never sent again with their token.
+    if (generation !== this.generation || !(await this.refresh()) || generation !== this.generation) return response;
+    return this.baseFetch(this.withToken(retry));
   };
+
+  /** Web build, rules 2 to 4 above. */
+  private async doubt(response: Response, generation: number): Promise<void> {
+    let code: unknown;
+    try {
+      code = ((await response.clone().json()) as { code?: unknown }).code;
+    } catch {
+      // Unreadable: still a doubt.
+    }
+    if (code === 'STEP_UP_REQUIRED' || generation !== this.generation || this.state.status !== 'signedIn') return;
+    if (code === 'MFA_REQUIRED') await this.signOut('expired');
+    else this.doubts.forEach((ask) => ask());
+  }
 
   /**
    * The in-memory access token for the realtime authorizer (native only). Refreshes first when

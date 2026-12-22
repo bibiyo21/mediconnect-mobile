@@ -297,10 +297,10 @@ describe('RealtimeProvider sign-out on a failed session check (V-m1)', () => {
     await settle();
   }
 
-  it('cookie mode: a 401 from the session check signs out as expired', async () => {
+  it('cookie mode: a 401 from the session check does not sign out here: it may be late (review-7m4b m-1)', async () => {
     mutableSession.mode = 'cookie';
     await refuseWith401(new ApiError(401, undefined));
-    expect(session.signOut).toHaveBeenCalledWith('expired');
+    expect(session.signOut).not.toHaveBeenCalled();
   });
 
   it('token mode: a 401 from the session check does not sign out here (SessionManager decides)', async () => {

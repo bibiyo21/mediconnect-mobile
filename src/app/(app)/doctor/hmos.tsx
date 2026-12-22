@@ -105,7 +105,7 @@ function Content({ doctorId, status, rows, offline }: { doctorId: string; status
               {!s.open ? null : ending === a.id ? (
                 <>
                   <View ref={isTarget('question', a.id) ? focusTarget : undefined} accessible tabIndex={-1}>
-                    <Text style={styles.body}>{endQuestion(a, name)}</Text>
+                    <Text style={styles.body}>{endQuestion(a, name, today)}</Text>
                   </View>
                   <Button label="Yes, end acceptance" variant="danger" loading={end.isPending} disabled={offline} onPress={() => end.mutate(a)} />
                   <Button label="Keep it" variant="secondary" disabled={end.isPending} onPress={() => { setEnding(null); setFocusOn({ on: 'button', id: a.id }); }} />

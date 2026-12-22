@@ -10,7 +10,6 @@ import { visitKeys } from '@/features/appointments/api';
 import { NOT_ON_REGISTER } from '@/features/hmo/api';
 import { CARDS_KEY } from '@/features/hmo/useCardData';
 import { IntentKeys } from '@/features/walkins/idempotency';
-import { session } from '@/lib/api';
 import { userMessage } from '@/lib/errors';
 import { bookAppointment, holdSlot, releaseHold, type Appointment, type BookBody, type Hold } from './api';
 import { CHECK_FIRST, HOLD_ENDED, inDoubt, keepsKey, refusalText, UNKNOWN_HOLD } from './flow';
@@ -58,10 +57,6 @@ export function useBooking(refetchTimes: () => unknown) {
   };
   const fail = (text: string, visits = false) => say({ tone: 'error', text, visits });
 
-  // Native refreshes its token by itself. The web build's cookie session has ended if the server says 401.
-  const expired = (error: unknown) => {
-    if (error instanceof ApiError && error.status === 401 && session.mode === 'cookie') void session.signOut('expired');
-  };
 
   /** The hold is over: say why and read the open times again. */
   const startAgain = (text: string, tone: 'info' | 'error' = 'error', visits = false) => {
@@ -84,7 +79,6 @@ export function useBooking(refetchTimes: () => unknown) {
       setHold({ ...made, counting: Date.parse(made.expires_at) > Date.now() + made.skew });
     } catch (error) {
       keys.settle(intent, keepsKey(error));
-      expired(error);
       const key = keys.keyFor(intent);
       unanswered.current = inDoubt(error)
         ? () => void holdSlot({ slot_id: slotId, patient_profile_id: patientId }, key).then((h) => giveBack(h.reservation_id)).catch(() => undefined)
@@ -119,7 +113,6 @@ export function useBooking(refetchTimes: () => unknown) {
       void queryClient.invalidateQueries({ queryKey: visitKeys.all });
     } catch (error) {
       keys.settle(intent, keepsKey(error));
-      expired(error);
       if (error instanceof ApiError && (error.code === 'SLOT_UNAVAILABLE' || error.status === 404)) {
         const why = error.status === 404 ? HOLD_ENDED : error.message;
         const check = bookUnknown || why.includes('already used');
@@ -156,7 +149,6 @@ export function useBooking(refetchTimes: () => unknown) {
       await releaseHold(held.reservation_id);
       startAgain(unanswered ? 'The time was released. Your earlier request did not book it.' : 'The time was released.', 'info');
     } catch (error) {
-      expired(error);
       const status = error instanceof ApiError ? error.status : 0;
       // 422: this hold is already a booking.
       if (status === 422 && unanswered && body) await book(body, button, true);

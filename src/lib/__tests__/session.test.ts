@@ -367,47 +367,36 @@ it('a web session the server refuses (403) is marked, so trying again is not the
   expect(session.getState()).toEqual({ status: 'unavailable', signOutReason: null, refused: true });
 });
 
-describe('SessionManager (web cookie mode): a 401 on any request ends the session', () => {
+// The rules and their order cases: features/session/__tests__/doubt.test.tsx.
+describe('SessionManager (web cookie mode): a 401 on any request is announced, not obeyed', () => {
   const signedIn = async (status: number) => {
     const session = new SessionManager(API, jest.fn(async () => json(status, {})), memoryStore(), 'cookie');
     await session.signIn(null);
-    return session;
+    const asked = jest.fn();
+    session.onDoubt(asked);
+    return { session, asked };
   };
 
-  it('an ordinary read answered 401 signs out as "expired", which the other tabs are told of', async () => {
-    const session = await signedIn(401);
-    const response = await session.fetch(new Request(`${API}/walk-ins/mine`));
-    expect(response.status).toBe(401);
-    expect(session.getState()).toEqual({ status: 'signedOut', signOutReason: 'expired' });
-  });
-
-  it.each([['/auth/logout', 401], ['/auth/login', 401], ['/walk-ins/mine', 403]])('%s answering %i leaves the session', async (path, status) => {
-    const session = await signedIn(status);
-    await session.fetch(new Request(`${API}${path}`, { method: 'POST' }));
+  it.each([[401, 1], [403, 0]])('a read answered %i asks %i time(s) and signs nobody out', async (status, times) => {
+    const { session, asked } = await signedIn(status);
+    await session.fetch(new Request(`${API}/walk-ins/mine`));
+    expect(asked).toHaveBeenCalledTimes(times);
     expect(session.getState().status).toBe('signedIn');
   });
+});
 
-  it('a late 401 from before a new sign-in ends nothing', async () => {
-    let answer!: (r: Response) => void;
-    const session = new SessionManager(API, jest.fn(() => new Promise<Response>((r) => (answer = r))), memoryStore(), 'cookie');
-    await session.signIn(null);
-    const pending = session.fetch(new Request(`${API}/walk-ins/mine`));
-    await session.signIn(null);
-    answer(json(401, {}));
-    await pending;
-    expect(session.getState().status).toBe('signedIn');
-  });
-
-  it('a slow 401 ends nothing once a later request was served', async () => {
-    const answers: ((r: Response) => void)[] = [];
-    const session = new SessionManager(API, jest.fn(() => new Promise<Response>((r) => answers.push(r))), memoryStore(), 'cookie');
-    await session.signIn(null);
-    const older = session.fetch(new Request(`${API}/auth/me`));
-    const newer = session.fetch(new Request(`${API}/auth/me`));
-    answers[1](json(200, {}));
-    await newer;
-    answers[0](json(401, {}));
-    await older;
-    expect(session.getState().status).toBe('signedIn');
-  });
+it('a phone does not send a request again with the next person’s token (review-7m4b n-4)', async () => {
+  const sent: (string | null)[] = [];
+  let answer!: (r: Response) => void;
+  const session = new SessionManager(API, (req) => {
+    sent.push(req.headers.get('Authorization'));
+    return new Promise<Response>((resolve) => (answer = resolve));
+  }, memoryStore(), 'token');
+  await session.signIn({ access_token: 'first', refresh_token: 'r1', device_id: 'd' });
+  const pending = session.fetch(new Request(`${API}/walk-ins/mine`));
+  await Promise.resolve();
+  await session.signIn({ access_token: 'second', refresh_token: 'r2', device_id: 'd' });
+  answer(json(401, {}));
+  await expect(pending).resolves.toMatchObject({ status: 401 });
+  expect(sent).toEqual(['Bearer first']);
 });

@@ -34,12 +34,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (found === 'ended') tellOtherTabs('changed');
       return;
     }
-    if (status !== 'signedIn') return;
+    if (status !== 'signedIn') return setCover(null);
     const check = ++latest.current;
     if (hide) setCover('loading');
     const found = await recheckCookieSession();
     // A newer check is running: this answer may predate the change it is asking about.
     if (check !== latest.current) return;
+    // Signed out meanwhile: nothing is left to cover, whatever the check says.
+    if (session.getState().status !== 'signedIn') return setCover(null);
     if (found === 'ended') await session.signOut('expired');
     // Another person's session: start over, so nothing of the previous one stays in memory.
     else if (found === 'otherAccount') window.location.reload();
@@ -58,9 +60,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Ran out, or found signed out at start-up: the other tabs still show what they read earlier.
       if (state.signOutReason === 'expired' || state.signOutReason === null) tellOtherTabs('changed');
     });
+    // Web build: some request was answered 401. Cover the page and ask (rules in lib/session.ts).
+    const unwatch = session.onDoubt(() => void recheck(true));
     // Only a phone can get here by throwing (secure storage); the web check reports "unavailable".
     checkSession().catch(() => session.signOut(null));
-    if (Platform.OS !== 'web') return unsubscribe;
+    if (Platform.OS !== 'web') {
+      return () => {
+        unwatch();
+        unsubscribe();
+      };
+    }
     let hiddenSince: number | null = null;
     const onVisible = () => {
       if (document.visibilityState === 'hidden') {
@@ -79,6 +88,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      unwatch();
       unsubscribe();
       unlisten();
       document.removeEventListener('visibilitychange', onVisible);

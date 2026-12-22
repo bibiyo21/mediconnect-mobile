@@ -49,7 +49,7 @@ export default function DoctorEarnings() {
       {money ? (
         <Card title="Ready to be paid">
           <Text style={styles.amount}>{peso(money.withdrawable)}</Text>
-          <Text style={styles.body}>{`Smallest payout: ${peso(money.minimum_amount)}. Money becomes ready ${money.hold_days_after_completion} days after a visit is completed, cancelled or missed. Money with an open refund is held until the refund is decided. Payouts below are already taken off this amount.`}</Text>
+          <Text style={styles.body}>{`Smallest payout: ${peso(money.minimum_amount)}. Money becomes ready ${money.hold_days_after_completion} days after a visit is completed, cancelled or missed. Money with an open refund is held until the refund is finished. Payouts being prepared, sent or paid are already taken off this amount. A cancelled payout is added back.`}</Text>
           {money.withdrawable.kept > 0 ? (
             <Text style={styles.body}>{`From completed visits: ${peso({ amount: money.withdrawable.completed })}. Kept from cancelled or missed visits: ${peso({ amount: money.withdrawable.kept })}.`}</Text>
           ) : null}

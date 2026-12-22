@@ -10,7 +10,6 @@ import { Button, Card } from '@/components/ui';
 import { inDoubt, keepsKey } from '@/features/booking/flow';
 import { WalkInError } from '@/features/walkins/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
-import { session } from '@/lib/api';
 import { userMessage } from '@/lib/errors';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
@@ -100,7 +99,6 @@ export function ProposalPanel({ visit, offline, reload, open, blocked, onOpen, n
       await reload();
     } catch (error) {
       keys.settle(intent, keepsKey(error));
-      if (error instanceof ApiError && error.status === 401 && session.mode === 'cookie') void session.signOut('expired');
       // The same key can be sent again: stay on this step.
       if (keepsKey(error)) {
         if (inDoubt(error)) {

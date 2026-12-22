@@ -14,7 +14,6 @@ import { formatManilaTime } from '@/features/scheduling/format';
 import { focusElement } from '@/features/hmo/focus';
 import { WalkInError } from '@/features/walkins/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
-import { session } from '@/lib/api';
 import { formatManilaDate } from '@/lib/dates';
 import { userMessage } from '@/lib/errors';
 import { manilaToday } from '@/lib/validation';
@@ -87,9 +86,6 @@ export function MovePanel({ visit, offline, reload, open, blocked, onOpen, note,
   };
 
   const say = (tone: Result['tone'], text: string, settled?: (v: AppointmentDetail) => Result | null) => onNote({ at: 'move', tone, text, settled });
-  const expired = (error: unknown) => {
-    if (error instanceof ApiError && error.status === 401 && session.mode === 'cookie') void session.signOut('expired');
-  };
   const drop = () => {
     unused.current = null;
     setHold(null);
@@ -139,7 +135,6 @@ export function MovePanel({ visit, offline, reload, open, blocked, onOpen, note,
       setHoldUnknown(false);
       setHold(made);
     } catch (error) {
-      expired(error);
       const id = target;
       unanswered.current = inDoubt(error) ? () => void askHold(id).then((h) => release(h.reservation_id)).catch(() => undefined) : null;
       if (gone.current) return unanswered.current?.();
@@ -172,7 +167,6 @@ export function MovePanel({ visit, offline, reload, open, blocked, onOpen, note,
       await reload();
     } catch (error) {
       keys.settle(intent, keepsKey(error));
-      expired(error);
       // The same key can be sent again: keep the hold.
       if (keepsKey(error)) {
         if (inDoubt(error)) {
@@ -222,7 +216,6 @@ export function MovePanel({ visit, offline, reload, open, blocked, onOpen, note,
       close();
       say('info', moveUnknown ? 'The new time was released. Your earlier request did not move this visit.' : 'Your visit has not changed.');
     } catch (error) {
-      expired(error);
       const status = error instanceof ApiError ? error.status : 0;
       if (!moveUnknown) {
         if (another) return startAgain('info', 'We could not release the time; it is released when the hold ends. Your visit has not changed.');

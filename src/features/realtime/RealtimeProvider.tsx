@@ -1,4 +1,3 @@
-import { ApiError } from '@mediconnect/api-client';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -10,7 +9,6 @@ import { earningsKeys } from '@/features/earnings/api';
 import { notificationKeys } from '@/features/notifications/api';
 import { presenceKeys } from '@/features/presence/keys';
 import { myWalkinKeys } from '@/features/walkins/keys';
-import { session } from '@/lib/api';
 import { createAppRealtime } from '@/lib/realtime';
 import { refetchIntervalFor, shouldRefetch, STATUS_CHANGED_NOTICE_TYPES } from './refetch';
 
@@ -88,13 +86,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       if (now - lastReauth.current < REAUTH_COOLDOWN_MS) return;
       lastReauth.current = now;
       // The access token is stale: the session check decides, then the socket is rebuilt.
+      // SessionManager owns every sign-out (lib/session.ts): a 401 here is checked there, or ends a refused refresh.
       fetchMe().then(
         () => setGeneration((g) => g + 1),
-        (error: unknown) => {
-          // Cookie mode only. In token mode SessionManager owns the decision: a transient refresh failure
-          // (429, 5xx, offline) keeps the session, and a refused refresh has already signed out.
-          if (session.mode === 'cookie' && error instanceof ApiError && error.status === 401) void session.signOut('expired');
-        },
+        () => undefined,
       );
     };
 

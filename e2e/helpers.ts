@@ -52,7 +52,11 @@ export async function mockApi(page: Page, { signedIn, doctor = null }: { signedI
   const me = doctor ? { ...account, roles: ['PATIENT', 'DOCTOR'] } : account;
   // Anything a spec did not mock fails as it would with no backend: a real server on the machine would answer 401,
   // which ends the session. A context route, so every page route wins over it.
-  await page.context().route('**/api/v1/**', (route) => route.abort());
+  await page.context().route('**/api/v1/**', (route) => {
+    // Said out loud, so a spec cannot pass without anyone noticing the call it forgot.
+    console.warn(`unmocked API call: ${route.request().method()} ${route.request().url()}`);
+    return route.abort();
+  });
   await page.route('**/sanctum/csrf-cookie', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/v1/auth/me', (route) =>
     signedIn ? route.fulfill(ok(me)) : route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Unauthenticated.', errors: {}, code: 'UNAUTHENTICATED' }) }),

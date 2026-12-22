@@ -7,7 +7,7 @@ import type { ConsultationStatus, QueueBoard } from './api';
 
 export const LANDED =
   'We did not get an answer, but the list has changed since you pressed, so it looks like it went through. Check the list before you press again.';
-export const NOBODY_CALLED = 'The list changed and nobody was called. Check who is first, then press again.';
+export const NOBODY_CALLED = 'The list changed and nobody is being called now. Check the list, then press again.';
 export const MOVED_NOT_SENT =
   'The list changed since your earlier try, which may have gone through. Nothing was sent this time. Check the list, then press again if you still need to.';
 export const NOT_READ = 'We could not read the queue again, so nothing was sent. Try again.';

@@ -31,7 +31,7 @@ it('shows the ready amount, the masked account and the empty payout list', async
   expect(await screen.findByText('₱1,500.00')).toBeTruthy();
   expect(screen.getByText('Payouts go to TEST, Synthetic Doctor, •••• 0000')).toBeTruthy();
   expect(screen.getByText('From completed visits: ₱1,200.00. Kept from cancelled or missed visits: ₱300.00.')).toBeTruthy();
-  expect(screen.getByText(/open refund is held until the refund is decided/)).toBeTruthy();
+  expect(screen.getByText(/open refund is held until the refund is finished/)).toBeTruthy();
   expect(screen.getByText(/waiting to be checked/)).toBeTruthy();
   expect(screen.getByText('You have no payouts yet.')).toBeTruthy();
 });
@@ -51,6 +51,8 @@ it.each([['FAILED', 'Failed'], ['CANCELLED', 'Cancelled']] as const)('a %s payou
   await renderScreen();
   expect(await screen.findByText(label)).toBeTruthy();
   expect(screen.queryByText(/REF-000009/)).toBeNull();
+  // A cancelled payout's money is back in the amount (review-7m4b m-4).
+  expect(screen.getByText(/Payouts being prepared, sent or paid are already taken off this amount\. A cancelled payout is added back\./)).toBeTruthy();
 });
 
 it('marks the amount that stays after a failed refresh as possibly out of date', async () => {
