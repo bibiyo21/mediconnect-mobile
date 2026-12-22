@@ -17,7 +17,7 @@ export const isDead = (p: Payment) => ['FAILED', 'EXPIRED', 'CANCELLED'].include
 export const PAY_UNKNOWN = 'We do not know whether the payment was started. Press "Try again"; it will not start it twice.';
 export const PAY_UNAVAILABLE = 'Online payment is not available right now. Your visit is not confirmed. Try again later, or contact the clinic.';
 export const PAY_REFUSALS: Record<string, string> = {
-  payment_in_progress: 'A payment with another method is already in progress. Finish it, or wait for it to expire.',
+  payment_in_progress: 'A payment with another method is already in progress. Finish it with that method. If it is not paid before the time ends, you will need to book again.',
   hold_expired: 'The reserved time has ended, so it can no longer be paid for. Book again.',
   not_awaiting_payment: 'This visit is no longer waiting for payment.',
 };

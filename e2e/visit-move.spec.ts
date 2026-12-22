@@ -14,7 +14,7 @@ const detail = (over: object = {}) => ({
   payer_type: 'HMO', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: null, cancelled_by_party: null, cancellation_reason: null, refund_eligibility: null,
   needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, history: [], allowed_actions: ['cancel', 'reschedule'], reschedule_proposal: null, doctor_service_mode_id: 'm1',
   cancellation_preview: { refund_eligibility: null, refund_request_amount: null, free_cancel_until: null },
-  coverage: { id: 'cov1', status: 'PENDING', loa_required: null, checked_at: null, self_pay_consented: false }, ...over,
+  coverage: { id: 'cov1', status: 'PENDING', loa_required: null, checked_at: null, self_pay_consented: false, blocking_reason: null }, clinic_payment: null, ...over,
 });
 const time = { slot_id: 'new', starts_at: NEW_TIME, ends_at: '2030-01-16T02:20:00Z', local_date: '2030-01-16', timezone: 'Asia/Manila', clinic_location_id: 'loc1', doctor_service_id: 's1', service_name: 'Consultation', consultation_type: 'IN_PERSON', doctor_service_mode_id: 'm1' };
 const hold = { reservation_id: 'r1', slot_id: 'new', starts_at: NEW_TIME, ends_at: time.ends_at, expires_at: '2030-01-10T00:10:00Z' };

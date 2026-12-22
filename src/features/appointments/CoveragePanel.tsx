@@ -73,6 +73,9 @@ export function CoveragePanel({ visit, coverage, offline, onChanged }: Props) {
       ) : (
         <>
           <Text style={styles.body}>{words.text}{isLive(visit.status) ? nextSteps(coverage, canPay, visit.allowed_actions.includes('cancel')) : ''}</Text>
+          {coverage.blocking_reason && isLive(visit.status) ? (
+            <Notice tone="warning" message={`Your HMO coverage cannot be confirmed for this visit as it stands. ${coverage.blocking_reason.message} Contact the clinic before your visit.`} />
+          ) : null}
           {coverage.loa_required && (coverage.status === 'PENDING' || coverage.status === 'VERIFIED') ? <Text style={styles.body}>Your HMO needs an approval letter (LOA) for this visit. Ask the clinic about it.</Text> : null}
         </>
       )}

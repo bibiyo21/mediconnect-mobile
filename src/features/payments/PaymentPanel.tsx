@@ -6,13 +6,14 @@ import { ApiError } from '@mediconnect/api-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Platform, StyleSheet, Text } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { AccessibilityInfo, AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ChoiceGroup, Notice, StateView } from '@/components/ui';
 import { visitKeys, type AppointmentDetail } from '@/features/appointments/api';
 import { fee, when } from '@/features/appointments/copy';
 import { Outcome, type Note, type Result } from '@/features/appointments/Outcome';
 import { countdownText, inDoubt, keepsKey, secondsLeft } from '@/features/booking/flow';
+import { focusElement } from '@/features/hmo/focus';
 import { WalkInError } from '@/features/walkins/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { session } from '@/lib/api';
@@ -22,7 +23,7 @@ import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 import { fetchPayment, startPayment, type PaymentMethod } from './api';
 import { isDead, isOpen, METHODS, outcome, PAY_REFUSALS, PAY_UNAVAILABLE, PAY_UNKNOWN, safeLink } from './copy';
 
-/** The server asks the provider again at most every 10 seconds. After about 10 minutes the patient checks by hand. */
+/** The server asks the provider again at most every 10 seconds. After about 10 minutes (failed reads count) the patient checks by hand. */
 export const POLL_MS = 12_000;
 export const POLL_LIMIT = 50;
 
@@ -47,6 +48,15 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
   const keys = useRef(new IntentKeys());
   const sending = useRef(false);
   const say = (tone: Result['tone'], text: string) => setNote({ at: 'pay', tone, text });
+  // The reads made before automatic checking of this payment began.
+  const [since, setSince] = useState<{ id: string | null; reads: number }>({ id: null, reads: 0 });
+  const readsMade = () => {
+    const state = queryClient.getQueryState(queryKey);
+    return (state?.dataUpdateCount ?? 0) + (state?.errorUpdateCount ?? 0);
+  };
+  // After a start the pressed button is gone: focus moves to what became of it.
+  const statusRef = useRef<ComponentRef<typeof View>>(null);
+  const [started, setStarted] = useState(0);
   // Read when a hold runs out, so the wording can follow.
   const [now, setNow] = useState(() => Date.now());
 
@@ -63,11 +73,20 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
       return found;
     },
     staleTime: 0,
-    refetchInterval: (q) => (q.state.data && isOpen(q.state.data) && q.state.dataUpdateCount < POLL_LIMIT ? POLL_MS : false),
+    refetchInterval: (q) => (q.state.data && isOpen(q.state.data) && (since.id !== q.state.data.id || q.state.dataUpdateCount + q.state.errorUpdateCount - since.reads < POLL_LIMIT) ? POLL_MS : false),
   });
   const { data: payment, dataUpdatedAt, refetch } = read;
-  const stopped = (queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0) >= POLL_LIMIT;
+  // Each payment gets its own count.
+  if (payment && since.id !== payment.id) setSince({ id: payment.id, reads: readsMade() });
+  const stopped = !!payment && since.id === payment.id && readsMade() - since.reads >= POLL_LIMIT;
+  const check = () => {
+    if (payment) setSince({ id: payment.id, reads: readsMade() });
+    void refetch();
+  };
 
+  useEffect(() => {
+    if (started) focusElement(statusRef.current);
+  }, [started]);
 
   // The server moved the visit: show its new state.
   useEffect(() => {
@@ -118,6 +137,9 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
       // An older read on the way must not overwrite this answer.
       await queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData(queryKey, made);
+      setStarted((n) => n + 1);
+      // A retry can be answered with the first reply, link and all: ask what is true now.
+      void refetch();
       // Starting a payment can extend the reservation.
       await reload();
     } catch (error) {
@@ -184,8 +206,10 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
   const startable = payment === null || isDead(payment);
   const canStart = unpaid && canPay && startable;
   const deadline = !unpaid ? null : payment && open ? payment.expires_at : startable ? visit.hold_expires_at : null;
-  // The phone's clock only words this; the server's `pay` action is what allows or refuses a payment.
-  const holdPassed = visit.hold_expires_at !== null && Date.parse(visit.hold_expires_at) <= now;
+  // The server's clock where its `Date` header can be read; the web build across origins cannot.
+  const skew = payment?.skew ?? visit.skew ?? 0;
+  // The clock only words this; the server's `pay` action is what allows or refuses a payment.
+  const holdPassed = visit.hold_expires_at !== null && Date.parse(visit.hold_expires_at) <= now + skew;
   const bookAgain = startable && !canPay && (visit.status === 'EXPIRED' || (unpaid && holdPassed));
   const unavailable = unpaid && !canPay && !open && startable && !holdPassed;
   const amount = fee(payment && !isDead(payment) ? payment.amount : visit.fee);
@@ -193,8 +217,12 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
   return (
     <Card title="Payment">
       <Text style={styles.amount}>{`Amount: ${amount}`}</Text>
-      {status ? <Notice tone={status.tone} message={status.text} /> : null}
-      {deadline ? <TimeLeft until={deadline} onPassed={() => { setNow(Date.now()); void refetch(); void reload(); }} /> : null}
+      {status ? (
+        <View ref={statusRef} accessible tabIndex={-1}>
+          <Notice tone={status.tone} message={status.text} />
+        </View>
+      ) : null}
+      {deadline ? <TimeLeft until={deadline} skew={skew} onPassed={() => { setNow(Date.now()); void refetch(); void reload(); }} /> : null}
       {unavailable ? <Notice tone="warning" message={PAY_UNAVAILABLE} /> : null}
 
       {open && payment ? (
@@ -224,6 +252,7 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
             }}
           />
           <Text style={styles.meta}>You approve the payment and enter any wallet or card details on the provider&apos;s page, not in this app.</Text>
+          <Text style={styles.meta}>You cannot change the payment method once you start.</Text>
           <Button
             label={unknown ? 'Try again' : `Continue to pay ${fee(visit.fee)}`}
             loading={busy}
@@ -236,7 +265,7 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
       {open && payment && !link && !refused && unpaid && canPay && !blocked ? (
         <Button label="Get the payment link again" variant="secondary" loading={busy} disabled={offline} onPress={() => void start(payment.method)} />
       ) : null}
-      {open || payment?.refund ? <Button label="Check payment status" variant="secondary" loading={read.isRefetching} disabled={offline} onPress={() => void refetch()} /> : null}
+      {open || payment?.refund ? <Button label="Check payment status" variant="secondary" loading={read.isRefetching} disabled={offline} onPress={check} /> : null}
       {bookAgain ? (
         <>
           <Notice tone="warning" message="The reserved time has ended." />
@@ -248,10 +277,10 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
 }
 
 /** Ticks each second and is not announced. */
-function TimeLeft({ until, onPassed }: { until: string; onPassed: () => void }) {
+function TimeLeft({ until, skew, onPassed }: { until: string; skew: number; onPassed: () => void }) {
   const styles = useThemedStyles(createStyles);
   const [now, setNow] = useState(() => Date.now());
-  const left = secondsLeft(until, now);
+  const left = secondsLeft(until, now + skew);
   const passed = useRef(onPassed);
   useEffect(() => {
     passed.current = onPassed;

@@ -13,7 +13,7 @@ const detail = (over: object = {}) => ({
   location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' }, service: { id: 's1', name: 'Consultation' },
   payer_type: 'SELF_PAY', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: later(), cancelled_by_party: null, cancellation_reason: null, refund_eligibility: null,
   needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, history: [], allowed_actions: ['pay'], reschedule_proposal: null,
-  doctor_service_mode_id: 'm1', cancellation_preview: null, coverage: null, ...over,
+  doctor_service_mode_id: 'm1', cancellation_preview: null, coverage: null, clinic_payment: null, ...over,
 });
 const payment = (over: object = {}) => ({
   id: 'p1', payable_type: 'APPOINTMENT', payable_id: 'ap1', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PENDING', appointment_status: 'PENDING_PAYMENT',
@@ -66,9 +66,12 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Continue to pay ₱650.00' }).click();
       await expect(page.getByText('Choose how to pay.')).toBeVisible();
       expect(state.sent).toHaveLength(0);
+      await expect(page.getByText('You cannot change the payment method once you start.')).toBeVisible();
       await page.getByRole('radio', { name: 'GCash' }).click();
       await page.getByRole('button', { name: 'Continue to pay ₱650.00' }).click();
       await expect(page.getByText('Your GCash payment of ₱650.00 is not confirmed yet.')).toBeVisible();
+      // The pressed button is gone: focus is on what became of it, not back at the top.
+      await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toContain('is not confirmed yet');
       await check(page);
 
       const provider = page.context().waitForEvent('page');

@@ -3,11 +3,13 @@
  * what cancelling would do. Visits stay in memory only.
  */
 import type { components } from '@mediconnect/api-client';
+import { clockSkew } from '@/features/booking/api';
 import { take } from '@/features/walkins/api';
 import { api, prepareWrites } from '@/lib/api';
 
 export type Appointment = components['schemas']['AppointmentResource'];
-export type AppointmentDetail = components['schemas']['AppointmentDetailResource'];
+/** `skew`: server clock minus this device's, from the read's `Date` header (0 or absent when it cannot be read). */
+export type AppointmentDetail = components['schemas']['AppointmentDetailResource'] & { skew?: number };
 export type CancelBody = components['schemas']['CancelAppointmentRequest'];
 
 export type VisitView = 'upcoming' | 'past';
@@ -29,7 +31,8 @@ export async function fetchVisits(view: VisitView, param: VisitPageParam): Promi
 }
 
 export async function fetchVisit(id: string): Promise<AppointmentDetail> {
-  return take<AppointmentDetail>(await api.GET('/appointments/{id}', { params: { path: { id } } }));
+  const result = await api.GET('/appointments/{id}', { params: { path: { id } } });
+  return { ...take<AppointmentDetail>(result), skew: clockSkew(result.response?.headers.get('date'), Date.now()) };
 }
 
 export async function cancelVisit(id: string, body: CancelBody, idempotencyKey: string): Promise<void> {

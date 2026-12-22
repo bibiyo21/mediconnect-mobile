@@ -22,6 +22,7 @@ import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 
 const TITLE = 'Your visit';
+const serverNow = (skew = 0) => Date.now() + skew;
 // Back to the list already below, not a second copy on top.
 const toList = () => router.dismissTo('/appointments');
 
@@ -108,7 +109,7 @@ export default function Visit() {
         </>
       ) : null}
       {v.status === 'PENDING_PAYMENT' ? (
-        <Notice tone="warning" message={`This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '')} Pay below, or contact the clinic.`} />
+        <Notice tone="warning" message={`This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '', serverNow(v.skew))} Pay below, or contact the clinic.`} />
       ) : null}
       {v.needs_rescheduling ? (
         <Notice tone="warning" message={`The clinic changed its schedule and this visit needs a new time. ${v.reschedule_proposal ? 'See the proposed time below.' : v.allowed_actions.includes('reschedule') ? 'Move it below, or contact the clinic.' : 'Contact the clinic.'}`} />

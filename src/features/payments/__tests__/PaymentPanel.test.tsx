@@ -2,11 +2,12 @@
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
+import { AppState, type AppStateStatus } from 'react-native';
 import type { AppointmentDetail } from '@/features/appointments/api';
 import { WalkInError } from '@/features/walkins/api';
 import * as api from '../api';
 import { PAY_UNAVAILABLE, PAY_UNKNOWN } from '../copy';
-import { PaymentPanel } from '../PaymentPanel';
+import { POLL_LIMIT, PaymentPanel } from '../PaymentPanel';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
@@ -159,4 +160,138 @@ it('cannot start offline, and offers nothing beside another open action', async 
   await cleanup();
   await show(visit(), { blocked: true });
   expect(screen.queryByRole('button', { name: PAY })).toBeNull();
+});
+
+const STOPPED = /We stopped checking automatically/;
+const reads = async (n: number) => {
+  for (let i = 0; i < n; i++) await act(() => client.refetchQueries());
+  await settle();
+};
+
+it('stops automatic checking after its limit, failures included, and starts again on a press or a new payment', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  await reads(POLL_LIMIT - 1);
+  expect(screen.queryByText(STOPPED)).toBeNull();
+  mocked.fetchPayment.mockRejectedValue(new TypeError('network'));
+  await reads(1);
+  expect(screen.getByText(STOPPED)).toBeTruthy();
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await press('Check payment status');
+  expect(screen.queryByText(STOPPED)).toBeNull();
+  await reads(POLL_LIMIT);
+  expect(screen.getByText(STOPPED)).toBeTruthy();
+  mocked.fetchPayment.mockResolvedValue(payment({ id: 'p2' }));
+  await reads(1);
+  expect(screen.queryByText(STOPPED)).toBeNull();
+});
+
+it('checks by itself while a payment is open, and again on return to the app', async () => {
+  const listeners: ((s: AppStateStatus) => void)[] = [];
+  const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, fn: (s: AppStateStatus) => void) => {
+    listeners.push(fn);
+    return { remove: jest.fn() };
+  }) as never);
+  jest.useFakeTimers();
+  mocked.fetchPayment.mockResolvedValue(payment());
+  const tree = (
+    <QueryClientProvider client={client}>
+      <PaymentPanel visit={visit()} offline={false} reload={reload} blocked={false} />
+    </QueryClientProvider>
+  );
+  await render(tree);
+  await act(() => jest.advanceTimersByTimeAsync(50));
+  const before = mocked.fetchPayment.mock.calls.length;
+  await act(() => jest.advanceTimersByTimeAsync(13_000));
+  expect(mocked.fetchPayment.mock.calls.length).toBe(before + 1);
+  await act(async () => listeners.forEach((fn) => fn('active')));
+  await act(() => jest.advanceTimersByTimeAsync(50));
+  expect(mocked.fetchPayment.mock.calls.length).toBe(before + 2);
+  await cleanup();
+  jest.useRealTimers();
+  spy.mockRestore();
+});
+
+it('is hidden from someone who is not the payer', async () => {
+  mocked.fetchPayment.mockRejectedValue(new WalkInError(403, { code: 'FORBIDDEN', message: 'x' }));
+  await show();
+  expect(screen.queryByText('Payment')).toBeNull();
+});
+
+it('clears the doubt when a read finds the lost start open', async () => {
+  await show();
+  mocked.startPayment.mockImplementation(async () => {
+    mocked.fetchPayment.mockResolvedValue(payment());
+    throw new TypeError('network');
+  });
+  await press('GCash', 'radio');
+  await press(PAY);
+  expect(screen.queryByText(PAY_UNKNOWN)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Open payment page' })).toBeTruthy();
+});
+
+it('keeps the key when the visit was being changed at the same time', async () => {
+  await show();
+  mocked.startPayment.mockRejectedValue(new WalkInError(409, { code: 'CONCURRENT_MODIFICATION', message: 'x' }));
+  await press('GCash', 'radio');
+  await press(PAY);
+  await press(PAY);
+  expect(mocked.startPayment.mock.calls[1][2]).toBe(mocked.startPayment.mock.calls[0][2]);
+});
+
+it('sends one request on a double press, and a late answer opens nothing', async () => {
+  await show();
+  let answer: (p: api.Payment) => void = () => undefined;
+  mocked.startPayment.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  await press('GCash', 'radio');
+  const button = screen.getByRole('button', { name: PAY });
+  await act(async () => {
+    fireEvent.press(button);
+    fireEvent.press(button);
+  });
+  expect(mocked.startPayment).toHaveBeenCalledTimes(1);
+  // Signed out while it was on the way.
+  await cleanup();
+  client.clear();
+  await act(async () => answer(payment()));
+  await settle();
+  expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();
+  expect(mocked.startPayment).toHaveBeenCalledTimes(1);
+});
+
+it('reads again after a start, so a replayed old answer does not stand', async () => {
+  await show();
+  mocked.startPayment.mockImplementation(async () => {
+    mocked.fetchPayment.mockResolvedValue(payment({ status: 'FAILED', next_action: null }));
+    return payment();
+  });
+  await press('GCash', 'radio');
+  await press(PAY);
+  expect(screen.getByText('The payment did not go through. Your visit is not confirmed.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Open payment page' })).toBeNull();
+});
+
+it('says the provider page could not be opened', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  jest.mocked(WebBrowser.openBrowserAsync).mockRejectedValue(new Error('no browser'));
+  await show();
+  await press('Open payment page');
+  expect(screen.getByText('We could not open the payment page. Try again.')).toBeTruthy();
+});
+
+it('says before the start that the method cannot be changed', async () => {
+  await show();
+  expect(screen.getByText('You cannot change the payment method once you start.')).toBeTruthy();
+});
+
+it.each([
+  ['ahead', 3_600_000],
+  ['behind', -3_600_000],
+])("words the time left by the server's clock when the phone is %s", async (_, phoneAhead) => {
+  // The hold really has ten minutes left.
+  const serverNow = Date.now() - phoneAhead;
+  const until = new Date(serverNow + 600_000).toISOString();
+  await show(visit({ hold_expires_at: until, skew: -phoneAhead }));
+  expect(screen.getByText(/Time left to pay: about (10:00|9:5\d)/)).toBeTruthy();
+  expect(screen.queryByText(/The time to pay ended|The reserved time has ended/)).toBeNull();
 });

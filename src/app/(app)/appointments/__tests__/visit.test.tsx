@@ -24,6 +24,10 @@ jest.mock('@/features/realtime/RealtimeProvider', () => ({ useRealtimeStatus: ()
 jest.mock('@/features/presence/hooks', () => ({ useOffline: () => false }));
 jest.mock('@/features/appointments/api', () => ({ ...jest.requireActual('@/features/appointments/api'), fetchVisit: jest.fn(), cancelVisit: jest.fn(), consentSelfPay: jest.fn(), moveVisit: jest.fn(), answerProposal: jest.fn() }));
 jest.mock('@/features/booking/api', () => ({ ...jest.requireActual('@/features/booking/api'), holdSlot: jest.fn(), releaseHold: jest.fn() }));
+jest.mock('@/features/payments/PaymentPanel', () => {
+  const { Text: T } = jest.requireActual('react-native');
+  return { PaymentPanel: () => <T>payment panel</T> };
+});
 jest.mock('@/features/scheduling/api', () => ({ ...jest.requireActual('@/features/scheduling/api'), fetchOpenTimes: jest.fn() }));
 
 const mocked = { ...api, ...booking, ...scheduling } as unknown as Record<string, jest.Mock>;
@@ -34,7 +38,8 @@ const visit = (over: Partial<api.AppointmentDetail> = {}): api.AppointmentDetail
   service: { id: 's1', name: 'Consultation' }, payer_type: 'HMO', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: null, cancelled_by_party: null, cancellation_reason: null, refund_eligibility: null,
   needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, history: [], allowed_actions: ['cancel'], reschedule_proposal: null, doctor_service_mode_id: 'm1',
   cancellation_preview: { refund_eligibility: null, refund_request_amount: null, free_cancel_until: null },
-  coverage: { id: 'cov1', status: 'REJECTED', loa_required: null, checked_at: null, self_pay_consented: false },
+  coverage: { id: 'cov1', status: 'REJECTED', loa_required: null, checked_at: null, self_pay_consented: false, blocking_reason: null },
+  clinic_payment: null,
   ...over,
 });
 
@@ -493,8 +498,27 @@ it('"Keep current time" refused because the visit had moved says it moved', asyn
 });
 
 it('moving a dependent’s visit holds for that person, and an agreement to pay is said to stay', async () => {
-  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], patient: { id: 'p2', first_name: 'Ben', last_name: 'Reyes' }, coverage: { id: 'cov1', status: 'REJECTED', loa_required: null, checked_at: null, self_pay_consented: true } }));
+  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], patient: { id: 'p2', first_name: 'Ben', last_name: 'Reyes' }, coverage: { id: 'cov1', status: 'REJECTED', loa_required: null, checked_at: null, self_pay_consented: true, blocking_reason: null } }));
   await holdNewTime();
   expect(mocked.holdSlot).toHaveBeenCalledWith({ slot_id: 'new', patient_profile_id: 'p2' }, expect.any(String));
   expect(screen.getByText(/Your agreement to pay the fee yourself stays in place/)).toBeTruthy();
+});
+
+it.each([false, true])('shows no payment panel on an HMO visit (agreed to pay: %s): that fee is paid at the clinic', async (agreed) => {
+  mocked.fetchVisit.mockResolvedValue(visit({ coverage: { id: 'cov1', status: 'REJECTED', loa_required: null, checked_at: null, self_pay_consented: agreed, blocking_reason: null } }));
+  await renderScreen();
+  expect(screen.queryByText('payment panel')).toBeNull();
+});
+
+it('shows the payment panel on a self-pay visit with a fee', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ payer_type: 'SELF_PAY', coverage: null }));
+  await renderScreen();
+  expect(screen.getByText('payment panel')).toBeTruthy();
+});
+
+it('says why coverage cannot be confirmed, and leaves the visit booked', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ coverage: { id: 'cov1', status: 'PENDING', loa_required: null, checked_at: null, self_pay_consented: false, blocking_reason: { code: 'membership_not_valid_on_date', message: 'The card is not valid on the visit date.' } } }));
+  await renderScreen();
+  expect(screen.getByText(/cannot be confirmed for this visit as it stands\. The card is not valid on the visit date\. Contact the clinic/)).toBeTruthy();
+  expect(screen.getByText(/Your visit is still booked/)).toBeTruthy();
 });

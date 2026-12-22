@@ -15,7 +15,7 @@ const summary = {
 const detail = (over: object = {}) => ({
   ...summary, history: [], allowed_actions: ['cancel'], reschedule_proposal: null, doctor_service_mode_id: 'm1',
   cancellation_preview: { refund_eligibility: null, refund_request_amount: null, free_cancel_until: null },
-  coverage: { id: 'cov1', status: 'UNAVAILABLE', loa_required: null, checked_at: null, self_pay_consented: false }, ...over,
+  coverage: { id: 'cov1', status: 'UNAVAILABLE', loa_required: null, checked_at: null, self_pay_consented: false, blocking_reason: null }, clinic_payment: null, ...over,
 });
 
 async function mockVisits(page: Page, { list }: { list?: (route: Route) => unknown } = {}) {
@@ -79,6 +79,21 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(sent.map((s) => s.body)).toEqual([{ consent: true, accepted_fee_amount: 65000 }, { reason: 'BOOKED_BY_MISTAKE', expected_refund_eligibility: null }]);
       expect(sent.every((s) => Boolean(s.key))).toBe(true);
     });
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`${scheme}: coverage that cannot be confirmed says why, and the visit stays booked`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await mockVisits(page);
+    await page.route(/\/api\/v1\/appointments\/ap1$/, (route) =>
+      route.fulfill(reply(detail({ coverage: { id: 'cov1', status: 'PENDING', loa_required: null, checked_at: null, self_pay_consented: false, blocking_reason: { code: 'membership_not_valid_on_date', message: 'The card is not valid on the visit date.' } } }))),
+    );
+    await page.goto('/appointments/ap1');
+    await expect(page.getByText(/cannot be confirmed for this visit as it stands\. The card is not valid/)).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText(/Your visit is still booked/)).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    expect(await axeViolations(page)).toEqual([]);
   });
 }
 
