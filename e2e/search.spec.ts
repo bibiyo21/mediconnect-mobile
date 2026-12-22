@@ -66,7 +66,7 @@ test.describe('/search (signed in, mocked API)', () => {
     await page.getByLabel('Search doctors').fill('pedia');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await request;
-    await page.getByRole('link', { name: /Dr\. Ana Reyes, Pediatrics/ }).click();
+    await page.getByRole('link', { name: /^Dr\. Ana Reyes.*Pediatrics/ }).click();
     await expect(page.getByRole('heading', { name: 'Dr. Ana Reyes', exact: true })).toBeVisible();
   });
 
