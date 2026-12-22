@@ -40,6 +40,16 @@ export function cardBlocked(card: Membership, date: string): string | null {
   return null;
 }
 
+/** A replayed answer can name a reservation end that has passed. */
+export function reservedText(until: string | null, at: string, now: number = Date.now()): string {
+  if (!until) return '';
+  return Date.parse(until) > now ? ` The time is reserved until ${at}, then it is released.` : ` The reservation ended at ${at}, so the time is being released.`;
+}
+
+/** Visits still ahead of the patient: what to show before booking the same doctor again. */
+export const stillAhead = <T extends { status: string; doctor: { id: string } }>(visits: T[], doctorId: string) =>
+  visits.filter((v) => v.doctor.id === doctorId && !['CANCELLED', 'EXPIRED', 'NO_SHOW', 'COMPLETED'].includes(v.status));
+
 /** Whole seconds left on a hold, never below zero. */
 export const secondsLeft = (expiresAt: string, now: number) => Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000));
 

@@ -95,7 +95,8 @@ export function toChanges(card: Membership, v: CardForm, principal: string): Car
     ...(v.relationship_to_principal !== before.relationship_to_principal
       ? { relationship_to_principal: (v.relationship_to_principal || null) as Relationship | null }
       : {}),
-    ...(principal !== before.principal_member_id ? { principal_member_id: principal || null } : {}),
+    // Only when the patient changed it: a principal card that merely dropped out of the list must not be cleared.
+    ...((v.principal_member_id !== before.principal_member_id || v.relationship_to_principal !== before.relationship_to_principal) && principal !== before.principal_member_id ? { principal_member_id: principal || null } : {}),
     ...(v.valid_from !== before.valid_from ? { valid_from: v.valid_from || null } : {}),
     ...(v.valid_until !== before.valid_until ? { valid_until: v.valid_until || null } : {}),
   };

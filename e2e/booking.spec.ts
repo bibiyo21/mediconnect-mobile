@@ -24,7 +24,7 @@ const card = {
 type Handler = (route: Route) => unknown;
 
 /** Signed in, with one dependent. `hold` and `book` answer the two writes; returns what was sent. */
-async function mockBooking(page: Page, { book, hold, holdMs = 600_000 }: { book?: Handler; hold?: Handler; holdMs?: number } = {}) {
+async function mockBooking(page: Page, { book, hold, release, visits = [], holdMs = 600_000 }: { book?: Handler; hold?: Handler; release?: Handler; visits?: unknown[]; holdMs?: number } = {}) {
   const sent: { url: string; key: string | undefined; body: Record<string, unknown> }[] = [];
   const record = (route: Route) => {
     const r = route.request();
@@ -35,8 +35,10 @@ async function mockBooking(page: Page, { book, hold, holdMs = 600_000 }: { book?
     record(route);
     return hold ? hold(route) : route.fulfill(reply({ reservation_id: HOLD, slot_id: 'x', starts_at: START, ends_at: START, expires_at: new Date(Date.now() + holdMs).toISOString() }, 201));
   });
-  await page.route(/\/availability\/holds\/[^/]+$/, (route) => route.fulfill(reply({ reservation_id: HOLD, status: 'RELEASED' })));
+  await page.route(/\/availability\/holds\/[^/]+$/, (route) => (release ? release(route) : route.fulfill(reply({ reservation_id: HOLD, status: 'RELEASED' }))));
+  await page.route(/\/api\/v1\/appointments\?.*$/, (route) => route.fulfill(reply(visits)));
   await page.route(/\/api\/v1\/appointments$/, (route) => {
+    if (route.request().method() === 'GET') return route.fulfill(reply(visits));
     record(route);
     return book ? book(route) : route.fulfill(reply(appointment({ status: 'PENDING_PAYMENT', hold_expires_at: START }), 201));
   });
@@ -113,7 +115,7 @@ test('an HMO refusal shows the reason and keeps the hold', async ({ page }) => {
   await page.getByRole('radio', { name: 'Use an HMO card' }).click();
   await page.getByRole('radio', { name: /Sample Health HMO/ }).click();
   await page.getByRole('button', { name: 'Book this time' }).click();
-  await expect(page.getByText('This doctor does not accept that HMO.')).toBeVisible();
+  await expect(page.getByText('This doctor does not accept that HMO.')).toBeInViewport();
   await expect(page.getByText(/This time is held for you/)).toBeVisible();
 });
 
@@ -122,10 +124,60 @@ test('an unanswered booking is retried with the same key', async ({ page }) => {
   const sent = await mockBooking(page, { book: (route) => (++calls === 1 ? route.abort() : route.fulfill(reply(appointment({}), 201))) });
   await holdFirstTime(page);
   await page.getByRole('button', { name: 'Reserve this time' }).click();
-  await expect(page.getByText(/We do not know whether your booking was made/)).toBeVisible();
+  await expect(page.getByText(/We do not know whether your booking was made/)).toBeInViewport();
   await page.getByRole('button', { name: 'Reserve this time' }).click();
   await expect(page.getByText('Your visit is booked.')).toBeVisible();
   expect(sent[2].key).toBe(sent[1].key);
+});
+
+/** Holds a time, then presses the booking button and gets no answer. */
+async function unansweredBooking(page: Page, release?: Handler) {
+  const sent = await mockBooking(page, { book: (route) => route.abort(), release });
+  await holdFirstTime(page);
+  await page.getByRole('button', { name: 'Reserve this time' }).click();
+  await expect(page.getByText(/We do not know whether your booking was made/)).toBeInViewport();
+  return sent;
+}
+
+test('choosing another time after no answer releases the hold and does not book again', async ({ page }) => {
+  let released = 0;
+  const sent = await unansweredBooking(page, (route) => (released++, route.fulfill(reply({ reservation_id: HOLD, status: 'RELEASED' }))));
+  await page.getByRole('button', { name: 'Choose another time' }).click();
+  await expect(page.getByText('The time was released. Your earlier request did not book it.')).toBeInViewport();
+  expect(released).toBe(1);
+  expect(sent.filter((s) => s.url.endsWith('/appointments'))).toHaveLength(1);
+});
+
+test('going back with an unanswered booking asks first', async ({ page }) => {
+  await unansweredBooking(page);
+  await page.goBack();
+  await expect(page.getByText('Your booking may already be made. Check My visits before you book again.')).toBeInViewport();
+  expect(await axeViolations(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Stay here' }).click();
+  await expect(page.getByRole('button', { name: 'Reserve this time' })).toBeVisible();
+  await page.goBack();
+  await page.getByRole('button', { name: 'Leave anyway' }).click();
+  await expect(page.getByRole('button', { name: 'Book a visit' })).toBeVisible();
+});
+
+test('going back from the review releases the time and shows the times', async ({ page }) => {
+  let released = 0;
+  await mockBooking(page, { release: (route) => (released++, route.fulfill(reply({ reservation_id: HOLD, status: 'RELEASED' }))) });
+  await holdFirstTime(page);
+  await expect(page.getByText(/This time is held for you/)).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText('The time was released.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hold this time' })).toBeVisible();
+  expect(released).toBe(1);
+});
+
+test('opening the screen again shows the visit already booked with this doctor', async ({ page }) => {
+  await mockBooking(page, { visits: [appointment({})] });
+  await page.goto(`/directory/book/${DOCTOR}`);
+  await expect(page.getByText(/You already have a visit with this doctor.*Ana, Confirmed/)).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole('button', { name: 'Open My visits' })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  expect(await axeViolations(page)).toEqual([]);
 });
 
 test('an ended session returns to the welcome screen', async ({ page }) => {

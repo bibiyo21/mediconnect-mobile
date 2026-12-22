@@ -29,7 +29,9 @@ export default function DirectoryDoctor() {
   return (
     <Screen title={d.display_name} subtitle={[d.professional_title, d.primary_specialty].filter(Boolean).join(' · ') || undefined}>
       {d.licence_verified ? <Notice tone="success" message="PRC licence checked by MediConnect." /> : null}
-      {all.some((s) => s.consultation_type === 'IN_PERSON') ? (
+      {!services.data ? (
+        services.isError ? <StateView state="error" message="Services and booking could not be loaded." onRetry={() => services.refetch()} /> : <StateView state="loading" message="Loading services" />
+      ) : all.some((s) => s.consultation_type === 'IN_PERSON') ? (
         <Button label="Book a visit" onPress={() => router.push({ pathname: '/directory/book/[doctorId]', params: { doctorId: d.id } })} />
       ) : (
         <Notice tone="info" message="Online booking through MediConnect is not available for this doctor yet. Contact the clinic directly." />

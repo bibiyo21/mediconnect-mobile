@@ -1,28 +1,28 @@
 import { useQuery } from '@tanstack/react-query';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ChoiceGroup, Notice, Screen, StateView } from '@/components/ui';
+import { fetchVisits } from '@/features/appointments/api';
+import { fee as peso, STATUS_LABELS, when } from '@/features/appointments/copy';
 import type { Appointment } from '@/features/booking/api';
-import { countdownText, COVERAGE_PENDING, PAYMENT_NEEDED, secondsLeft } from '@/features/booking/flow';
+import { countdownText, COVERAGE_PENDING, PAYMENT_NEEDED, reservedText, secondsLeft, stillAhead } from '@/features/booking/flow';
 import { PayerChoice, type Payer } from '@/features/booking/PayerChoice';
-import { useBooking, type Held } from '@/features/booking/useBooking';
+import { useBooking, type Held, type Message } from '@/features/booking/useBooking';
 import { fetchDoctor, fetchDoctorServices } from '@/features/directory/api';
+import { focusElement } from '@/features/hmo/focus';
 import { fetchDependents, fetchMyProfile } from '@/features/patients/api';
 import { useOffline } from '@/features/presence/hooks';
 import { fetchOpenTimes, type OpenTime } from '@/features/scheduling/api';
 import { formatManilaTime } from '@/features/scheduling/format';
 import { formatManilaDate } from '@/lib/dates';
 import { userMessage } from '@/lib/errors';
-import { centavosToPesos } from '@/lib/money';
 import { manilaToday } from '@/lib/validation';
 import { space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 
 const TITLE = 'Book a visit';
 const dayLabel = (day: string) => formatManilaDate(`${day}T00:00:00+08:00`);
-const when = (iso: string) => `${formatManilaDate(iso)}, ${formatManilaTime(iso)} (Philippine time)`;
-const peso = ({ amount }: { amount: number }) => (amount === 0 ? 'Free' : `₱${centavosToPesos(amount)}`);
 
 /** A refreshed or linked page has no history to go back to. */
 function back(doctorId: string) {
@@ -46,12 +46,28 @@ export default function BookVisit() {
   const [place, setPlace] = useState('');
   const [day, setDay] = useState('');
   const [slotId, setSlotId] = useState('');
+  // '' is "nobody picked yet", which means the patient themselves.
   const [who, setWho] = useState('');
   const [payer, setPayer] = useState<Payer>('SELF_PAY');
   const [cardId, setCardId] = useState('');
-  const [held, setHeld] = useState<OpenTime | null>(null);
+  // Fixed when the hold is asked for, so a later list reload cannot rename or swap the patient.
+  const [held, setHeld] = useState<{ time: OpenTime; patientId: string; patientName: string; fee: { amount: number } | null } | null>(null);
+  // Read on every opening: after a lost answer or a restart this is how a visit already booked is found. Nothing is stored.
+  const visits = useQuery({ queryKey: ['appointments', 'before-booking'], queryFn: () => fetchVisits('upcoming', null), staleTime: 0, refetchOnMount: 'always' });
 
-  if (flow.booked) return <Result booked={flow.booked} note={flow.message?.text} onBack={() => back(doctorId)} />;
+  // Back never drops an unanswered booking without asking; from the review it releases the time and shows the times.
+  const [leaving, setLeaving] = useState<'asking' | 'yes' | null>(null);
+  const unanswered = flow.bookUnknown || flow.sending;
+  usePreventRemove(leaving !== 'yes' && !flow.booked && (unanswered || flow.hold !== null), () => {
+    if (unanswered) setLeaving('asking');
+    else if (flow.hold && !flow.busy) void flow.release(flow.hold);
+  });
+  // Runs after the guard is off. The refused action is not replayed: a browser "back" cannot be.
+  useEffect(() => {
+    if (leaving === 'yes') back(doctorId);
+  }, [leaving, doctorId]);
+
+  if (flow.booked) return <Result booked={flow.booked} listedFee={held?.fee ?? null} note={flow.message?.text} onBack={() => back(doctorId)} />;
 
   const needed = [doctor, services, times, profile];
   if (needed.some((q) => !q.data)) {
@@ -82,11 +98,13 @@ export default function BookVisit() {
   const manyServices = new Set(here.map((t) => t.doctor_service_id)).size > 1;
 
   const people = [{ value: me.id, label: `Me (${me.first_name} ${me.last_name})` }, ...(dependents.data ?? []).map((p) => ({ value: p.id, label: `${p.first_name} ${p.last_name}` }))];
-  const patientId = people.some((p) => p.value === who) ? who : me.id;
+  // A chosen person who is no longer listed is asked for again, never replaced by "Me".
+  const patientId = who === '' ? me.id : people.some((p) => p.value === who) ? who : null;
   const slot = open.find((t) => t.slot_id === slotId) ?? null;
 
   // While a hold is unanswered, our own hold may already have taken the time off the list: retry what was asked.
-  const target = flow.holdUnknown ? held : slot;
+  const target = flow.holdUnknown && held ? { time: held.time, patientId: held.patientId } : slot && patientId ? { time: slot, patientId } : null;
+  const booked = stillAhead(visits.data?.items ?? [], doctorId);
 
   // A held time leaves the open list, so it is remembered from the moment it is asked for.
   if (flow.hold && held) {
@@ -95,13 +113,13 @@ export default function BookVisit() {
         key={flow.hold.reservation_id}
         flow={flow}
         hold={flow.hold}
-        slot={held}
+        slot={held.time}
         doctorName={d.display_name}
-        place={placeName(held.clinic_location_id)}
-        service={serviceOf(held) ? `${serviceOf(held)!.name}, ${serviceOf(held)!.duration_minutes} min` : held.service_name}
-        fee={serviceOf(held)?.fee ?? null}
-        patientName={people.find((p) => p.value === patientId)!.label}
-        patientId={patientId}
+        place={placeName(held.time.clinic_location_id)}
+        service={serviceOf(held.time) ? `${serviceOf(held.time)!.name}, ${serviceOf(held.time)!.duration_minutes} min` : held.time.service_name}
+        fee={held.fee}
+        patientName={held.patientName}
+        patientId={held.patientId}
         payer={payer}
         cardId={cardId}
         onPayer={(p) => {
@@ -113,6 +131,9 @@ export default function BookVisit() {
           setCardId(id);
           flow.clearMessage();
         }}
+        leaving={leaving !== null && unanswered}
+        onStay={() => setLeaving(null)}
+        onLeave={() => setLeaving('yes')}
       />
     );
   }
@@ -126,8 +147,19 @@ export default function BookVisit() {
 
   return (
     <Screen title={TITLE} subtitle={d.display_name}>
-      {flow.message ? <Notice tone={flow.message.tone} message={flow.message.text} /> : null}
-      {flow.message?.text.includes('My visits') ? <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} /> : null}
+      {flow.message?.top || (open.length === 0 && !flow.holdUnknown) ? <Feedback message={flow.message} /> : null}
+      {booked.length > 0 ? (
+        <>
+          <Notice tone="warning" message={`You already have a visit with this doctor. Check it before you book another: ${booked.map((v) => `${when(v.starts_at)}, ${v.patient.first_name}, ${STATUS_LABELS[v.status]}`).join('; ')}.`} />
+          <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} />
+        </>
+      ) : null}
+      {visits.isError && !visits.data ? (
+        <>
+          <Notice tone="warning" message="We could not check the visits you already have. Check My visits before you book." />
+          <Button label="Check my visits again" variant="secondary" onPress={() => visits.refetch()} />
+        </>
+      ) : null}
       {offline ? <Notice tone="warning" message="You are offline. Connect to book." /> : null}
       <Text style={styles.meta}>In-person visits only. Online consultations cannot be booked yet. Times are in Philippine time and can change until you hold one.</Text>
       {open.length === 0 && !flow.holdUnknown ? (
@@ -155,6 +187,7 @@ export default function BookVisit() {
           </Card>
           <Card title="Who is the visit for?">
             <ChoiceGroup<string> label="Patient" variant="list" value={patientId} onChange={choose(setWho)} options={people} />
+            {patientId === null && !flow.holdUnknown ? <Notice tone="warning" message="The person you chose is no longer on your family list. Choose who the visit is for." /> : null}
             {dependents.isError && !dependents.data ? (
               <>
                 <Notice tone="error" message="We could not load your family members. You can still book for yourself." />
@@ -162,16 +195,18 @@ export default function BookVisit() {
               </>
             ) : null}
           </Card>
+          {flow.message && !flow.message.top ? <Feedback message={flow.message} /> : null}
+          {visits.isLoading ? <Text style={styles.meta}>Checking your visits…</Text> : null}
           <Button
             label={flow.holdUnknown ? 'Try again' : 'Hold this time'}
             accessibilityHint="Keeps the time for you for a few minutes while you check the details."
             loading={flow.busy}
-            disabled={offline || !target}
+            disabled={offline || !target || visits.isLoading}
             onPress={() => {
-              setHeld(target);
+              if (!flow.holdUnknown) setHeld({ time: target!.time, patientId: target!.patientId, patientName: people.find((p) => p.value === target!.patientId)!.label, fee: serviceOf(target!.time)?.fee ?? null });
               setPayer('SELF_PAY');
               setCardId('');
-              void flow.holdTime(target!.slot_id, patientId);
+              void flow.holdTime(target!.time.slot_id, target!.patientId);
             }}
           />
         </>
@@ -194,9 +229,35 @@ interface ReviewProps {
   cardId: string;
   onPayer: (payer: Payer) => void;
   onCard: (id: string) => void;
+  /** The patient pressed back while the booking is unanswered. */
+  leaving: boolean;
+  onStay: () => void;
+  onLeave: () => void;
 }
 
-function Review({ flow, hold, slot, doctorName, place, service, fee, patientName, patientId, payer, cardId, onPayer, onCard }: ReviewProps) {
+/** A message, and the way to My visits when it sends the patient there. */
+function Feedback({ message }: { message: Message | null }) {
+  if (!message) return null;
+  return (
+    <>
+      <Notice tone={message.tone} message={message.text} />
+      {message.text.includes('My visits') ? <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} /> : null}
+    </>
+  );
+}
+
+/** Takes focus when a new step replaces the screen, so a screen reader starts there. */
+function StepStart({ children }: { children: ReactNode }) {
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  useEffect(() => focusElement(ref.current), []);
+  return (
+    <View ref={ref} accessible tabIndex={-1}>
+      {children}
+    </View>
+  );
+}
+
+function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place, service, fee, patientName, patientId, payer, cardId, onPayer, onCard }: ReviewProps) {
   const styles = useThemedStyles(createStyles);
   const offline = useOffline();
   const hmo = payer === 'HMO';
@@ -204,11 +265,24 @@ function Review({ flow, hold, slot, doctorName, place, service, fee, patientName
   const button = paid && fee ? 'Reserve this time' : 'Book this time';
   const body = hmo ? { reservation_id: hold.reservation_id, payer_type: 'HMO' as const, hmo_membership_id: cardId } : { reservation_id: hold.reservation_id, payer_type: 'SELF_PAY' as const };
 
+  // Its own short screen, so it is in view wherever the patient had scrolled to when they pressed back.
+  if (leaving) {
+    return (
+      <Screen key="leave" title="Leave this screen?">
+        <StepStart>
+          <Notice tone="error" message="Your booking may already be made. Check My visits before you book again." />
+        </StepStart>
+        <Button label="Stay here" onPress={onStay} />
+        <Button label="Leave anyway" variant="danger" onPress={onLeave} />
+      </Screen>
+    );
+  }
+
   return (
     <Screen title="Check and book" subtitle={doctorName}>
-      {flow.message ? <Notice tone={flow.message.tone} message={flow.message.text} /> : null}
-      {flow.bookUnknown ? <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} /> : null}
-      <Countdown hold={hold} waiting={flow.busy || flow.bookUnknown} onExpired={flow.expire} />
+      <StepStart>
+        <Countdown hold={hold} waiting={flow.busy || flow.bookUnknown} onExpired={flow.expire} />
+      </StepStart>
       <Card title="Your visit">
         <Fact label="When" value={when(hold.starts_at)} />
         <Fact label="Where" value={place} />
@@ -222,8 +296,11 @@ function Review({ flow, hold, slot, doctorName, place, service, fee, patientName
         <Text style={styles.meta}>Nothing is charged when you press {button}.</Text>
       </Card>
       {offline ? <Notice tone="warning" message="You are offline. Connect to book." /> : null}
+      {/* Beside the buttons: at the top of this screen it would be out of view. */}
+      <Feedback message={flow.message} />
+      {flow.bookUnknown && !flow.message?.text.includes('My visits') ? <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} /> : null}
       <Button label={button} loading={flow.busy} disabled={offline || (hmo && !cardId)} onPress={() => flow.book(body, button)} />
-      <Button label="Choose another time" variant="secondary" disabled={flow.busy || offline} onPress={() => (flow.bookUnknown ? flow.book(body, button, true) : flow.release(hold))} />
+      <Button label="Choose another time" variant="secondary" disabled={flow.busy || offline} onPress={() => flow.release(hold, body, button)} />
     </Screen>
   );
 }
@@ -232,7 +309,7 @@ function Review({ flow, hold, slot, doctorName, place, service, fee, patientName
 function Countdown({ hold, waiting, onExpired }: { hold: Held; waiting: boolean; onExpired: () => void }) {
   const styles = useThemedStyles(createStyles);
   const [now, setNow] = useState(() => Date.now());
-  const left = secondsLeft(hold.expires_at, now);
+  const left = secondsLeft(hold.expires_at, now + hold.skew);
   // A request in flight or unanswered decides the outcome itself; the server refuses an ended hold.
   const over = hold.counting && left === 0 && !waiting;
 
@@ -246,21 +323,24 @@ function Countdown({ hold, waiting, onExpired }: { hold: Held; waiting: boolean;
 
   return (
     <Text style={styles.countdown}>
-      {hold.counting ? `This time is held for you: ${countdownText(left)} left.` : `This time is held until ${when(hold.expires_at)}.`}
+      {!hold.counting ? `This time is held until ${when(hold.expires_at)}.` : left > 0 ? `This time is held for you: ${countdownText(left)} left.` : 'The hold time has passed. We are still waiting to learn whether your booking was made.'}
     </Text>
   );
 }
 
-function Result({ booked, note, onBack }: { booked: Appointment; note?: string; onBack: () => void }) {
+function Result({ booked, listedFee, note, onBack }: { booked: Appointment; listedFee: { amount: number } | null; note?: string; onBack: () => void }) {
   const confirmed = booked.status === 'CONFIRMED';
   const unpaid = booked.status === 'PENDING_PAYMENT';
   const title = confirmed ? 'Appointment confirmed' : unpaid ? 'Payment needed' : 'Booking received';
   return (
     <Screen title={title}>
       {note ? <Notice tone="info" message={note} /> : null}
-      {confirmed ? <Notice tone="success" message="Your visit is booked." /> : null}
-      {unpaid ? <Notice tone="warning" message={`${PAYMENT_NEEDED}${booked.hold_expires_at ? ` The time is reserved until ${when(booked.hold_expires_at)}, then it is released.` : ''}`} /> : null}
-      {!confirmed && !unpaid ? <Notice tone="warning" message="This visit is not confirmed yet. Ask the clinic." /> : null}
+      <StepStart>
+        {confirmed ? <Notice tone="success" message="Your visit is booked." /> : null}
+        {unpaid ? <Notice tone="warning" message={`${PAYMENT_NEEDED}${reservedText(booked.hold_expires_at, booked.hold_expires_at ? when(booked.hold_expires_at) : '')}`} /> : null}
+        {!confirmed && !unpaid ? <Notice tone="warning" message="This visit is not confirmed yet. Ask the clinic." /> : null}
+      </StepStart>
+      {listedFee && listedFee.amount !== booked.fee.amount ? <Notice tone="warning" message={`The fee for this visit is ${peso(booked.fee)}. The listed fee was ${peso(listedFee)} when you held the time.`} /> : null}
       <Card title="Details">
         <Fact label="Reference" value={booked.reference_code} />
         <Fact label="When" value={when(booked.starts_at)} />

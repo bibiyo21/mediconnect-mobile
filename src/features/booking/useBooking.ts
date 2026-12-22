@@ -5,6 +5,7 @@
 import { ApiError } from '@mediconnect/api-client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { visitKeys } from '@/features/appointments/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { session } from '@/lib/api';
@@ -13,22 +14,34 @@ import { bookAppointment, holdSlot, releaseHold, type Appointment, type BookBody
 import { CHECK_FIRST, HOLD_ENDED, inDoubt, keepsKey, refusalText, UNKNOWN_HOLD } from './flow';
 
 export type Held = Hold & {
+  /** Server clock minus device clock, in milliseconds. */
+  skew: number;
   /** False when the device clock is already past the expiry the moment the hold arrives: no countdown then. */
   counting: boolean;
 };
+
+/** `top`: the patient was taken to another step, so the message belongs above it; otherwise beside the button pressed. */
+export type Message = { tone: 'info' | 'error'; text: string; top?: boolean };
 
 export function useBooking(refetchTimes: () => unknown) {
   const queryClient = useQueryClient();
   const [keys] = useState(() => new IntentKeys());
   const [hold, setHold] = useState<Held | null>(null);
   const [booked, setBooked] = useState<Appointment | null>(null);
-  const [message, setMessage] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
+  // A booking (or the release that leaves it) is on the wire.
+  const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   // An unanswered request: the same one is the only one that may be sent again.
   const [holdUnknown, setHoldUnknown] = useState(false);
   const [bookUnknown, setBookUnknown] = useState(false);
 
-  const fail = (text: string) => setMessage({ tone: 'error', text });
+  // `Notice` relies on a live region, which iOS does not have.
+  const say = (next: Message) => {
+    setMessage(next);
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(next.text);
+  };
+  const fail = (text: string) => say({ tone: 'error', text });
 
   // Native refreshes its token by itself. The web build's cookie session has ended if the server says 401.
   const expired = (error: unknown) => {
@@ -39,7 +52,7 @@ export function useBooking(refetchTimes: () => unknown) {
   const startAgain = (text: string, tone: 'info' | 'error' = 'error') => {
     setHold(null);
     setBookUnknown(false);
-    setMessage({ tone, text });
+    say({ tone, text, top: hold !== null });
     void refetchTimes();
   };
 
@@ -51,7 +64,7 @@ export function useBooking(refetchTimes: () => unknown) {
       const made = await holdSlot({ slot_id: slotId, patient_profile_id: patientId }, keys.keyFor(intent));
       keys.settle(intent, false);
       setHoldUnknown(false);
-      setHold({ ...made, counting: Date.parse(made.expires_at) > Date.now() });
+      setHold({ ...made, counting: Date.parse(made.expires_at) > Date.now() + made.skew });
     } catch (error) {
       keys.settle(intent, keepsKey(error));
       expired(error);
@@ -70,15 +83,16 @@ export function useBooking(refetchTimes: () => unknown) {
     }
   };
 
-  /** `leaving`: the patient wants another time while an earlier booking request is unanswered. */
+  /** `leaving`: the hold turned out to be booked already, so the same request is sent again only to show that booking. */
   const book = async (body: BookBody, button: string, leaving = false) => {
     const intent = `book|${body.reservation_id}|${body.payer_type}|${body.hmo_membership_id ?? ''}`;
     setBusy(true);
+    setSending(true);
     setMessage(null);
     try {
       const made = await bookAppointment(body, keys.keyFor(intent));
       keys.settle(intent, false);
-      if (leaving) setMessage({ tone: 'info', text: 'Your earlier request had booked this visit, so the time was not released. To give it up, cancel it in My visits.' });
+      if (leaving) say({ tone: 'info', text: 'Your earlier request had booked this visit, so the time was not released. To give it up, cancel it in My visits.' });
       setBooked(made);
       void queryClient.invalidateQueries({ queryKey: visitKeys.all });
     } catch (error) {
@@ -92,30 +106,43 @@ export function useBooking(refetchTimes: () => unknown) {
         fail(refusalText(error));
       } else if (bookUnknown || inDoubt(error)) {
         setBookUnknown(true);
-        fail(leaving ? `We still do not know whether your booking was made, so this time was not released. ${CHECK_FIRST}` : `We do not know whether your booking was made. Press "${button}" again; it will not book twice.`);
+        void queryClient.invalidateQueries({ queryKey: visitKeys.all });
+        fail(`We do not know whether your booking was made. Press "${button}" again; it will not book twice.`);
       } else if (error instanceof ApiError && error.code === 'CONCURRENT_MODIFICATION') {
         fail(`That time was busy for a moment. Please press "${button}" again.`);
       } else fail(userMessage(error));
     } finally {
       setBusy(false);
+      setSending(false);
     }
   };
 
-  const release = async (held: Held) => {
+  /**
+   * Gives up the held time. Never books: after an unanswered booking the release decides, because the server refuses
+   * it (422) once a booking was made from the hold, and refuses a late booking once the hold is released.
+   */
+  const release = async (held: Held, body?: BookBody, button = '') => {
+    const unanswered = bookUnknown;
     setBusy(true);
+    setSending(true);
     setMessage(null);
     try {
       await releaseHold(held.reservation_id);
-      startAgain('The time was released.', 'info');
+      startAgain(unanswered ? 'The time was released. Your earlier request did not book it.' : 'The time was released.', 'info');
     } catch (error) {
       expired(error);
+      const status = error instanceof ApiError ? error.status : 0;
       // 422: this hold is already a booking.
-      if (error instanceof ApiError && error.status === 422) fail(`${refusalText(error)} ${CHECK_FIRST}`);
+      if (status === 422 && unanswered && body) await book(body, button, true);
+      else if (status === 422) fail(`${refusalText(error as ApiError)} ${CHECK_FIRST}`);
+      else if (unanswered && status === 404) startAgain(`${HOLD_ENDED} ${CHECK_FIRST}`);
+      else if (unanswered) fail(`We still do not know whether your booking was made, so this time was not released. ${CHECK_FIRST}`);
       else startAgain('We could not release the time. It is released automatically when the hold ends.');
     } finally {
       setBusy(false);
+      setSending(false);
     }
   };
 
-  return { hold, booked, message, busy, holdUnknown, bookUnknown, holdTime, book, release, expire: () => startAgain(HOLD_ENDED), clearMessage: () => setMessage(null) };
+  return { hold, booked, message, busy, sending, holdUnknown, bookUnknown, holdTime, book, release, expire: () => startAgain(HOLD_ENDED), clearMessage: () => setMessage(null) };
 }

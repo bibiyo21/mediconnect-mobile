@@ -105,7 +105,7 @@ Realtime (`RealtimeProvider`): every signed-in user gets the user channel (`pres
 
 Visits refetch on any notification hint, reconnect, foreground and screen focus. There is no push registration or notification list yet.
 
-Booking: writes carry an Idempotency-Key, kept while an answer is unknown; an HMO visit is confirmed at once with coverage pending; a priced self-pay visit ends on "Payment needed" (paying in the app is not built).
+Booking: writes carry an Idempotency-Key, kept while an answer is unknown; an HMO visit is confirmed at once with coverage pending; a priced self-pay visit ends on "Payment needed" (paying in the app is not built). An unanswered booking asks before the patient leaves; leaving releases the hold first (the server refuses that once it was booked) and never books just to find out; the booking screen lists upcoming visits with the same doctor (GET /appointments), so nothing is stored on the device.
 
 Shared UI (`src/components/ui`) covers Screen, Button, LinkButton, TextField (with Show/Hide for passwords), Checkbox, Card, Notice, StateView (loading, empty, error), ResendCodeButton (60 s countdown between requests; the server allows 5 codes per address every 15 minutes) and OfflineBanner. Tokens come from `@mediconnect/design-system` (`docs/design-system.md`), light and dark. Fields carry labels, errors are announced, and buttons expose disabled and busy states.
 

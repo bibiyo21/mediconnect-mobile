@@ -23,7 +23,7 @@ export const STATUS_LABELS: Record<Appointment['status'], string> = {
 /** "15 January 2030, 9:00 AM (Philippine time)". */
 export const when = (iso: string) => `${formatManilaDate(iso)}, ${formatManilaTime(iso)} (Philippine time)`;
 
-export const fee = ({ amount }: { amount: number }) => (amount === 0 ? 'Free' : `₱${centavosToPesos(amount)}`);
+export const fee = ({ amount }: { amount: number }) => (amount === 0 ? 'Free' : `₱${centavosToPesos(amount).replace(/\B(?=(\d{3})+\.)/g, ',')}`);
 
 export const placeName = (location: Appointment['location']) => (location ? `${location.clinic_name}, ${location.name}` : 'Online');
 

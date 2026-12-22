@@ -21,13 +21,15 @@ interface Props<T extends string> {
    * consequence matters. Selection is shown by the dot, never by a primary fill.
    */
   variant?: 'pills' | 'list';
+  /** The choice is locked for now. */
+  disabled?: boolean;
 }
 
 /** IDs for ARIA references must not contain spaces (an ID list is space separated). */
 const domId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
 /** Single choice from a few options (a labelled radio group). */
-export function ChoiceGroup<T extends string>({ label, options, value, onChange, error, variant = 'pills' }: Props<T>) {
+export function ChoiceGroup<T extends string>({ label, options, value, onChange, error, variant = 'pills', disabled = false }: Props<T>) {
   const styles = useThemedStyles(createStyles);
   const isList = variant === 'list';
   const groupId = `${domId(label)}-group`;
@@ -49,10 +51,12 @@ export function ChoiceGroup<T extends string>({ label, options, value, onChange,
                 accessibilityLabel={option.label}
                 accessibilityHint={option.description}
                 aria-describedby={descriptionId}
-                accessibilityState={{ checked: selected }}
+                accessibilityState={{ checked: selected, disabled }}
+                aria-disabled={disabled}
+                disabled={disabled}
                 aria-checked={selected}
                 onPress={() => onChange(option.value)}
-                style={({ pressed }) => [styles.row, selected && styles.rowSelected, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.row, selected && styles.rowSelected, pressed && styles.pressed, disabled && styles.disabled]}
               >
                 <View style={[styles.dot, selected && styles.dotSelected]}>{selected ? <View style={styles.dotInner} /> : null}</View>
                 <View style={styles.rowText}>
@@ -71,10 +75,12 @@ export function ChoiceGroup<T extends string>({ label, options, value, onChange,
               key={option.value}
               role="radio"
               accessibilityLabel={option.label}
-              accessibilityState={{ checked: selected }}
+              accessibilityState={{ checked: selected, disabled }}
+              aria-disabled={disabled}
+              disabled={disabled}
               aria-checked={selected}
               onPress={() => onChange(option.value)}
-              style={[styles.option, selected && styles.optionSelected]}
+              style={[styles.option, selected && styles.optionSelected, disabled && styles.disabled]}
             >
               <Text style={[styles.optionText, selected && styles.optionTextSelected]}>{option.label}</Text>
             </Pressable>
@@ -124,6 +130,7 @@ const createStyles = (c: ThemeColors) =>
     },
     rowSelected: { borderColor: c.primary, borderWidth: size.focusRingWidth },
     pressed: { opacity: 0.8 },
+    disabled: { opacity: 0.55 },
     dot: {
       width: DOT,
       height: DOT,
