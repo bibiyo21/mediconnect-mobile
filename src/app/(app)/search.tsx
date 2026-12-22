@@ -8,6 +8,8 @@ import { HmoFilter } from '@/features/search/HmoFilter';
 import {
   DEGRADED_NOTICE,
   formatNextOpen,
+  isSearchDate,
+  lastSearchDate,
   searchDoctors,
   TIME_WINDOWS,
   suggestionLabel,
@@ -21,8 +23,10 @@ import {
   type SearchTime,
 } from '@/features/search/api';
 import { ApiError } from '@mediconnect/api-client';
+import { formatManilaDate } from '@/lib/dates';
 import { userMessage } from '@/lib/errors';
 import { useDebouncedValue } from '@/lib/useDebouncedValue';
+import { formatDateInput, manilaToday } from '@/lib/validation';
 import { radius, size, space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 
@@ -36,6 +40,7 @@ const DAYS: readonly { value: SearchDay; label: string }[] = [
   { value: 'ANY', label: 'Any day' },
   { value: 'TODAY', label: 'Today' },
   { value: 'TOMORROW', label: 'Tomorrow' },
+  { value: 'DATE', label: 'Pick a date' },
 ];
 
 const TIMES: readonly { value: SearchTime; label: string }[] = [
@@ -63,6 +68,7 @@ export default function Search() {
   const [mode, setMode] = useState<ConsultationMode>('ANY');
   const [specialty, setSpecialty] = useState<SearchFilters['specialty']>(null);
   const [day, setDay] = useState<SearchDay>('ANY');
+  const [dateText, setDateText] = useState('');
   const [time, setTime] = useState<SearchTime>('ANY');
   const [sort, setSort] = useState<SearchSort>('relevance');
   const [hmo, setHmo] = useState<SearchFilters['hmo']>(null);
@@ -72,7 +78,10 @@ export default function Search() {
   const typedCity = useDebouncedValue(city);
   const q = text.trim() === '' ? '' : typedQ;
   const debouncedCity = city.trim() === '' ? '' : typedCity;
-  const filters = useMemo<SearchFilters>(() => ({ q, city: debouncedCity, mode, specialty, day, time, sort, hmo }), [q, debouncedCity, mode, specialty, day, time, sort, hmo]);
+  // An unfinished or refused date is left out, so typing does not send a request for each digit.
+  const date = day === 'DATE' && isSearchDate(dateText) ? dateText : undefined;
+  const dateRefused = dateText.length === 10 && !isSearchDate(dateText);
+  const filters = useMemo<SearchFilters>(() => ({ q, city: debouncedCity, mode, specialty, day, date, time, sort, hmo }), [q, debouncedCity, mode, specialty, day, date, time, sort, hmo]);
 
   const suggestions = useQuery({
     queryKey: ['search', 'specialties', q.trim().toLowerCase()],
@@ -142,6 +151,20 @@ export default function Search() {
           <ChoiceGroup label="Consultation" options={MODES} value={mode} onChange={setMode} />
           <HmoFilter value={hmo ?? null} onChange={setHmo} />
           <ChoiceGroup label="Open times" options={DAYS} value={day} onChange={setDay} />
+          {day === 'DATE' ? (
+            <>
+              <TextField
+                label="Date (year-month-day)"
+                placeholder={manilaToday()}
+                keyboardType="number-pad"
+                maxLength={10}
+                value={dateText}
+                onChangeText={(v) => setDateText(formatDateInput(v))}
+                error={dateRefused ? `Choose a date from today to ${formatManilaDate(`${lastSearchDate()}T00:00:00+08:00`)}.` : undefined}
+              />
+              {date ? <Text style={styles.meta}>Showing doctors with an open time on {formatManilaDate(`${date}T00:00:00+08:00`)}.</Text> : <Text style={styles.meta}>Until a date is entered, any day is shown.</Text>}
+            </>
+          ) : null}
           <ChoiceGroup label="Time of day" options={TIMES} value={time} onChange={setTime} />
           <ChoiceGroup label="Sort by" options={SORTS} value={sort} onChange={setSort} />
           {day !== 'ANY' || time !== 'ANY' || sort === 'next_available' ? <Text style={styles.meta}>Open times are a guide and can change; the clinic confirms every booking.</Text> : null}

@@ -30,6 +30,14 @@ export async function fetchVisits(view: VisitView, param: VisitPageParam): Promi
   return { items, next: cursor ? { boundary, cursor } : null };
 }
 
+/** The signed-in doctor's own appointments in [from, to), soonest first. */
+export async function fetchDoctorAppointments(from: string, to: string, cursor?: string): Promise<{ items: Appointment[]; next: string | null }> {
+  const result = await api.GET('/appointments', { params: { query: { as: 'doctor', from, to, cursor } } });
+  const items = take<Appointment[]>(result);
+  const meta = (result.data as { meta?: { next_cursor?: string | null } | string } | undefined)?.meta;
+  return { items, next: typeof meta === 'object' ? (meta.next_cursor ?? null) : null };
+}
+
 export async function fetchVisit(id: string): Promise<AppointmentDetail> {
   const result = await api.GET('/appointments/{id}', { params: { path: { id } } });
   return { ...take<AppointmentDetail>(result), skew: clockSkew(result.response?.headers.get('date'), Date.now()) };
@@ -67,5 +75,6 @@ export async function consentSelfPay(coverageId: string, acceptedFee: number, id
 export const visitKeys = {
   all: ['appointments'] as const,
   list: (view: VisitView) => ['appointments', 'list', view] as const,
+  doctor: (from: string) => ['appointments', 'doctor', from] as const,
   one: (id: string) => ['appointments', 'one', id] as const,
 };

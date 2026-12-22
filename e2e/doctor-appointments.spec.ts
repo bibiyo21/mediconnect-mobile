@@ -1,0 +1,69 @@
+import { expect, test } from '@playwright/test';
+import { axeViolations, expectNoHorizontalScroll, mockApi } from './helpers';
+
+/** The doctor's appointments, read only. The API is mocked; synthetic data only. */
+const reply = (data: unknown, next: string | null = null) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta: { next_cursor: next }, message: null }) });
+
+/** Noon in Manila, `days` from today. */
+const at = (days: number, time: string) => `${new Date(Date.now() + 8 * 3600_000 + days * 86400_000).toISOString().slice(0, 10)}T${time}:00+08:00`;
+
+const appointment = (id: string, days: number, over: object = {}) => ({
+  id, reference_code: `MC-TEST-${id}`, status: 'CONFIRMED', consultation_type: 'IN_PERSON', starts_at: at(days, '12:00'), ends_at: at(days, '12:20'), timezone: 'Asia/Manila',
+  patient: { id: 'p1', first_name: 'Pat', last_name: `Sample ${id}` }, doctor: { id: 'doc1', display_name: 'Dr. Ana Reyes' },
+  location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' }, service: { id: 's1', name: 'Consultation' },
+  payer_type: 'SELF_PAY', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: null, cancelled_by_party: null, cancellation_reason: null, refund_eligibility: null,
+  needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, ...over,
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`${scheme} mode`, () => {
+    test.use({ colorScheme: scheme });
+
+    test('a week of appointments, more pages, the next week and a way back', async ({ page }) => {
+      await mockApi(page, { signedIn: true, doctor: 'VERIFIED' });
+      const asked: URL[] = [];
+      await page.route(/\/api\/v1\/appointments\?.*$/, (route) => {
+        const url = new URL(route.request().url());
+        asked.push(url);
+        if (Date.parse(url.searchParams.get('from')!) > Date.now() + 86400_000) return route.fulfill(reply([]));
+        return route.fulfill(url.searchParams.get('cursor') ? reply([appointment('2', 1)]) : reply([appointment('1', 0)], 'c2'));
+      });
+      await page.goto('/doctor');
+      await page.getByRole('button', { name: 'My appointments' }).click({ timeout: 45_000 });
+      await expect(page.getByText('Pat Sample 1 · Consultation')).toBeVisible({ timeout: 45_000 });
+      await expect(page.getByText('12:00 PM – 12:20 PM')).toBeVisible();
+      expect(asked[0].searchParams.get('as')).toBe('doctor');
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect(page.getByText('Pat Sample 2 · Consultation')).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      expect(await axeViolations(page)).toEqual([]);
+
+      await page.getByRole('button', { name: 'Later week' }).click();
+      await expect(page.getByText('No appointments in these seven days.')).toBeVisible();
+      expect(await axeViolations(page)).toEqual([]);
+      await page.getByRole('button', { name: 'This week' }).click();
+      await expect(page.getByText('Pat Sample 1 · Consultation')).toBeVisible();
+    });
+
+    test('loading, then an error with a retry, then offline', async ({ page, context }) => {
+      await mockApi(page, { signedIn: true, doctor: 'VERIFIED' });
+      let fail = true;
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(/\/api\/v1\/appointments\?.*$/, async (route) => {
+        await held;
+        return route.fulfill(fail ? { status: 403, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'FORBIDDEN', message: 'You cannot see this.', errors: {} }) } : reply([appointment('1', 0)]));
+      });
+      await page.goto('/doctor/appointments');
+      await expect(page.getByText('Loading appointments')).toBeVisible({ timeout: 45_000 });
+      release();
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 20_000 });
+      expect(await axeViolations(page)).toEqual([]);
+      fail = false;
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.getByText('Pat Sample 1 · Consultation')).toBeVisible();
+      await context.setOffline(true);
+      await expect(page.getByText('You are offline. This may be out of date.')).toBeVisible();
+    });
+  });
+}

@@ -53,3 +53,14 @@ describe('HMO filter (7M-2)', () => {
     expect(toDoctorQuery({ ...emptyFilters, hmo: null }).hmo_id).toBeUndefined();
   });
 });
+
+describe('search on a chosen date (web parity)', () => {
+  const now = new Date('2030-01-01T02:00:00Z'); // 1 January, 10:00 in Manila
+  const query = (date: string) => toDoctorQuery({ ...emptyFilters, day: 'DATE', date }, undefined, now).available_date;
+
+  it('sends today to the 30th day, and nothing else', () => {
+    expect(query('2030-01-01')).toBe('2030-01-01');
+    expect(query('2030-01-30')).toBe('2030-01-30');
+    for (const refused of ['2029-12-31', '2030-01-31', '2030-02-30', '2030-01', '']) expect(query(refused)).toBeUndefined();
+  });
+});

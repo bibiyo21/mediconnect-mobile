@@ -36,6 +36,7 @@ export default function AppLayout() {
         <Stack.Screen name="doctor/edit" options={{ title: 'Edit doctor profile' }} />
         <Stack.Screen name="doctor/clinics" options={{ title: 'Your clinics' }} />
         <Stack.Screen name="doctor/services" options={{ title: 'Services and fees' }} />
+        <Stack.Screen name="doctor/appointments" options={{ title: 'My appointments' }} />
         <Stack.Screen name="doctor/schedule" options={{ title: 'Weekly schedule' }} />
         <Stack.Screen name="doctor/schedule-edit" options={{ title: 'Schedule' }} />
         <Stack.Screen name="doctor/time-off" options={{ title: 'Time off and extra hours' }} />

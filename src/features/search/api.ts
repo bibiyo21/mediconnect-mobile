@@ -15,7 +15,18 @@ export type SpecialtySuggestion = components['schemas']['SpecialtySuggestionReso
 export type ConsultationMode = 'ANY' | 'IN_PERSON' | 'ONLINE';
 type DoctorQuery = NonNullable<paths['/search/doctors']['get']['parameters']['query']>;
 
-export type SearchDay = 'ANY' | 'TODAY' | 'TOMORROW';
+export type SearchDay = 'ANY' | 'TODAY' | 'TOMORROW' | 'DATE';
+
+/** Days ahead the API accepts for open times (today included): `search.availability_days` in the backend, as web. */
+export const AVAILABILITY_DAYS = 30;
+export const lastSearchDate = (now: Date = new Date()) => manilaToday(new Date(now.getTime() + (AVAILABILITY_DAYS - 1) * 86400 * 1000));
+/** A real date from today to the last one the API accepts (YYYY-MM-DD), Philippine calendar. */
+export function isSearchDate(value: string, now: Date = new Date()): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const at = Date.parse(`${value}T00:00:00Z`);
+  if (Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== value) return false;
+  return value >= manilaToday(now) && value <= lastSearchDate(now);
+}
 export type SearchTime = 'ANY' | 'MORNING' | 'AFTERNOON' | 'EVENING';
 export type SearchSort = 'relevance' | 'next_available';
 
@@ -26,6 +37,8 @@ export interface SearchFilters {
   specialty: { specialtyId: string; subspecialtyId: string | null; name: string } | null;
   /** Open times on this Philippine day (4.8). */
   day?: SearchDay;
+  /** The chosen day when `day` is DATE; ignored until it is a date the API accepts. */
+  date?: string;
   /** Open times starting in this part of the day, Philippine time. */
   time?: SearchTime;
   sort?: SearchSort;
@@ -63,6 +76,7 @@ export function toDoctorQuery(filters: SearchFilters, cursor?: string, now: Date
   }
   if (filters.day === 'TODAY') query.available_date = manilaToday(now);
   if (filters.day === 'TOMORROW') query.available_date = manilaToday(new Date(now.getTime() + 86400 * 1000));
+  if (filters.day === 'DATE' && filters.date && isSearchDate(filters.date, now)) query.available_date = filters.date;
   if (filters.time && filters.time !== 'ANY') {
     query.available_time_from = TIME_WINDOWS[filters.time].from;
     query.available_time_to = TIME_WINDOWS[filters.time].to;
