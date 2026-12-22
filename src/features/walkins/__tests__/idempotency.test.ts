@@ -1,5 +1,4 @@
-import { IntentKeys, isNetworkFailure, keepsKey } from '../idempotency';
-import { ApiError } from '@mediconnect/api-client';
+import { IntentKeys } from '../idempotency';
 
 describe('IntentKeys', () => {
   function sequence() {
@@ -33,31 +32,5 @@ describe('IntentKeys', () => {
     keys.settle('call:e1', false);
     keys.settle('skip:e1', false);
     expect(keys.size).toBe(0);
-  });
-});
-
-describe('isNetworkFailure', () => {
-  it('is true for a thrown value that is not a server answer', () => {
-    expect(isNetworkFailure(new TypeError('Network request failed'))).toBe(true);
-  });
-
-  it('is false for any ApiError, including 429 and 409 CONCURRENT_MODIFICATION', () => {
-    expect(isNetworkFailure(new ApiError(409, { code: 'CONCURRENT_MODIFICATION' }))).toBe(false);
-    expect(isNetworkFailure(new ApiError(429, { code: 'RATE_LIMITED' }))).toBe(false);
-  });
-});
-
-describe('keepsKey', () => {
-  it('keeps the key on a network failure', () => {
-    expect(keepsKey(new TypeError('Network request failed'))).toBe(true);
-  });
-
-  it('keeps the key on IDEMPOTENCY_IN_PROGRESS, because the first request has no answer yet', () => {
-    expect(keepsKey(new ApiError(409, { code: 'IDEMPOTENCY_IN_PROGRESS' }))).toBe(true);
-  });
-
-  it('drops the key on any other server answer', () => {
-    expect(keepsKey(new ApiError(409, { code: 'CONCURRENT_MODIFICATION' }))).toBe(false);
-    expect(keepsKey(new ApiError(422, { code: 'VALIDATION_FAILED' }))).toBe(false);
   });
 });

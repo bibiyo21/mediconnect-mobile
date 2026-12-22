@@ -5,7 +5,8 @@ import type { TextInput } from 'react-native';
 import { Button, ChoiceGroup, Notice, StateView, TextField } from '@/components/ui';
 import { fieldErrors, userMessage } from '@/lib/errors';
 import { useDebouncedValue } from '@/lib/useDebouncedValue';
-import { IntentKeys, keepsKey } from '@/features/walkins/idempotency';
+import { keepsKey } from '@/features/booking/flow';
+import { IntentKeys } from '@/features/walkins/idempotency';
 import { matchHmo, optionLabel, REGULATOR_WARNING, searchHmos, submitHmo, type HmoOption, type MatchResult } from './api';
 
 interface Props {

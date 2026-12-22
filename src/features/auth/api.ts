@@ -61,11 +61,14 @@ async function completeSignIn(data: SignedIn): Promise<SignInResult> {
     // part of the patient app. The server has already opened a session limited to
     // that setup, which needs no password again: end it before saying anything.
     const ended = await endLimitedSession(data.tokens?.access_token ?? null);
+    // The sign-in replaced this browser's session, whoever it was.
+    tellOtherTabs('changed');
     // A phone discards the token here, so nothing is left to use.
     return { kind: 'mfaSetupRequired', leftOpen: !ended && session.mode === 'cookie' };
   }
   await session.signIn(data.tokens ? { access_token: data.tokens.access_token, refresh_token: data.tokens.refresh_token, device_id: data.device_id } : null);
   accountId = data.user.id;
+  tellOtherTabs('changed');
   return { kind: 'signedIn', user: data.user };
 }
 

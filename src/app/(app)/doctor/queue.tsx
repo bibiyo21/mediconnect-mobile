@@ -17,7 +17,8 @@ import { OverrideConfirm } from '@/features/walkins/OverrideConfirm';
 import { PriorityDialog } from '@/features/walkins/PriorityDialog';
 import { PRIORITY_REASON_LABELS, protectedWindowText, queueErrorMessage } from '@/features/walkins/copy';
 import { useBoard, useConsultation } from '@/features/walkins/hooks';
-import { IntentKeys, keepsKey } from '@/features/walkins/idempotency';
+import { keepsKey } from '@/features/booking/flow';
+import { IntentKeys } from '@/features/walkins/idempotency';
 import { entryActions, type QueueAction } from '@/features/walkins/queueActions';
 import {
   callEntry,

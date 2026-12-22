@@ -81,6 +81,17 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await axeViolations(page)).toEqual([]);
     });
 
+    test('going on to sign in after a refusal does not claim the server gave no answer', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(403, null)));
+      await page.goto('/');
+      await page.getByRole('link', { name: 'Sign in instead' }).click({ timeout: 45_000 });
+      await expect(page.getByText('This account cannot be used in the app right now. You may still be signed in on this browser.')).toBeVisible();
+      await expect(page.getByText(/We could not check your sign-in/)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Sign out of this browser' })).toBeVisible();
+      expect(await axeViolations(page)).toEqual([]);
+    });
+
     test('a session the server refuses can be ended from the start-up screen', async ({ page }) => {
       await mockApi(page, { signedIn: true });
       await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(403, null)));
@@ -147,6 +158,60 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Sign out' }).click();
       await expect(other.getByText('patient@example.test (verified)')).toHaveCount(0);
       await expect(other.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    });
+
+    const second = { id: 'u2', email: 'second@example.test', email_verified: true, mobile_masked: null, roles: ['PATIENT'], profile: null };
+    const patient = (tab: Page) => tab.getByText('patient@example.test (verified)');
+
+    test('a session that ran out, noticed in one tab, covers the other even without an answer', async ({ page, context }) => {
+      const other = await context.newPage();
+      let ended = false;
+      let down = false;
+      await mockApi(page, { signedIn: true });
+      await mockApi(other, { signedIn: true });
+      await page.route('**/api/v1/auth/me', (route) => (down ? route.fulfill(json(500, null)) : route.fallback()));
+      await other.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(json(401, null)) : route.fallback()));
+      for (const tab of [page, other]) {
+        await tab.goto('/account');
+        await expect(patient(tab)).toBeVisible({ timeout: 45_000 });
+      }
+      ended = down = true;
+      await showAgain(other);
+      await expect(other.getByText('Your session ended. Please sign in again.')).toBeVisible();
+      await expect(page.getByText('We could not check your sign-in. You may still be signed in.')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Sign out' }).click({ trial: true, timeout: 1000 })).rejects.toThrow(/intercepts pointer events/);
+      // A later check without an answer keeps the cover.
+      await showAgain(page);
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      expect(await axeViolations(page)).toEqual([]);
+    });
+
+    test("another person's sign-in in one window reaches the other, which is never hidden", async ({ page, context }) => {
+      const other = await context.newPage();
+      let answer: 'first' | 'down' | 'second' = 'first';
+      await mockApi(page, { signedIn: true });
+      await page.route('**/api/v1/auth/me', (route) => (answer === 'first' ? route.fallback() : route.fulfill(answer === 'down' ? json(500, null) : json(200, second))));
+      await page.goto('/account');
+      await expect(patient(page)).toBeVisible({ timeout: 45_000 });
+
+      await mockApi(other, { signedIn: false });
+      await other.route('**/api/v1/auth/login', (route) => route.fulfill(json(200, { user: second, device_id: 'd2', mfa: { setup_required: false } })));
+      await other.goto('/sign-in');
+      await other.getByLabel('Email or mobile number', { exact: true }).fill('second@example.test', { timeout: 45_000 });
+      await other.getByLabel('Password', { exact: true }).fill('correct-horse-1');
+      // Opening the second window made the first ask who is signed in: still the same person.
+      await expect(patient(page)).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      answer = 'down';
+      await other.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await expect(page.getByText('We could not check your sign-in. You may still be signed in.')).toBeVisible();
+      expect(await axeViolations(page)).toEqual([]);
+
+      answer = 'second';
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.getByText('second@example.test (verified)')).toBeVisible({ timeout: 45_000 });
+      await expect(patient(page)).toHaveCount(0);
     });
 
     test('without BroadcastChannel, a tab shown again is covered until the server answers', async ({ page }) => {

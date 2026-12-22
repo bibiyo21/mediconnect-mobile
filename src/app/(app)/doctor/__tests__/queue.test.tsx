@@ -219,10 +219,10 @@ describe('idempotency keys on a retry', () => {
     expect(mocked.recallEntry.mock.calls[1][1]).toBe(mocked.recallEntry.mock.calls[0][1]);
   });
 
-  it('a final server answer (409 CONCURRENT_MODIFICATION) sends a fresh key on the next tap', async () => {
+  it('a final server answer (409) sends a fresh key on the next tap', async () => {
     mocked.fetchBoard.mockResolvedValue(board([entry({ id: 'k2', label: 'A-31', status: 'CALLED' })]));
     mocked.recallEntry
-      .mockRejectedValueOnce(new WalkInError(409, { code: 'CONCURRENT_MODIFICATION', message: 'x' } as never))
+      .mockRejectedValueOnce(new WalkInError(409, { code: 'INVALID_STATE_TRANSITION', message: 'x' } as never))
       .mockResolvedValueOnce({});
     await renderScreen();
     await tap(await screen.findByRole('button', { name: 'Recall A-31' }));
@@ -230,6 +230,17 @@ describe('idempotency keys on a retry', () => {
     await tap(screen.getByRole('button', { name: 'Recall A-31' }));
     await waitFor(() => expect(mocked.recallEntry).toHaveBeenCalledTimes(2));
     expect(mocked.recallEntry.mock.calls[1][1]).not.toBe(mocked.recallEntry.mock.calls[0][1]);
+  });
+
+  it('a 5xx keeps the key: the call may already have happened (m-2)', async () => {
+    mocked.fetchBoard.mockResolvedValue(board([entry({ id: 'k4', label: 'A-33', status: 'CALLED' })]));
+    mocked.recallEntry.mockRejectedValueOnce(new WalkInError(504, { code: 'SERVER_ERROR', message: 'x' } as never)).mockResolvedValueOnce({});
+    await renderScreen();
+    await tap(await screen.findByRole('button', { name: 'Recall A-33' }));
+    await waitFor(() => expect(mocked.recallEntry).toHaveBeenCalledTimes(1));
+    await tap(screen.getByRole('button', { name: 'Recall A-33' }));
+    await waitFor(() => expect(mocked.recallEntry).toHaveBeenCalledTimes(2));
+    expect(mocked.recallEntry.mock.calls[1][1]).toBe(mocked.recallEntry.mock.calls[0][1]);
   });
 
   it('IDEMPOTENCY_IN_PROGRESS is not final: the key is kept, the board is refetched, and the retry replays it', async () => {

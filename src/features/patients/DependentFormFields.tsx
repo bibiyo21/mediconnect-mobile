@@ -28,8 +28,8 @@ export function relationshipLabel(value: string): string {
   return RELATIONSHIP_OPTIONS.find((o) => o.value === value)?.label ?? value;
 }
 
-/** Shared fields of the add and edit screens. `withAttestation` shows the guardian confirmation (add only). */
-export function DependentFormFields({ control, errors, withAttestation }: { control: Control<DependentForm>; errors: FieldErrors<DependentForm>; withAttestation: boolean }) {
+/** Shared fields of the add and edit screens. `withAttestation` shows the guardian confirmation (add only). `disabled` locks every field. */
+export function DependentFormFields({ control, errors, withAttestation, disabled = false }: { control: Control<DependentForm>; errors: FieldErrors<DependentForm>; withAttestation: boolean; disabled?: boolean }) {
   const { colors } = useTheme();
   const text = (name: 'first_name' | 'middle_name' | 'last_name' | 'date_of_birth', label: string, extra: object = {}) => (
     <Controller
@@ -42,6 +42,7 @@ export function DependentFormFields({ control, errors, withAttestation }: { cont
           onChangeText={name === 'date_of_birth' ? (v) => field.onChange(formatDateInput(v)) : field.onChange}
           onBlur={field.onBlur}
           error={errors[name]?.message}
+          editable={!disabled}
           {...extra}
         />
       )}
@@ -57,12 +58,12 @@ export function DependentFormFields({ control, errors, withAttestation }: { cont
       <Controller
         control={control}
         name="relationship"
-        render={({ field }) => <ChoiceGroup label="Relationship to you" options={RELATIONSHIP_OPTIONS} value={field.value} onChange={field.onChange} error={errors.relationship?.message} />}
+        render={({ field }) => <ChoiceGroup label="Relationship to you" options={RELATIONSHIP_OPTIONS} value={field.value} onChange={field.onChange} error={errors.relationship?.message} disabled={disabled} />}
       />
       <Controller
         control={control}
         name="sex"
-        render={({ field }) => <ChoiceGroup label="Sex (optional)" options={SEX_OPTIONS} value={field.value} onChange={field.onChange} error={errors.sex?.message} />}
+        render={({ field }) => <ChoiceGroup label="Sex (optional)" options={SEX_OPTIONS} value={field.value} onChange={field.onChange} error={errors.sex?.message} disabled={disabled} />}
       />
       {withAttestation ? (
         <Controller
@@ -72,6 +73,7 @@ export function DependentFormFields({ control, errors, withAttestation }: { cont
             <Checkbox
               checked={field.value}
               onChange={field.onChange}
+              disabled={disabled}
               accessibilityLabel="I confirm I am authorised to manage this person's health information"
               error={errors.guardian_attestation?.message}
               label={

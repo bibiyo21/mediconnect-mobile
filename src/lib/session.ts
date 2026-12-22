@@ -18,6 +18,8 @@ export type SignOutReason =
   | 'deletionRequested'
   /** Web build: the person went on without an answer to the session check. */
   | 'unverified'
+  /** Web build: the person went on after the server refused this session (403). */
+  | 'refused'
   /** Web build: checked again later, and the browser is still signed in. */
   | 'stillOpen'
   /** Web build: the person ended the browser's session from the signed-out screen. */

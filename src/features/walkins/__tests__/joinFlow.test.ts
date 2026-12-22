@@ -1,6 +1,6 @@
 import { ApiError } from '@mediconnect/api-client';
 import { IntentKeys } from '../idempotency';
-import { joinIntent, keepsJoinKey, submitJoin } from '../joinFlow';
+import { joinIntent, submitJoin } from '../joinFlow';
 import type { JoinBody, MyEntry } from '../patientApi';
 
 const body: JoinBody = { doctorServiceId: 's1', patientProfileId: 'p1', payerType: 'SELF_PAY', hmoCardName: '', acknowledgeLateRisk: false };
@@ -47,14 +47,23 @@ describe('join Idempotency-Key lifecycle', () => {
   );
 
   it('keeps the key for CONCURRENT_MODIFICATION and IDEMPOTENCY_IN_PROGRESS (the server released it, or is still working)', async () => {
-    expect(keepsJoinKey(refused('CONCURRENT_MODIFICATION'))).toBe(true);
-    expect(keepsJoinKey(refused('IDEMPOTENCY_IN_PROGRESS'))).toBe(true);
-    expect(keepsJoinKey(refused('QUEUE_FULL'))).toBe(false);
     const keys = new IntentKeys(counter());
     const seen: string[] = [];
     const send = async (_b: JoinBody, key: string): Promise<MyEntry> => {
       seen.push(key);
       throw refused('CONCURRENT_MODIFICATION');
+    };
+    await submitJoin(keys, body, send);
+    await submitJoin(keys, body, send);
+    expect(seen).toEqual(['key-1', 'key-1']);
+  });
+
+  it('keeps the key after a 5xx: a proxy can answer 504 after the join worked (m-2)', async () => {
+    const keys = new IntentKeys(counter());
+    const seen: string[] = [];
+    const send = async (_b: JoinBody, key: string): Promise<MyEntry> => {
+      seen.push(key);
+      throw refused('SERVER_ERROR', 504);
     };
     await submitJoin(keys, body, send);
     await submitJoin(keys, body, send);

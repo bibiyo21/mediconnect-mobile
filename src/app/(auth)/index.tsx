@@ -21,13 +21,6 @@ export default function Welcome() {
       </View>
       {signOutReason === 'expired' ? <Notice tone="warning" message="Your session ended. Please sign in again." /> : null}
       <OpenSessionNotice reason={signOutReason} />
-      {signOutReason === 'unconfirmed' ? (
-        <Notice tone="warning" message="You are signed out on this phone. We could not tell our server. You can end this device under Signed-in devices the next time you sign in." />
-      ) : null}
-      {signOutReason === 'tokenKept' ? <Notice tone="warning" message="You are signed out. This phone could not delete its saved sign-in, which no longer works." /> : null}
-      {signOutReason === 'tokenKeptUnconfirmed' ? (
-        <Notice tone="error" message="This phone could not delete your saved sign-in, and we could not tell our server. The app may open signed in again. If it does, sign out again." />
-      ) : null}
       {signOutReason === 'deletionRequested' ? (
         <Notice tone="info" message={`Your account is scheduled for deletion${signOutDetail ? ` on ${formatManilaDate(signOutDetail)}` : ''}. To keep it, sign in before then.`} />
       ) : null}

@@ -1,5 +1,8 @@
 import { confirmContactChange, signOut, requestAccountDeletion, register, requestContactChangeCode, requestPasswordResetCode, resetPassword, signIn } from '../api';
 import { api, session } from '@/lib/api';
+import { tellOtherTabs } from '@/lib/tabs';
+
+jest.mock('@/lib/tabs', () => ({ tellOtherTabs: jest.fn() }));
 
 jest.mock('@/lib/api', () => ({
   api: { POST: jest.fn(), PUT: jest.fn() },
@@ -27,6 +30,14 @@ describe('auth api', () => {
 
     await signIn('a@example.test', 'pw');
     expect(session.signIn).toHaveBeenCalledWith({ access_token: 'a', refresh_token: 'r', device_id: 'd1' });
+  });
+
+  it('tells the other tabs that who is signed in changed, and not before', async () => {
+    jest.mocked(api.POST).mockResolvedValueOnce(ok({ mfa_required: true, mfa_challenge_id: 'c1', mfa_challenge_expires_at: 'x' }) as never).mockResolvedValue(ok({ user, device_id: 'd1', mfa: { setup_required: false } }) as never);
+    await signIn('a@example.test', 'pw');
+    expect(tellOtherTabs).not.toHaveBeenCalled();
+    await signIn('a@example.test', 'pw');
+    expect(tellOtherTabs).toHaveBeenCalledWith('changed');
   });
 
   it('returns the MFA challenge without signing in', async () => {

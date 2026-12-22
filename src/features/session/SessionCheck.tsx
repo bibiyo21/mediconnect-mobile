@@ -32,7 +32,7 @@ export function SessionCheck({ state, onRetry }: Props) {
             <Notice tone="error" message="We could not check your sign-in. You may still be signed in." />
           )}
           <Button label="Try again" variant={state === 'refused' ? 'secondary' : 'primary'} onPress={onRetry} />
-          <LinkButton label="Sign in instead" onPress={() => void session.signOut('unverified')} />
+          <LinkButton label="Sign in instead" onPress={() => void session.signOut(state === 'refused' ? 'refused' : 'unverified')} />
         </>
       )}
     </SafeAreaView>

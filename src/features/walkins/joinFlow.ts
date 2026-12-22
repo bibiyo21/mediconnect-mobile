@@ -1,6 +1,6 @@
-import { keepsKey, type IntentKeys } from './idempotency';
+import { keepsKey } from '@/features/booking/flow';
+import type { IntentKeys } from './idempotency';
 import type { JoinBody, MyEntry } from './patientApi';
-import { ApiError } from '@mediconnect/api-client';
 
 /**
  * The Idempotency-Key intent for one join attempt. A retry of the same body reuses the key (the server replays or
@@ -10,11 +10,6 @@ import { ApiError } from '@mediconnect/api-client';
 export function joinIntent(body: JoinBody): string {
   const hmo = body.payerType === 'HMO' ? body.hmoCardName.trim() : '';
   return ['join', body.doctorServiceId, body.patientProfileId, body.payerType, hmo, body.acknowledgeLateRisk ? 'ack' : 'noack'].join('|');
-}
-
-/** CONCURRENT_MODIFICATION releases the key: the contract says to retry with the same one. */
-export function keepsJoinKey(error: unknown): boolean {
-  return keepsKey(error) || (error instanceof ApiError && error.code === 'CONCURRENT_MODIFICATION');
 }
 
 export type JoinResult = { ok: true; entry: MyEntry } | { ok: false; error: unknown };
@@ -28,7 +23,7 @@ export async function submitJoin(keys: IntentKeys, body: JoinBody, send: (body: 
     keys.settle(intent, false);
     return { ok: true, entry };
   } catch (error) {
-    keys.settle(intent, keepsJoinKey(error));
+    keys.settle(intent, keepsKey(error));
     return { ok: false, error };
   }
 }

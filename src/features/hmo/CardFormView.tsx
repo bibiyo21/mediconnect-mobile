@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ApiError, newIdempotencyKey } from '@mediconnect/api-client';
+import { newIdempotencyKey } from '@mediconnect/api-client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -7,7 +7,8 @@ import { AccessibilityInfo, Platform } from 'react-native';
 import { Controller, useForm, useWatch, type Path } from 'react-hook-form';
 import { Button, ChoiceGroup, Notice, TextField } from '@/components/ui';
 import type { Dependent } from '@/features/patients/api';
-import { IntentKeys, keepsKey } from '@/features/walkins/idempotency';
+import { inDoubt, keepsKey } from '@/features/booking/flow';
+import { IntentKeys } from '@/features/walkins/idempotency';
 import { fieldErrors } from '@/lib/errors';
 import { applyServerErrors } from '@/lib/forms';
 import { formatDateInput } from '@/lib/validation';
@@ -26,9 +27,6 @@ export function leaveForm(): void {
   if (router.canGoBack()) router.back();
   else router.replace('/hmo-cards');
 }
-
-/** The answer may or may not have been saved: the retry must replay the same key. */
-const inDoubt = (error: unknown) => keepsKey(error) || (error instanceof ApiError && error.status >= 500);
 
 export function CardFormView({ card: latest, selfId, dependents, cards }: { card: Membership | null; selfId: string; dependents: Dependent[]; cards: Membership[] }) {
   // The card as it was when the form opened: a background refetch must not turn another device's change into an edit.
@@ -61,7 +59,7 @@ export function CardFormView({ card: latest, selfId, dependents, cards }: { card
         await addCard(body, keys.current.keyFor(intent));
         keys.current.settle(intent, false);
       } catch (error) {
-        keys.current.settle(intent, inDoubt(error));
+        keys.current.settle(intent, keepsKey(error));
         throw error;
       }
     },
