@@ -94,7 +94,7 @@ export default function HmoCards() {
                     <View ref={focusOn?.on === 'question' ? focusTarget : undefined} accessible tabIndex={-1}>
                       <Notice
                         tone="warning"
-                        message={`Remove this card, ${label}? Past bookings keep their record of it. If an upcoming visit uses this card, the clinic cannot confirm its coverage and you cannot move that visit.`}
+                        message={`Remove this card, ${label}? Past bookings keep their record of it. If an upcoming visit uses this card, that visit stays booked, but the clinic cannot confirm its coverage.`}
                       />
                     </View>
                     {removeError ? <Notice tone="error" message={removeError} /> : null}

@@ -129,7 +129,8 @@ export default function BookVisit() {
         }}
         onCard={(id) => {
           setCardId(id);
-          flow.clearMessage();
+          // '' is the list unchoosing a card that became unusable: the message saying why stays.
+          if (id) flow.clearMessage();
         }}
         leaving={leaving !== null && unanswered}
         onStay={() => setLeaving(null)}

@@ -17,7 +17,7 @@ const appointment = (over: object) => ({
 });
 
 const card = {
-  id: 'card1', patient_profile_id: patientProfile.id, hmo: { id: 'h1', name: 'Sample Health HMO', listed: true }, plan: null, submission: null,
+  id: 'card1', patient_profile_id: patientProfile.id, hmo: { id: 'h1', name: 'Sample Health HMO', listed: true, regulator_not_listed: false }, plan: null, submission: null,
   membership_number_masked: '••••4321', valid_from: null, valid_until: null,
 };
 
@@ -212,4 +212,23 @@ test('offline stops the hold', async ({ page, context }) => {
   await context.setOffline(true);
   await expect(page.getByText('You are offline. Connect to book.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Hold this time' })).toBeDisabled();
+});
+
+test('an HMO that is not on the register cannot be chosen, and a booking refused for it says so', async ({ page }) => {
+  await mockBooking(page, {
+    book: (route) => route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'VALIDATION_FAILED', reason_code: 'hmo_not_on_register', message: 'Refused.', errors: { hmo_membership_id: ['Refused.'] } }) }),
+  });
+  let unlisted = false;
+  await page.route(/\/patients\/me\/hmo-memberships(\?.*)?$/, (route) => route.fulfill(reply([{ ...card, hmo: { ...card.hmo, regulator_not_listed: unlisted } }])));
+  await holdFirstTime(page);
+  await page.getByRole('radio', { name: 'Use an HMO card' }).click();
+  await page.getByRole('radio', { name: /Sample Health HMO/ }).click();
+  // The register changes between choosing the card and booking.
+  unlisted = true;
+  await page.getByRole('button', { name: 'Book this time' }).click();
+  await expect(page.getByText(/Nothing was booked. Choose another card, or pay yourself./)).toBeInViewport();
+  await expect(page.getByText(/cannot be used: the official regulator does not list this HMO/)).toBeVisible();
+  await expect(page.getByRole('radio', { name: /Sample Health HMO/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Book this time' })).toBeDisabled();
+  expect(await axeViolations(page)).toEqual([]);
 });

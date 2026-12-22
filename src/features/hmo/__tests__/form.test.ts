@@ -3,7 +3,7 @@ import { cardWarning } from '../api';
 import { cardSchema, chosenPrincipal, principalCards, toChanges, toForm, toNewCard } from '../form';
 
 const card: Membership = {
-  id: 'c1', patient_profile_id: 'p1', hmo: { id: 'h1', name: 'Sample HMO', listed: true }, submission: null, plan: null,
+  id: 'c1', patient_profile_id: 'p1', hmo: { id: 'h1', name: 'Sample HMO', listed: true, regulator_not_listed: false }, submission: null, plan: null,
   membership_number_masked: '••••4321', member_name: 'Ana Reyes', relationship_to_principal: null as unknown as string,
   principal_member_id: null as unknown as string, valid_from: null, valid_until: '2027-01-31', expired: false,
   verification_status: 'UNVERIFIED', coverage_requires_manual_confirmation: true,
@@ -49,6 +49,7 @@ describe('card form', () => {
 
   it('never words an unlisted HMO as accredited', () => {
     expect(cardWarning(card)).toBeNull();
+    expect(cardWarning({ ...card, hmo: { ...card.hmo!, regulator_not_listed: true } })).toContain('cannot be used for a new booking');
     expect(cardWarning({ ...card, hmo: null, submission: { id: 's', submitted_name: 'X', status: 'PENDING_REVIEW', pending_review: true } })).toContain('not a listed or accredited');
   });
 });

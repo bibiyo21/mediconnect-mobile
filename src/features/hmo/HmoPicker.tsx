@@ -6,7 +6,7 @@ import { Button, ChoiceGroup, Notice, StateView, TextField } from '@/components/
 import { fieldErrors, userMessage } from '@/lib/errors';
 import { useDebouncedValue } from '@/lib/useDebouncedValue';
 import { IntentKeys, keepsKey } from '@/features/walkins/idempotency';
-import { matchHmo, searchHmos, submitHmo, type HmoOption, type MatchResult } from './api';
+import { matchHmo, optionLabel, REGULATOR_WARNING, searchHmos, submitHmo, type HmoOption, type MatchResult } from './api';
 
 interface Props {
   hmoId: string;
@@ -54,7 +54,7 @@ export function HmoPicker({ hmoId, submissionId, onChooseHmo, onSubmitted, error
       if (!noneOfThese) {
         const match = await matchHmo(input);
         const first = match.candidates[0];
-        if (match.outcome === 'EXACT' && first) return { kind: 'listed' as const, hmo: { id: first.hmo_id, name: first.name } };
+        if (match.outcome === 'EXACT' && first) return { kind: 'listed' as const, hmo: { id: first.hmo_id, name: first.name, regulator_not_listed: first.regulator_not_listed } };
         if (match.outcome === 'CANDIDATES') return { kind: 'candidates' as const, candidates: match.candidates };
       }
       try {
@@ -101,7 +101,7 @@ export function HmoPicker({ hmoId, submissionId, onChooseHmo, onSubmitted, error
         <ChoiceGroup
           label="HMO"
           variant="list"
-          options={options.map((h) => ({ value: h.id, label: h.name }))}
+          options={options.map((h) => ({ value: h.id, label: optionLabel(h) }))}
           value={submissionId ? null : hmoId || null}
           onChange={(id) => {
             const hmo = options.find((h) => h.id === id);
@@ -109,6 +109,7 @@ export function HmoPicker({ hmoId, submissionId, onChooseHmo, onSubmitted, error
           }}
         />
       ) : null}
+      {options.find((h) => h.id === hmoId)?.regulator_not_listed ? <Notice tone="warning" message={REGULATOR_WARNING} /> : null}
       {note && note.hmoId === hmoId ? <Notice tone="success" message={note.text} /> : null}
       {submissionId && sent ? (
         <Notice tone="warning" message={`We sent “${sent}” for review. It is not a listed or accredited HMO. You can save your card, but you cannot book with it while it is being reviewed.`} />
@@ -134,7 +135,7 @@ export function HmoPicker({ hmoId, submissionId, onChooseHmo, onSubmitted, error
             <>
               <Notice message="Did you mean one of these listed HMOs?" />
               {candidates.map((c) => (
-                <Button key={c.hmo_id} label={`Use ${c.name}`} variant="secondary" disabled={send.isPending} onPress={() => choose({ id: c.hmo_id, name: c.name }, true)} />
+                <Button key={c.hmo_id} label={`Use ${optionLabel(c)}`} variant="secondary" disabled={send.isPending} onPress={() => choose({ id: c.hmo_id, name: c.name, regulator_not_listed: c.regulator_not_listed }, true)} />
               ))}
               <Button label="None of these, send for review" variant="secondary" loading={send.isPending} onPress={() => submitName(true)} />
             </>

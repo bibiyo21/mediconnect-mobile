@@ -4,7 +4,7 @@ import { HMO, mockHmo } from './hmo-fixtures';
 
 /** Accepted HMOs on the doctor page and the HMO search filter (7M-2). Synthetic data only. */
 const DOCTOR = '01a1ed01-0000-7000-8000-00000000d001';
-const accepted = { hmo: { id: HMO, name: 'Sample Health HMO' }, plan: { id: 'plan1', name: 'Sample Gold' }, clinic_location_id: null, consultation_type: 'ONLINE', loa_required: true };
+const accepted = { hmo: { id: HMO, name: 'Sample Health HMO', regulator_not_listed: false }, plan: { id: 'plan1', name: 'Sample Gold' }, clinic_location_id: null, consultation_type: 'ONLINE', loa_required: true };
 const reply = (data: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: status < 400, data, meta: {}, message: null }) });
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -47,4 +47,19 @@ test('the doctor page says when no acceptance is checked, and can retry a failur
   fail = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText(/No HMO acceptance has been checked/)).toBeVisible();
+});
+
+test('an HMO that is not on the register is shown with a warning', async ({ page }) => {
+  await mockApi(page, { signedIn: true });
+  await mockHmo(page);
+  await page.route(/\/accepted-hmos$/, (route) => route.fulfill(reply([{ ...accepted, hmo: { ...accepted.hmo, regulator_not_listed: true } }])));
+  await page.route(/\/api\/v1\/search\/hmos(\?.*)?$/, (route) => route.fulfill(reply([{ id: HMO, name: 'Sample Health HMO', organization_type: 'HMO', regulator_not_listed: true }])));
+  await page.goto(`/directory/doctor/${DOCTOR}`);
+  await expect(page.getByText(/cannot be used for a new booking/)).toBeVisible({ timeout: 45_000 });
+  expect(await axeViolations(page)).toEqual([]);
+  await page.goto('/search');
+  await page.getByRole('button', { name: 'Filter by HMO' }).click({ timeout: 45_000 });
+  await page.getByRole('radio', { name: 'Sample Health HMO (not on the regulator’s list)' }).click();
+  await expect(page.getByText(/cannot be used for a new booking/)).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
 });

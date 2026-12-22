@@ -29,7 +29,7 @@ const hmo = hmoApi as unknown as Record<string, jest.Mock>;
 const patients = patientsApi as unknown as Record<string, jest.Mock>;
 
 const card = {
-  id: 'c1', patient_profile_id: 'd1', hmo: { id: 'h1', name: 'Sample HMO', listed: true }, submission: null, plan: null,
+  id: 'c1', patient_profile_id: 'd1', hmo: { id: 'h1', name: 'Sample HMO', listed: true, regulator_not_listed: false }, submission: null, plan: null,
   membership_number_masked: '••••4321', member_name: 'Lia Reyes', valid_until: null, expired: false,
 };
 

@@ -32,12 +32,12 @@ export const BOOKING_NOTICE = 'You can book in-person visits from a doctor’s p
 
 /** One row per HMO with the places it is accepted at, each with its plan and approval-letter limits. */
 export function groupAcceptedHmos(rows: AcceptedHmo[], locations: { clinic_location_id: string; clinic_name: string; location_name: string }[]) {
-  const byHmo = new Map<string, { id: string; name: string; places: string[] }>();
+  const byHmo = new Map<string, { id: string; name: string; unlisted: boolean; places: string[] }>();
   for (const r of rows) {
     const at = locations.find((l) => l.clinic_location_id === r.clinic_location_id);
     const place = r.consultation_type === 'ONLINE' ? 'Online' : at ? `${at.clinic_name}, ${at.location_name}` : 'A clinic not listed here';
     const line = `${place}${r.plan ? `, ${r.plan.name} plan only` : ''}${r.loa_required ? ', approval letter (LOA) needed' : ''}`;
-    const entry = byHmo.get(r.hmo.id) ?? { id: r.hmo.id, name: r.hmo.name, places: [] };
+    const entry = byHmo.get(r.hmo.id) ?? { id: r.hmo.id, name: r.hmo.name, unlisted: r.hmo.regulator_not_listed, places: [] };
     if (!entry.places.includes(line)) entry.places.push(line);
     byHmo.set(r.hmo.id, entry);
   }

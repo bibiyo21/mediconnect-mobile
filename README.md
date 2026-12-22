@@ -103,7 +103,7 @@ src/app/
 
 Realtime (`RealtimeProvider`): every signed-in user gets the user channel (`presence-user.{userId}`, hints `NotificationCreated` and `WalkInEntryUpdated`); a doctor with a profile also gets `presence-doctor.{id}`. "Live" needs only the channels that user can have. A patient's walk-in entry is refetched on every hint (no version check: an entry can move to another queue), on focus and on reconnect, and polled every 30 s while not live. The join preview refreshes every 60 s, live or not, and stops after a 422. Alerts may not arrive while the app is closed; the screens say so.
 
-A moved visit stays confirmed, and HMO never blocks a move. An unanswered cancel, move or answer is read back from the visit and can be resent with the same key.
+A moved visit stays confirmed, and HMO never blocks a move. A read that a write waits on calls the API directly (not React Query `refetch()`, which pauses offline and would send the write on reconnect). A visit in view is shown again after sign-in if the stored session had expired. An HMO the register does not list stays visible with a warning and cannot be used to book (`hmo_not_on_register`). An unanswered cancel, move or answer is read back from the visit and can be resent with the same key.
 
 Visits refetch on any notification hint, reconnect, foreground and screen focus. There is no push registration or notification list yet.
 

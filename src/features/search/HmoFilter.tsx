@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Button, ChoiceGroup, StateView, TextField } from '@/components/ui';
-import { searchHmos, type HmoOption } from '@/features/hmo/api';
+import { Button, ChoiceGroup, Notice, StateView, TextField } from '@/components/ui';
+import { optionLabel, REGULATOR_WARNING, searchHmos, type HmoOption } from '@/features/hmo/api';
 import { useDebouncedValue } from '@/lib/useDebouncedValue';
 import { space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
@@ -19,6 +19,7 @@ export function HmoFilter({ value, onChange }: { value: HmoOption | null; onChan
     return (
       <View style={styles.group}>
         <Text style={styles.body}>HMO: {value.name}</Text>
+        {value.regulator_not_listed ? <Notice tone="warning" message={REGULATOR_WARNING} /> : null}
         <Text style={styles.meta}>Doctors listed as accepting this HMO. This is not a promise of coverage, and some clinics may not be able to take it yet.</Text>
         <Button label="Remove HMO filter" variant="secondary" onPress={() => onChange(null)} />
       </View>
@@ -38,7 +39,7 @@ export function HmoFilter({ value, onChange }: { value: HmoOption | null; onChan
           label="HMO"
           variant="list"
           value={null}
-          options={found.map((h) => ({ value: h.id, label: h.name }))}
+          options={found.map((h) => ({ value: h.id, label: optionLabel(h) }))}
           onChange={(id) => {
             const hmo = found.find((h) => h.id === id);
             if (!hmo) return;

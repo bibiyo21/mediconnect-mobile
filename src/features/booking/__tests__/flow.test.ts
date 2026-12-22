@@ -39,6 +39,7 @@ describe('cardBlocked', () => {
     expect(cardBlocked(card({ valid_from: '2027-01-01' }), '2026-12-31')).toBe('it is not valid yet on that date');
     expect(cardBlocked(card({ hmo: null, submission: { status: 'PENDING', pending_review: true } }), '2026-12-31')).toBe('its HMO is not on our list yet');
     expect(cardBlocked(card({ hmo: { id: 'h', name: 'Old', listed: false } }), '2026-12-31')).toBe('its HMO is not listed at the moment');
+    expect(cardBlocked(card({ hmo: { id: 'h', name: 'Off', listed: true, regulator_not_listed: true } }), '2026-12-31')).toMatch(/regulator does not list/);
   });
 });
 

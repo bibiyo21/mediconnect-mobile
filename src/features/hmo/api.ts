@@ -8,8 +8,9 @@ import { api, prepareWrites } from '@/lib/api';
 export type Membership = components['schemas']['MembershipResource'];
 export type NewCard = components['schemas']['StoreMembershipRequest'];
 export type CardChanges = components['schemas']['UpdateMembershipRequest'];
-export type HmoOption = { id: string; name: string };
-export type MatchResult = { outcome: 'EXACT' | 'CANDIDATES' | 'NO_MATCH'; candidates: { hmo_id: string; name: string }[] };
+/** `regulator_not_listed`: the official register does not list this HMO; it stays visible but cannot be used to book. */
+export type HmoOption = { id: string; name: string; regulator_not_listed?: boolean };
+export type MatchResult = { outcome: 'EXACT' | 'CANDIDATES' | 'NO_MATCH'; candidates: { hmo_id: string; name: string; regulator_not_listed?: boolean }[] };
 export type SubmitResult = { outcome: 'MATCHED' | 'SUBMITTED'; hmo: HmoOption | null; submission: { id: string } | null };
 
 export async function fetchCards(): Promise<Membership[]> {
@@ -24,7 +25,8 @@ export async function fetchCards(): Promise<Membership[]> {
 
 /** Verified organizations only, matched on names and aliases. An empty `q` lists them by name. */
 export async function searchHmos(q: string, signal?: AbortSignal): Promise<HmoOption[]> {
-  return unwrap(await api.GET('/search/hmos', { params: { query: { q: q.trim(), limit: 20 } }, signal }));
+  // The generated type says `string` for this flag; the server sends a boolean.
+  return unwrap(await api.GET('/search/hmos', { params: { query: { q: q.trim(), limit: 20 } }, signal })) as unknown as HmoOption[];
 }
 
 export async function fetchPlans(hmoId: string): Promise<HmoOption[]> {
@@ -61,8 +63,15 @@ export const cardTitle = (card: Membership) => card.hmo?.name ?? card.submission
 
 export const cardLabel = (card: Membership) => [cardTitle(card), card.plan?.name, card.membership_number_masked].filter(Boolean).join(' · ');
 
-/** Why a card cannot be used to book, if its HMO is not a listed one. Never words it as coverage. */
+export const REGULATOR_WARNING = 'The official regulator does not list this HMO at the moment, so it cannot be used for a new booking.';
+/** 422 `hmo_not_on_register` on a booking. */
+export const NOT_ON_REGISTER = `${REGULATOR_WARNING} Nothing was booked. Choose another card, or pay yourself.`;
+
+export const optionLabel = (hmo: { name: string; regulator_not_listed?: boolean }) => (hmo.regulator_not_listed ? `${hmo.name} (not on the regulator’s list)` : hmo.name);
+
+/** Why a card cannot be used to book, if its HMO is not a usable listed one. Never words it as coverage. */
 export function cardWarning(card: Membership): string | null {
+  if (card.hmo?.regulator_not_listed) return REGULATOR_WARNING;
   if (card.hmo || !card.submission) return null;
   if (card.submission.pending_review) return 'This HMO is being reviewed. It is not a listed or accredited HMO, so the card cannot be used to book.';
   return card.submission.status === 'REJECTED'

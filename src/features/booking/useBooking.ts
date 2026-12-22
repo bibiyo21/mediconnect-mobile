@@ -7,6 +7,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { visitKeys } from '@/features/appointments/api';
+import { NOT_ON_REGISTER } from '@/features/hmo/api';
+import { CARDS_KEY } from '@/features/hmo/useCardData';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { session } from '@/lib/api';
 import { userMessage } from '@/lib/errors';
@@ -124,7 +126,10 @@ export function useBooking(refetchTimes: () => unknown) {
         startAgain(check ? `${why} ${CHECK_FIRST}` : why, 'error', check);
       } else if (error instanceof ApiError && error.status === 422) {
         setBookUnknown(false);
-        fail(refusalText(error));
+        const unlisted = error.reasonCode === 'hmo_not_on_register';
+        // The card list is read again, so that card is shown as unusable and unchosen.
+        if (unlisted) void queryClient.invalidateQueries({ queryKey: CARDS_KEY });
+        fail(unlisted ? NOT_ON_REGISTER : refusalText(error));
       } else if (bookUnknown || inDoubt(error)) {
         setBookUnknown(true);
         void queryClient.invalidateQueries({ queryKey: visitKeys.all });

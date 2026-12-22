@@ -35,6 +35,7 @@ export function cardBlocked(card: Membership, date: string): string | null {
     return card.submission?.pending_review === false ? 'it is already saved under the listed HMO' : 'its HMO is not on our list yet';
   }
   if (!card.hmo.listed) return 'its HMO is not listed at the moment';
+  if (card.hmo.regulator_not_listed) return 'the official regulator does not list this HMO at the moment';
   if (card.valid_from && card.valid_from > date) return 'it is not valid yet on that date';
   if (card.valid_until && card.valid_until < date) return 'it has expired by that date';
   return null;

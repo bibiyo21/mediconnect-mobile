@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ChoiceGroup, LinkButton, Notice, Screen, StateView } from '@/components/ui';
 import { fetchAcceptedHmos, fetchDoctor, fetchDoctorServices, groupAcceptedHmos, languageName, type PublicDoctor, type PublicService } from '@/features/directory/api';
 import { useJoinPreview } from '@/features/walkins/patientHooks';
+import { REGULATOR_WARNING } from '@/features/hmo/api';
 import { fetchOpenTimes, type OpenTime } from '@/features/scheduling/api';
 import { formatManilaTime } from '@/features/scheduling/format';
 import { formatManilaDate } from '@/lib/dates';
@@ -71,9 +72,10 @@ function AcceptedHmos({ doctorId, locations }: { doctorId: string; locations: Pu
       {query.isError && !query.data ? <StateView state="error" message="Accepted HMOs could not be loaded." onRetry={() => query.refetch()} /> : null}
       {query.data && hmos.length === 0 ? <Text style={styles.meta}>No HMO acceptance has been checked for this doctor yet. Ask the clinic.</Text> : null}
       {hmos.map((h) => (
-        <View key={h.id} accessible accessibilityLabel={`${h.name}: ${h.places.join('; ')}`}>
+        <View key={h.id} accessible accessibilityLabel={`${h.name}: ${h.places.join('; ')}${h.unlisted ? `. ${REGULATOR_WARNING}` : ''}`}>
           <Text style={styles.body}>{h.name}</Text>
           <Text style={styles.meta}>{h.places.join('; ')}</Text>
+          {h.unlisted ? <Notice tone="warning" message={REGULATOR_WARNING} /> : null}
         </View>
       ))}
       <Text style={styles.meta}>This is not a promise of coverage. The clinic confirms your coverage for each visit. Some clinics may not be able to take a listed HMO yet.</Text>
