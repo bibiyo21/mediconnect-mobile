@@ -112,6 +112,7 @@ export async function mockApi(page: Page, { signedIn, doctor = null }: { signedI
   };
   await page.route(/\/api\/v1\/doctors\?.*$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: [publicDoctor], meta: { page: 1, per_page: 20, total: 1, last_page: 1 }, message: null }) }));
   await page.route(/\/api\/v1\/doctors\/01a1ed01-0000-7000-8000-00000000d001$/, (route) => route.fulfill(ok(publicDoctor)));
+  await page.route(/\/api\/v1\/doctors\/[^/]+\/accepted-hmos$/, (route) => route.fulfill(ok([])));
   await page.route(/\/api\/v1\/doctors\/01a1ed01-0000-7000-8000-00000000d001\/services$/, (route) => route.fulfill(ok([
     { id: 'ps1', name: 'Consultation', consultation_type: 'IN_PERSON', clinic_location_id: 'loc1', location_name: 'Makati branch', clinic_service_id: null, is_follow_up: false, duration_minutes: 20, buffer_minutes: 5, fee: { amount: 65000, currency: 'PHP', formatted: '₱650.00' }, is_hmo_eligible: false, status: 'ACTIVE', effective_from: '2026-11-19T02:00:00Z', effective_until: null },
   ])));

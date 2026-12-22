@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ChoiceGroup, Notice, Screen, StateView, TextField } from '@/components/ui';
 import { BOOKING_NOTICE } from '@/features/directory/api';
+import { HmoFilter } from '@/features/search/HmoFilter';
 import {
   DEGRADED_NOTICE,
   formatNextOpen,
@@ -64,13 +65,14 @@ export default function Search() {
   const [day, setDay] = useState<SearchDay>('ANY');
   const [time, setTime] = useState<SearchTime>('ANY');
   const [sort, setSort] = useState<SearchSort>('relevance');
+  const [hmo, setHmo] = useState<SearchFilters['hmo']>(null);
 
   // Typing waits for the debounce; clearing a field applies at once (no stale request in between).
   const typedQ = useDebouncedValue(text);
   const typedCity = useDebouncedValue(city);
   const q = text.trim() === '' ? '' : typedQ;
   const debouncedCity = city.trim() === '' ? '' : typedCity;
-  const filters = useMemo<SearchFilters>(() => ({ q, city: debouncedCity, mode, specialty, day, time, sort }), [q, debouncedCity, mode, specialty, day, time, sort]);
+  const filters = useMemo<SearchFilters>(() => ({ q, city: debouncedCity, mode, specialty, day, time, sort, hmo }), [q, debouncedCity, mode, specialty, day, time, sort, hmo]);
 
   const suggestions = useQuery({
     queryKey: ['search', 'specialties', q.trim().toLowerCase()],
@@ -138,6 +140,7 @@ export default function Search() {
           ) : null}
           <TextField label="City" placeholder="For example Makati" value={city} onChangeText={setCity} autoCorrect={false} />
           <ChoiceGroup label="Consultation" options={MODES} value={mode} onChange={setMode} />
+          <HmoFilter value={hmo ?? null} onChange={setHmo} />
           <ChoiceGroup label="Open times" options={DAYS} value={day} onChange={setDay} />
           <ChoiceGroup label="Time of day" options={TIMES} value={time} onChange={setTime} />
           <ChoiceGroup label="Sort by" options={SORTS} value={sort} onChange={setSort} />

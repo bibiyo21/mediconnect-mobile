@@ -46,3 +46,10 @@ describe('availability filters (4.8)', () => {
     expect(formatNextOpen('soon', now)).toBeNull();
   });
 });
+
+describe('HMO filter (7M-2)', () => {
+  it('sends only the HMO id, and nothing when unset', () => {
+    expect(toDoctorQuery({ ...emptyFilters, hmo: { id: 'h1', name: 'Sample' } }).hmo_id).toBe('h1');
+    expect(toDoctorQuery({ ...emptyFilters, hmo: null }).hmo_id).toBeUndefined();
+  });
+});

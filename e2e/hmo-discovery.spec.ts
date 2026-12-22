@@ -1,0 +1,50 @@
+import { expect, test } from '@playwright/test';
+import { axeViolations, expectNoHorizontalScroll, mockApi } from './helpers';
+import { HMO, mockHmo } from './hmo-fixtures';
+
+/** Accepted HMOs on the doctor page and the HMO search filter (7M-2). Synthetic data only. */
+const DOCTOR = '01a1ed01-0000-7000-8000-00000000d001';
+const accepted = { hmo: { id: HMO, name: 'Sample Health HMO' }, plan: { id: 'plan1', name: 'Sample Gold' }, clinic_location_id: null, consultation_type: 'ONLINE', loa_required: true };
+const reply = (data: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: status < 400, data, meta: {}, message: null }) });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`${scheme} mode`, () => {
+    test.use({ colorScheme: scheme });
+
+    test('the doctor page lists accepted HMOs without promising coverage', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.route(/\/accepted-hmos$/, (route) => route.fulfill(reply([accepted])));
+      await page.goto(`/directory/doctor/${DOCTOR}`);
+      await expect(page.getByText('Online, Sample Gold plan only, approval letter (LOA) needed')).toBeVisible({ timeout: 45_000 });
+      await expect(page.getByText(/This is not a promise of coverage/)).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      expect(await axeViolations(page)).toEqual([]);
+    });
+
+    test('search filters by an HMO and the filter can be removed', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await mockHmo(page);
+      await page.goto('/search');
+      await page.getByRole('button', { name: 'Filter by HMO' }).click({ timeout: 45_000 });
+      const request = page.waitForRequest((r) => r.url().includes('/search/doctors') && r.url().includes(`hmo_id=${HMO}`));
+      await page.getByRole('radio', { name: 'Sample Health HMO' }).click();
+      await request;
+      await expect(page.getByText('HMO: Sample Health HMO')).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      expect(await axeViolations(page)).toEqual([]);
+      await page.getByRole('button', { name: 'Remove HMO filter' }).click();
+      await expect(page.getByRole('button', { name: 'Filter by HMO' })).toBeVisible();
+    });
+  });
+}
+
+test('the doctor page says when no acceptance is checked, and can retry a failure', async ({ page }) => {
+  await mockApi(page, { signedIn: true });
+  let fail = true;
+  await page.route(/\/accepted-hmos$/, (route) => route.fulfill(fail ? reply(null, 500) : reply([])));
+  await page.goto(`/directory/doctor/${DOCTOR}`);
+  await expect(page.getByText('Accepted HMOs could not be loaded.')).toBeVisible({ timeout: 45_000 });
+  fail = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText(/No HMO acceptance has been checked/)).toBeVisible();
+});

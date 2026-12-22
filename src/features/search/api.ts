@@ -29,6 +29,8 @@ export interface SearchFilters {
   /** Open times starting in this part of the day, Philippine time. */
   time?: SearchTime;
   sort?: SearchSort;
+  /** Only doctors with a checked acceptance of this HMO (D-29). */
+  hmo?: { id: string; name: string } | null;
 }
 
 /** Start-time windows for each part of the day, Philippine time: from (inclusive) to (exclusive). */
@@ -66,6 +68,7 @@ export function toDoctorQuery(filters: SearchFilters, cursor?: string, now: Date
     query.available_time_to = TIME_WINDOWS[filters.time].to;
   }
   if (filters.sort === 'next_available') query.sort = 'next_available';
+  if (filters.hmo) query.hmo_id = filters.hmo.id;
   if (cursor) query.cursor = cursor;
   return query;
 }

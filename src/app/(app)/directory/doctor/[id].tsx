@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ChoiceGroup, LinkButton, Notice, Screen, StateView } from '@/components/ui';
-import { BOOKING_NOTICE, fetchDoctor, fetchDoctorServices, languageName, type PublicService } from '@/features/directory/api';
+import { BOOKING_NOTICE, fetchAcceptedHmos, fetchDoctor, fetchDoctorServices, groupAcceptedHmos, languageName, type PublicDoctor, type PublicService } from '@/features/directory/api';
 import { useJoinPreview } from '@/features/walkins/patientHooks';
 import { fetchOpenTimes, type OpenTime } from '@/features/scheduling/api';
 import { formatManilaTime } from '@/features/scheduling/format';
@@ -45,9 +45,33 @@ export default function DirectoryDoctor() {
         </Card>
       ))}
       {online.length ? <Card title="Online consultation"><Services items={online} /></Card> : null}
+      <AcceptedHmos doctorId={d.id} locations={d.practice_locations} />
       <OpenTimes doctorId={d.id} places={[...d.practice_locations.map((l) => ({ key: l.clinic_location_id, label: `${l.clinic_name}, ${l.location_name}` })), ...(online.length ? [{ key: 'online', label: 'Online' }] : [])]} />
       <Text style={styles.meta}>Fees are set by the doctor. HMO coverage is confirmed by the clinic, never assumed.</Text>
     </Screen>
+  );
+}
+
+/** Checked, current acceptances only (D-29). Never worded as a promise of coverage. */
+function AcceptedHmos({ doctorId, locations }: { doctorId: string; locations: PublicDoctor['practice_locations'] }) {
+  const styles = useThemedStyles(createStyles);
+  const query = useQuery({ queryKey: ['directory-accepted-hmos', doctorId], queryFn: () => fetchAcceptedHmos(doctorId) });
+  const hmos = groupAcceptedHmos(query.data ?? [], locations);
+
+  return (
+    <Card title="HMOs this doctor accepts">
+      {query.fetchStatus === 'paused' && !query.data ? <Text style={styles.meta}>You are offline. Accepted HMOs load when you reconnect.</Text> : null}
+      {query.isPending && query.fetchStatus !== 'paused' ? <StateView state="loading" message="Loading accepted HMOs" /> : null}
+      {query.isError && !query.data ? <StateView state="error" message="Accepted HMOs could not be loaded." onRetry={() => query.refetch()} /> : null}
+      {query.data && hmos.length === 0 ? <Text style={styles.meta}>No HMO acceptance has been checked for this doctor yet. Ask the clinic.</Text> : null}
+      {hmos.map((h) => (
+        <View key={h.id} accessible accessibilityLabel={`${h.name}: ${h.places.join('; ')}`}>
+          <Text style={styles.body}>{h.name}</Text>
+          <Text style={styles.meta}>{h.places.join('; ')}</Text>
+        </View>
+      ))}
+      <Text style={styles.meta}>This is not a promise of coverage. The clinic confirms your coverage for each visit. Some clinics may not be able to take a listed HMO yet.</Text>
+    </Card>
   );
 }
 
