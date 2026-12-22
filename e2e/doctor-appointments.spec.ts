@@ -110,12 +110,12 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.goto('/doctor/appointments');
       await expect(page.getByText('Pat Sample 1 · Consultation')).toBeVisible({ timeout: 45_000 });
       expect(asked[0]).toEqual(['2026-12-23T00:00:00+08:00', '2026-12-30T00:00:00+08:00']);
-      await expect(page.getByText('Wednesday, 23 December 2026 to Tuesday, 29 December 2026 (Philippine time)')).toBeVisible();
+      await expect(page.getByText('23 December 2026 to 29 December 2026 (Philippine time)')).toBeVisible();
       await expect(page.getByText(/650|₱|PHP|HMO|refund|self.pay|paid|Synthetic reason/i)).toHaveCount(0);
 
       // 00:01 on 24 December in Manila.
       await page.clock.runFor(121_000);
-      await expect(page.getByText('Thursday, 24 December 2026 to Wednesday, 30 December 2026 (Philippine time)')).toBeVisible();
+      await expect(page.getByText('24 December 2026 to 30 December 2026 (Philippine time)')).toBeVisible();
       await expect.poll(() => asked.at(-1)).toEqual(['2026-12-24T00:00:00+08:00', '2026-12-31T00:00:00+08:00']);
       expect(await axeViolations(page)).toEqual([]);
     });

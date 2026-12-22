@@ -8,6 +8,7 @@ import { addDependent } from '@/features/patients/api';
 import { DependentFormFields } from '@/features/patients/DependentFormFields';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { inDoubt, keepsKey } from '@/features/booking/flow';
+import { userMessage } from '@/lib/errors';
 import { applyServerErrors } from '@/lib/forms';
 import { dependentSchema, type DependentForm } from '@/lib/validation';
 
@@ -45,7 +46,7 @@ export default function AddFamilyMember() {
       keys.settle('add', keepsKey(error));
       if (keepsKey(error) && (unknown || inDoubt(error))) {
         setUnknown(values);
-        setFormError(UNKNOWN);
+        setFormError(`${userMessage(error)} ${UNKNOWN}`);
       } else {
         setUnknown(null);
         setFormError(applyServerErrors(error, setError, FIELD_MAP));
