@@ -366,3 +366,35 @@ it('a web session the server refuses (403) is marked, so trying again is not the
   await session.restore(async () => Promise.reject(Object.assign(new Error('no'), { status: 403 })));
   expect(session.getState()).toEqual({ status: 'unavailable', signOutReason: null, refused: true });
 });
+
+describe('SessionManager (web cookie mode): a 401 on any request ends the session', () => {
+  const signedIn = async (status: number) => {
+    const session = new SessionManager(API, jest.fn(async () => json(status, {})), memoryStore(), 'cookie');
+    await session.signIn(null);
+    return session;
+  };
+
+  it('an ordinary read answered 401 signs out as "expired", which the other tabs are told of', async () => {
+    const session = await signedIn(401);
+    const response = await session.fetch(new Request(`${API}/walk-ins/mine`));
+    expect(response.status).toBe(401);
+    expect(session.getState()).toEqual({ status: 'signedOut', signOutReason: 'expired' });
+  });
+
+  it.each([['/auth/logout', 401], ['/auth/login', 401], ['/walk-ins/mine', 403]])('%s answering %i leaves the session', async (path, status) => {
+    const session = await signedIn(status);
+    await session.fetch(new Request(`${API}${path}`, { method: 'POST' }));
+    expect(session.getState().status).toBe('signedIn');
+  });
+
+  it('a late 401 from before a new sign-in ends nothing', async () => {
+    let answer!: (r: Response) => void;
+    const session = new SessionManager(API, jest.fn(() => new Promise<Response>((r) => (answer = r))), memoryStore(), 'cookie');
+    await session.signIn(null);
+    const pending = session.fetch(new Request(`${API}/walk-ins/mine`));
+    await session.signIn(null);
+    answer(json(401, {}));
+    await pending;
+    expect(session.getState().status).toBe('signedIn');
+  });
+});

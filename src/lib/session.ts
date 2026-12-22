@@ -6,7 +6,7 @@
  * reuse as theft, so refreshes are single-flight: concurrent 401s wait for the
  * same refresh instead of each spending the token.
  *
- * Web build: Sanctum session cookie; nothing is stored by this module.
+ * Web build: Sanctum session cookie; nothing is stored by this module. A 401 on any other request ends the session here.
  */
 import { Platform } from 'react-native';
 import { tokenStore, type StoredSession } from './tokenStore';
@@ -198,7 +198,14 @@ export class SessionManager {
   fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = input instanceof Request && !init ? input : new Request(input, init);
     if (this.mode === 'cookie') {
-      return this.baseFetch(request);
+      const generation = this.generation;
+      const response = await this.baseFetch(request);
+      // The browser's session is over, whichever request noticed it. SessionProvider tells the other tabs.
+      // An answer from before a later sign-in or sign-out says nothing about the current session.
+      if (response.status === 401 && generation === this.generation && this.state.status === 'signedIn' && !isAuthEndpoint(request.url) && !isSignOut(request.url)) {
+        await this.signOut('expired');
+      }
+      return response;
     }
 
     if (!this.accessToken && this.stored) {
@@ -301,7 +308,12 @@ export class SessionManager {
   }
 }
 
-/** Requests that must never trigger a refresh-and-retry loop. */
+/** A 401 to a sign-out means there is nothing left to end; the caller says so itself. */
+function isSignOut(url: string): boolean {
+  return new URL(url).pathname.endsWith('/auth/logout');
+}
+
+/** Requests whose 401 is an answer of their own: no refresh-and-retry, and it does not end the session. */
 function isAuthEndpoint(url: string): boolean {
   return /\/auth\/(login|refresh|register|mfa\/verify)$/.test(new URL(url).pathname);
 }
