@@ -107,6 +107,7 @@ src/app/
   (app)/appointments/index.tsx  my visits, own and dependents': upcoming and past, cursor paged (GET /appointments)
   (app)/appointments/[id].tsx   one visit: status, payer, arriving (the reference to show at the desk; staff check the patient in, there is no self check-in), cancel with the server's refund preview, move (hold, then confirm), answer a proposed time, HMO coverage and consent to pay, and paying a self-pay visit (GET/POST payment, below; GET /appointments/{id}, POST …/cancel, …/reschedule, …/reschedule-proposals/{id}/accept|decline, /availability/holds, POST /hmos/coverage-checks/{id}/self-pay-consent). Deep link mediconnect://appointments/{id}, kept in memory through sign-in
   (app)/directory/walkin/[serviceId].tsx  join a walk-in queue (GET /walk-ins/join-preview, POST /walk-ins), with a saved HMO card or the typed name; closed, full and not-allowed answers are screens
+  (app)/doctor/earnings.tsx   the doctor's own money, read only: ready to be paid, masked payout account, payouts with "Show more" (GET /doctors/me/earnings, /doctors/me/payouts)
   (app)/doctor/hmos.tsx       the doctor's own online HMO acceptance: rows with their review status, send one for review, end one (GET/POST/DELETE /doctors/{id}/accepted-hmos)
   (app)/walkin/[id].tsx       the patient's own place: number, place in line, estimate range, "It's your turn", cancel (GET /walk-ins/{id}, POST /walk-ins/{id}/cancel)
 ```
@@ -135,7 +136,7 @@ Shared UI (`src/components/ui`) covers Screen, Button, LinkButton, TextField (wi
 | Password reset | Built in increment 10 (two screens). A reset signs out every device. |
 | Account deletion (App Store guideline 5.1.1(v)) | No endpoint yet; Phase 2. Required before any store submission. |
 | Legal document versions | Read from config (`EXPO_PUBLIC_*`); there is no public endpoint for current versions. The final documents await legal review. |
-| Doctor earnings and payouts | No doctor endpoint: the backend has only admin payout routes (`/admin/payouts`, `/admin/doctors/{id}/payout-account`). Not built. |
+| Doctor earnings and payouts | Read only. A doctor cannot set the payout account or request a payout: the backend has no doctor route for either. |
 | Verify a secondary email or mobile | Needs a profile-update endpoint to add one (Phase 2). The primary contact is verified at registration. |
 
 ## EAS profiles (`eas.json`)

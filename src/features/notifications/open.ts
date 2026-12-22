@@ -10,6 +10,7 @@ import type { Target } from './target';
  */
 export async function openTarget(target: NonNullable<Target>, isDoctor: boolean): Promise<void> {
   if (target.screen === 'presence') return router.push('/doctor/presence');
+  if (target.screen === 'earnings') return router.push('/doctor/earnings');
   if (target.screen === 'walkin') return router.push(`/walkin/${target.id}` as Href);
   if (isDoctor) {
     const mine = await Promise.all([fetchVisit(target.id), fetchMyDoctorProfile()]).then(

@@ -66,6 +66,7 @@ export default function DoctorHome() {
           <Button label="Weekly schedule" variant="secondary" onPress={() => router.push('/doctor/schedule')} />
           <Button label="Time off and extra hours" variant="secondary" onPress={() => router.push('/doctor/time-off')} />
           <Button label="Online HMO acceptance" variant="secondary" onPress={() => router.push('/doctor/hmos')} />
+          <Button label="Earnings and payouts" variant="secondary" onPress={() => router.push('/doctor/earnings')} />
         </Card>
       ) : null}
 

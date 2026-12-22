@@ -51,6 +51,7 @@ export default function AppLayout() {
         <Stack.Screen name="doctor/queue" options={{ title: 'Walk-in queue' }} />
         <Stack.Screen name="doctor/check-in" options={{ title: 'Check in' }} />
         <Stack.Screen name="doctor/check-out" options={{ title: 'Check out' }} />
+ <Stack.Screen name="doctor/earnings" options={{ title: 'Earnings and payouts' }} />
         <Stack.Screen name="doctor/hmos" options={{ title: 'Online HMO acceptance' }} />
         <Stack.Screen name="search" options={{ title: 'Find a doctor' }} />
         <Stack.Screen name="directory/index" options={{ title: 'Doctors' }} />
