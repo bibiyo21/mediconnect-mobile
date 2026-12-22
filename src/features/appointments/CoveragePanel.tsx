@@ -1,7 +1,7 @@
 /** The clinic's answer about HMO coverage, and the patient's consent to pay when it failed. The visit is never cancelled by it. */
 import { ApiError } from '@mediconnect/api-client';
 import { useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet, Text } from 'react-native';
 import { Button, Card, Checkbox, Notice } from '@/components/ui';
 import { inDoubt, keepsKey } from '@/features/booking/flow';
 import { IntentKeys } from '@/features/walkins/idempotency';
@@ -43,14 +43,18 @@ export function CoveragePanel({ visit, coverage, offline, onChanged }: Props) {
     try {
       await consentSelfPay(coverage.id, amount, keys.keyFor(intent));
       keys.settle(intent, false);
+      setAgreedTo(null);
       await onChanged();
     } catch (error) {
       keys.settle(intent, keepsKey(error));
       if (error instanceof ApiError && error.status === 401 && session.mode === 'cookie') void session.signOut('expired');
       const refusal = error instanceof WalkInError && error.reasonCode ? CONSENT_REFUSALS[error.reasonCode] : undefined;
-      setMessage(inDoubt(error) ? CONSENT_UNKNOWN : refusal ?? userMessage(error));
+      const text = inDoubt(error) ? CONSENT_UNKNOWN : refusal ?? userMessage(error);
+      setMessage(text);
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(text);
       if (error instanceof ApiError && error.status === 409) {
-        setAgreedTo(null);
+        // "Still busy" keeps the tick, so the next press sends the same request.
+        if (!keepsKey(error)) setAgreedTo(null);
         await onChanged();
       }
     } finally {
@@ -60,7 +64,6 @@ export function CoveragePanel({ visit, coverage, offline, onChanged }: Props) {
 
   return (
     <Card title={`HMO coverage: ${words.label}`}>
-      {message && !coverage.self_pay_consented ? <Notice tone="error" message={message} /> : null}
       {over ? (
         <Text style={styles.body}>This visit is not booked any more. Contact the clinic about anything still open.</Text>
       ) : visit.status === 'COMPLETED' ? (
@@ -86,9 +89,11 @@ export function CoveragePanel({ visit, coverage, offline, onChanged }: Props) {
             error={boxError || undefined}
           />
           <Text style={styles.meta}>Nothing is charged now.</Text>
-          <Button label="Pay the fee myself" loading={busy} disabled={offline} onPress={consent} />
         </>
       ) : null}
+      {/* Beside the button that was pressed. */}
+      {message && !coverage.self_pay_consented ? <Notice tone="error" message={message} /> : null}
+      {canPay ? <Button label="Pay the fee myself" loading={busy} disabled={offline} onPress={consent} /> : null}
     </Card>
   );
 }

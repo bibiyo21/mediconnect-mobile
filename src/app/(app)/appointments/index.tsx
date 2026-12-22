@@ -53,6 +53,8 @@ export default function Visits() {
         </Card>
       ))}
       {visits.hasNextPage && !visits.isError ? <Button label="Show more" variant="secondary" loading={visits.isFetchingNextPage} disabled={offline} onPress={() => visits.fetchNextPage()} /> : null}
+      {/* Opened from a link there may be nothing behind this screen. */}
+      <Button label="Home" variant="secondary" onPress={() => router.dismissTo('/')} />
     </Screen>
   );
 }

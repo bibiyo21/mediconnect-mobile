@@ -68,11 +68,11 @@ export function cancellationOutcome(preview: CancellationPreview, visitFee: { am
   return `${ended}Cancelling will not open a refund request. If you have paid, contact the clinic.`;
 }
 
-/** The free-cancellation cutoff the server reports; nothing when it reports none. */
-export function freeCancelText(preview: CancellationPreview, now: number = Date.now()): string | null {
-  if (!preview.free_cancel_until) return null;
+/** The free-cancellation cutoff the server reports. Open or ended is the server's answer, never the phone's clock. */
+export function freeCancelText(preview: CancellationPreview): string | null {
+  if (!preview.free_cancel_until || !preview.refund_eligibility) return null;
   const at = when(preview.free_cancel_until);
-  return Date.parse(preview.free_cancel_until) > now ? `Free cancellation is open until ${at}.` : `Free cancellation ended on ${at}.`;
+  return preview.refund_eligibility === 'NONE' ? `Free cancellation ended on ${at}.` : `Free cancellation is open until ${at}.`;
 }
 
 export const REASONS = [
@@ -82,6 +82,7 @@ export const REASONS = [
   { value: 'OTHER', label: 'Another reason' },
 ] as const;
 
+export const CANCELLED = 'The visit was cancelled.';
 export const CANCEL_CLOSED = 'This visit can no longer be cancelled here, because it has started or you are checked in. Contact the clinic.';
 export const CANCEL_GONE = 'This visit changed and can no longer be cancelled. Its current status is shown on this screen.';
 export const CANCEL_UNKNOWN = 'We do not know whether the cancellation went through. Press "Yes, cancel it" again; it will not cancel twice.';

@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PrivacyCover } from '@/components/PrivacyCover';
+import '@/lib/pendingLink';
 import { queryClient } from '@/lib/queryClient';
 import { SessionProvider, useSession } from '@/features/session/SessionProvider';
 import { useTheme, useNavigationTheme } from '@/theme/useTheme';

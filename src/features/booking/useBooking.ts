@@ -21,7 +21,8 @@ export type Held = Hold & {
 };
 
 /** `top`: the patient was taken to another step, so the message belongs above it; otherwise beside the button pressed. */
-export type Message = { tone: 'info' | 'error'; text: string; top?: boolean };
+/** `visits`: the message sends the patient to My visits. */
+export type Message = { tone: 'info' | 'error'; text: string; top?: boolean; visits?: boolean };
 
 export function useBooking(refetchTimes: () => unknown) {
   const queryClient = useQueryClient();
@@ -41,7 +42,7 @@ export function useBooking(refetchTimes: () => unknown) {
     setMessage(next);
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(next.text);
   };
-  const fail = (text: string) => say({ tone: 'error', text });
+  const fail = (text: string, visits = false) => say({ tone: 'error', text, visits });
 
   // Native refreshes its token by itself. The web build's cookie session has ended if the server says 401.
   const expired = (error: unknown) => {
@@ -49,10 +50,10 @@ export function useBooking(refetchTimes: () => unknown) {
   };
 
   /** The hold is over: say why and read the open times again. */
-  const startAgain = (text: string, tone: 'info' | 'error' = 'error') => {
+  const startAgain = (text: string, tone: 'info' | 'error' = 'error', visits = false) => {
     setHold(null);
     setBookUnknown(false);
-    say({ tone, text, top: hold !== null });
+    say({ tone, text, visits, top: hold !== null });
     void refetchTimes();
   };
 
@@ -92,7 +93,7 @@ export function useBooking(refetchTimes: () => unknown) {
     try {
       const made = await bookAppointment(body, keys.keyFor(intent));
       keys.settle(intent, false);
-      if (leaving) say({ tone: 'info', text: 'Your earlier request had booked this visit, so the time was not released. To give it up, cancel it in My visits.' });
+      if (leaving) say({ tone: 'info', text: 'Your earlier request had booked this visit, so the time was not released. To give it up, cancel it in My visits.', visits: true });
       setBooked(made);
       void queryClient.invalidateQueries({ queryKey: visitKeys.all });
     } catch (error) {
@@ -100,7 +101,8 @@ export function useBooking(refetchTimes: () => unknown) {
       expired(error);
       if (error instanceof ApiError && (error.code === 'SLOT_UNAVAILABLE' || error.status === 404)) {
         const why = error.status === 404 ? HOLD_ENDED : error.message;
-        startAgain(bookUnknown || why.includes('already used') ? `${why} ${CHECK_FIRST}` : why);
+        const check = bookUnknown || why.includes('already used');
+        startAgain(check ? `${why} ${CHECK_FIRST}` : why, 'error', check);
       } else if (error instanceof ApiError && error.status === 422) {
         setBookUnknown(false);
         fail(refusalText(error));
@@ -134,9 +136,9 @@ export function useBooking(refetchTimes: () => unknown) {
       const status = error instanceof ApiError ? error.status : 0;
       // 422: this hold is already a booking.
       if (status === 422 && unanswered && body) await book(body, button, true);
-      else if (status === 422) fail(`${refusalText(error as ApiError)} ${CHECK_FIRST}`);
-      else if (unanswered && status === 404) startAgain(`${HOLD_ENDED} ${CHECK_FIRST}`);
-      else if (unanswered) fail(`We still do not know whether your booking was made, so this time was not released. ${CHECK_FIRST}`);
+      else if (status === 422) fail(`${refusalText(error as ApiError)} ${CHECK_FIRST}`, true);
+      else if (unanswered && status === 404) startAgain(`${HOLD_ENDED} ${CHECK_FIRST}`, 'error', true);
+      else if (unanswered) fail(`We still do not know whether your booking was made, so this time was not released. ${CHECK_FIRST}`, true);
       else startAgain('We could not release the time. It is released automatically when the hold ends.');
     } finally {
       setBusy(false);

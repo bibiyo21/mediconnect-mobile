@@ -14,7 +14,7 @@ const summary = {
 };
 const detail = (over: object = {}) => ({
   ...summary, history: [], allowed_actions: ['cancel'], reschedule_proposal: null, doctor_service_mode_id: 'm1',
-  cancellation_preview: { refund_eligibility: null, refund_request_amount: null, free_cancel_until: '2030-01-14T01:00:00Z' },
+  cancellation_preview: { refund_eligibility: null, refund_request_amount: null, free_cancel_until: null },
   coverage: { id: 'cov1', status: 'UNAVAILABLE', loa_required: null, checked_at: null, self_pay_consented: false }, ...over,
 });
 
@@ -36,7 +36,7 @@ async function mockVisits(page: Page, { list }: { list?: (route: Route) => unkno
   await page.route(/\/hmos\/coverage-checks\/cov1\/self-pay-consent$/, (route) => {
     record(route);
     current = detail({ coverage: { ...current.coverage, self_pay_consented: true } });
-    return route.fulfill(reply(current.coverage));
+    return route.fulfill(reply({ ...current.coverage, appointment_id: 'ap1' }));
   });
   await page.route(/\/appointments\/ap1\/cancel$/, (route) => {
     record(route);
@@ -86,6 +86,10 @@ test('a link opens the visit, and an unknown one says so', async ({ page }) => {
   await mockVisits(page);
   await page.goto('/appointments/ap1');
   await expect(page.getByText('Reference MC-TEST-0001', { exact: true })).toBeVisible({ timeout: 45_000 });
+  // Opened straight from a link there is still a way Home.
+  await page.getByRole('button', { name: 'My visits', exact: true }).click();
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open my visits' })).toBeVisible();
   await page.route(/\/api\/v1\/appointments\/nope$/, (route) => route.fulfill(refuse(404, 'NOT_FOUND')));
   await page.goto('/appointments/nope');
   await expect(page.getByText('We could not find that visit.')).toBeVisible({ timeout: 45_000 });
@@ -118,4 +122,41 @@ test('show more follows the cursor', async ({ page }) => {
   await page.getByRole('button', { name: 'Show more' }).click({ timeout: 45_000 });
   await expect(page.getByText(/MC-TEST-0002/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0);
+});
+
+test('a refused or unanswered cancel is said beside the button, in view', async ({ page }) => {
+  await mockVisits(page);
+  let answer: 'changed' | 'drop' = 'changed';
+  await page.route(/\/appointments\/ap1\/cancel$/, (route) =>
+    answer === 'drop'
+      ? route.abort()
+      : route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'CONFLICT', reason_code: 'refund_changed', message: 'Refused.', errors: {} }) }),
+  );
+  await page.goto('/appointments/ap1');
+  await page.getByRole('button', { name: 'Cancel visit' }).click({ timeout: 45_000 });
+  await page.getByRole('radio', { name: 'Another reason' }).click();
+  await page.getByRole('button', { name: 'Yes, cancel it' }).click();
+  await expect(page.getByText(/refund outcome changed, so nothing was cancelled/)).toBeInViewport();
+  expect(await axeViolations(page)).toEqual([]);
+  answer = 'drop';
+  await page.getByRole('button', { name: 'Yes, cancel it' }).click();
+  await expect(page.getByText(/We do not know whether the cancellation went through/)).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Keep my visit' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Check this visit' }).click();
+  await expect(page.getByText('This visit is still booked: no cancellation is recorded.')).toBeInViewport();
+});
+
+test('a link opened while signed out is followed after sign-in, with a way back', async ({ page }) => {
+  await mockVisits(page);
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill(refuse(401, 'UNAUTHENTICATED')));
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill(reply({ user: { id: 'u1', email: 'patient@example.test', roles: ['PATIENT'] }, device_id: 'd1', mfa: { setup_required: false } })));
+  await page.goto('/appointments/ap1');
+  await page.getByRole('button', { name: 'Sign in' }).click({ timeout: 45_000 });
+  await page.getByLabel('Email or mobile number').fill('patient@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('synthetic-password-1');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('Reference MC-TEST-0001', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'My visits', exact: true }).click();
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.getByText(/Welcome to MediConnect/)).toBeVisible();
 });

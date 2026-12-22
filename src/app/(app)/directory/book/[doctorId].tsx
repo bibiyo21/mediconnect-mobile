@@ -241,7 +241,7 @@ function Feedback({ message }: { message: Message | null }) {
   return (
     <>
       <Notice tone={message.tone} message={message.text} />
-      {message.text.includes('My visits') ? <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} /> : null}
+      {message.visits ? <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} /> : null}
     </>
   );
 }
@@ -298,7 +298,7 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
       {offline ? <Notice tone="warning" message="You are offline. Connect to book." /> : null}
       {/* Beside the buttons: at the top of this screen it would be out of view. */}
       <Feedback message={flow.message} />
-      {flow.bookUnknown && !flow.message?.text.includes('My visits') ? <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} /> : null}
+      {flow.bookUnknown && !flow.message?.visits ? <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} /> : null}
       <Button label={button} loading={flow.busy} disabled={offline || (hmo && !cardId)} onPress={() => flow.book(body, button)} />
       <Button label="Choose another time" variant="secondary" disabled={flow.busy || offline} onPress={() => flow.release(hold, body, button)} />
     </Screen>

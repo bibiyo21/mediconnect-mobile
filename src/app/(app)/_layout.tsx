@@ -1,8 +1,19 @@
-import { Stack } from 'expo-router';
+import { router, Stack, type Href } from 'expo-router';
+import { useEffect } from 'react';
 import { RealtimeProvider } from '@/features/realtime/RealtimeProvider';
+import { takePendingVisit } from '@/lib/pendingLink';
 import { useNavigationTheme, useTheme } from '@/theme/useTheme';
 
 export default function AppLayout() {
+  // A visit link opened while signed out is followed after sign-in. Deferred: the navigator mounts first.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const id = takePendingVisit();
+      if (id) router.push(`/appointments/${id}` as Href);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
   const { colors } = useTheme();
   const nav = useNavigationTheme(colors);
   return (
