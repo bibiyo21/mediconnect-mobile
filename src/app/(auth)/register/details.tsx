@@ -111,7 +111,7 @@ export default function RegisterDetails() {
           <Checkbox
             checked={field.value}
             onChange={field.onChange}
-            accessibilityLabel="I agree to the Terms of Use and the Privacy Notice"
+            accessibilityLabel={`I agree to the Terms of Use and the Privacy Notice (version ${LEGAL_VERSIONS.terms}).`}
             error={errors.accept_terms?.message}
             label={
               <Text style={{ ...typography.body, color: colors.textPrimary }}>

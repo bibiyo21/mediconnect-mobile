@@ -83,7 +83,7 @@ test.describe('check-out flow (mocked API)', () => {
     await expect(page.getByText('Tick the box above to continue.')).toBeVisible();
     const submit = page.getByRole('button', { name: 'Check out', exact: true });
     await expect(submit).toBeDisabled();
-    await page.getByRole('checkbox', { name: 'Confirm walk-in cancellation' }).click();
+    await page.getByRole('checkbox', { name: 'I understand that these walk-ins will be cancelled.' }).click();
     await expect(page.getByText('Tick the box above to continue.')).toHaveCount(0);
     await expect(submit).toBeEnabled();
     await submit.click();
@@ -111,9 +111,9 @@ test.describe('check-out flow (mocked API)', () => {
 
     const submit = page.getByRole('button', { name: 'Check out', exact: true });
     await expect(submit).toBeDisabled();
-    await page.getByRole('checkbox', { name: 'Confirm walk-in cancellation' }).click();
+    await page.getByRole('checkbox', { name: 'I understand that these walk-ins will be cancelled.' }).click();
     await expect(submit).toBeDisabled();
-    await page.getByRole('checkbox', { name: 'Guests were told in person' }).click();
+    await page.getByRole('checkbox', { name: 'I told the guests in person.' }).click();
     await expect(submit).toBeEnabled();
     await submit.click();
     await expect(page.getByText('You are checked out. No appointment was cancelled. Booked patients are not told automatically.')).toBeVisible();
@@ -133,8 +133,8 @@ test.describe('check-out flow (mocked API)', () => {
     await page.getByRole('radio', { name: 'Other', exact: true }).click();
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     await page.getByRole('radio', { name: 'Cancel walk-ins with notice', exact: true }).click();
-    await page.getByRole('checkbox', { name: 'Confirm walk-in cancellation' }).click();
-    await page.getByRole('checkbox', { name: 'Guests were told in person' }).click();
+    await page.getByRole('checkbox', { name: 'I understand that these walk-ins will be cancelled.' }).click();
+    await page.getByRole('checkbox', { name: 'I told the guests in person.' }).click();
     await page.getByRole('button', { name: 'Check out', exact: true }).click();
     await expect(page.getByText('Tick "I told the guests in person" to confirm before cancelling.')).toBeVisible();
     await expect(page.getByText('Step 4 of 4: Walk-ins and confirm')).toBeVisible();

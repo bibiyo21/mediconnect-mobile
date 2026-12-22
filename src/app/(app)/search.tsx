@@ -211,9 +211,8 @@ function ResultCard({ doctor: d, styles }: { doctor: DoctorResult; styles: Retur
   const where = d.locations.length ? d.locations.map((l) => `${l.clinic_name}, ${l.city}`).join(' · ') : null;
   const how = [where, d.offers_online ? 'Online consultations' : null].filter(Boolean).join(' · ');
   const next = formatNextOpen(d.next_available_at);
-  const label = [d.display_name, d.specialties.join(', '), d.fee_from ? `fees from ${d.fee_from.formatted}` : null, next ? `next open time ${next}` : null].filter(Boolean).join(', ');
   return (
-    <Pressable role="link" accessibilityLabel={label} onPress={() => router.push(`/directory/doctor/${d.doctor_id}`)} style={({ pressed }) => [styles.item, pressed && styles.pressed]}>
+    <Pressable role="link" onPress={() => router.push(`/directory/doctor/${d.doctor_id}`)} style={({ pressed }) => [styles.item, pressed && styles.pressed]}>
       <Text style={styles.name}>{d.display_name}</Text>
       <Text style={styles.meta}>{[d.professional_title, d.specialties.join(', ')].filter(Boolean).join(' · ') || 'Doctor'}</Text>
       {how ? <Text style={styles.meta}>{how}</Text> : null}

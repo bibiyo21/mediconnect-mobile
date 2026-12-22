@@ -65,7 +65,7 @@ const cases: [string, React.ComponentType, () => jest.Mock, () => Promise<string
     return 'Send code';
   }, 'Current password'],
   ['account deletion', DeleteAccount, () => auth.requestAccountDeletion as jest.Mock, async () => {
-    await press('I understand my account will be deleted after 30 days', 'checkbox');
+    await press('I understand my account will be deleted after 30 days unless I sign in again.', 'checkbox');
     await type('Password', 'synthetic-password-1');
     return 'Delete my account';
   }, 'Enter your password to confirm it is you.'],

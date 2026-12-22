@@ -107,7 +107,7 @@ it('adds a family member', async () => {
     fireEvent.changeText(screen.getByLabelText('Date of birth'), '2018-05-17');
   });
   await press('Child', 'radio');
-  await press("I confirm I am authorised to manage this person's health information", 'checkbox');
+  await press("I am this person's parent, legal guardian, or otherwise authorised to manage their health information and to share it with their doctors.", 'checkbox');
   await press('Add family member');
   expect(sent.map((s) => s.key)).toEqual([expect.stringMatching(/^00000000-0000-4000-8000-/)]);
 });

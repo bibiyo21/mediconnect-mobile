@@ -51,7 +51,7 @@ export default function DeleteAccount() {
           <Checkbox
             checked={field.value}
             onChange={field.onChange}
-            accessibilityLabel="I understand my account will be deleted after 30 days"
+            accessibilityLabel="I understand my account will be deleted after 30 days unless I sign in again."
             label="I understand my account will be deleted after 30 days unless I sign in again."
             error={formState.errors.understood?.message}
           />

@@ -74,7 +74,7 @@ export function DependentFormFields({ control, errors, withAttestation, disabled
               checked={field.value}
               onChange={field.onChange}
               disabled={disabled}
-              accessibilityLabel="I confirm I am authorised to manage this person's health information"
+              accessibilityLabel="I am this person's parent, legal guardian, or otherwise authorised to manage their health information and to share it with their doctors."
               error={errors.guardian_attestation?.message}
               label={
                 <Text style={{ ...typography.body, color: colors.textPrimary }}>

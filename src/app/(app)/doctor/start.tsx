@@ -41,7 +41,7 @@ export default function StartDoctor() {
         <Checkbox
           checked={field.value}
           onChange={field.onChange}
-          accessibilityLabel="I am a physician licensed by the Professional Regulation Commission"
+          accessibilityLabel="I am a physician licensed by the Professional Regulation Commission (PRC). I understand MediConnect will verify my licence before patients can book me."
           label="I am a physician licensed by the Professional Regulation Commission (PRC). I understand MediConnect will verify my licence before patients can book me."
           error={formState.errors.confirm_licensed?.message}
         />

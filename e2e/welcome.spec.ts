@@ -1,5 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { axeViolations } from './helpers';
 
 test.describe('welcome screen (unauthenticated)', () => {
   test.beforeEach(async ({ page }) => {
@@ -26,8 +26,7 @@ test.describe('welcome screen (unauthenticated)', () => {
   });
 
   test('has no detectable WCAG 2.2 AA violations', async ({ page }) => {
-    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
-    expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+    expect(await axeViolations(page)).toEqual([]);
   });
 
   test('sign in opens the sign-in form', async ({ page }) => {

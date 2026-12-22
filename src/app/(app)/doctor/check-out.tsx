@@ -240,14 +240,14 @@ export default function CheckOut() {
                 checked={flow.confirmedNotify}
                 onChange={(confirmed) => dispatch({ type: 'confirmNotify', confirmed })}
                 label="I understand that these walk-ins will be cancelled."
-                accessibilityLabel="Confirm walk-in cancellation"
+                accessibilityLabel="I understand that these walk-ins will be cancelled."
               />
               {guestCount > 0 ? (
                 <Checkbox
                   checked={flow.guestsInformed}
                   onChange={(informed) => dispatch({ type: 'guests', informed })}
                   label="I told the guests in person."
-                  accessibilityLabel="Guests were told in person"
+                  accessibilityLabel="I told the guests in person."
                 />
               ) : null}
             </View>
