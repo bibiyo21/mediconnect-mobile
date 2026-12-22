@@ -12,6 +12,7 @@ import { MovePanel } from '@/features/appointments/MovePanel';
 import type { ActionName, Note } from '@/features/appointments/Outcome';
 import { ProposalPanel } from '@/features/appointments/ProposalPanel';
 import { reservedText } from '@/features/booking/flow';
+import { PaymentPanel } from '@/features/payments/PaymentPanel';
 import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
@@ -107,7 +108,7 @@ export default function Visit() {
         </>
       ) : null}
       {v.status === 'PENDING_PAYMENT' ? (
-        <Notice tone="warning" message={`This visit is not confirmed until it is paid. This app cannot take payment yet.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '')} Pay on the MediConnect website (online payment may not work yet), or contact the clinic.`} />
+        <Notice tone="warning" message={`This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '')} Pay below, or contact the clinic.`} />
       ) : null}
       {v.needs_rescheduling ? (
         <Notice tone="warning" message={`The clinic changed its schedule and this visit needs a new time. ${v.reschedule_proposal ? 'See the proposed time below.' : v.allowed_actions.includes('reschedule') ? 'Move it below, or contact the clinic.' : 'Contact the clinic.'}`} />
@@ -124,6 +125,7 @@ export default function Visit() {
         <Fact label="Payment" value={payerName(v)} />
         <Fact label="Fee" value={fee(v.fee)} />
       </Card>
+      {v.payer_type === 'SELF_PAY' && v.fee.amount > 0 ? <PaymentPanel key={v.id} visit={v} offline={offline} reload={reload} blocked={active !== null} /> : null}
       {v.checked_in_at ? (
         <Card title="Check-in">
           <Text style={styles.body}>{`Checked in on ${when(v.checked_in_at)}.`}</Text>

@@ -1,0 +1,275 @@
+/**
+ * Pay for a self-pay visit. Opening or leaving the provider's page proves nothing, so the state shown is always read
+ * from the server. A payment is started only by a press that names the amount.
+ */
+import { ApiError } from '@mediconnect/api-client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { router } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, AppState, Platform, StyleSheet, Text } from 'react-native';
+import { Button, Card, ChoiceGroup, Notice, StateView } from '@/components/ui';
+import { visitKeys, type AppointmentDetail } from '@/features/appointments/api';
+import { fee, when } from '@/features/appointments/copy';
+import { Outcome, type Note, type Result } from '@/features/appointments/Outcome';
+import { countdownText, inDoubt, keepsKey, secondsLeft } from '@/features/booking/flow';
+import { WalkInError } from '@/features/walkins/api';
+import { IntentKeys } from '@/features/walkins/idempotency';
+import { session } from '@/lib/api';
+import { userMessage } from '@/lib/errors';
+import { typography } from '@/theme/tokens';
+import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
+import { fetchPayment, startPayment, type PaymentMethod } from './api';
+import { isDead, isOpen, METHODS, outcome, PAY_REFUSALS, PAY_UNAVAILABLE, PAY_UNKNOWN, safeLink } from './copy';
+
+/** The server asks the provider again at most every 10 seconds. After about 10 minutes the patient checks by hand. */
+export const POLL_MS = 12_000;
+export const POLL_LIMIT = 50;
+
+interface Props {
+  visit: AppointmentDetail;
+  offline: boolean;
+  reload: () => Promise<unknown>;
+  /** Another action is open on the visit: offer no payment button next to it. */
+  blocked: boolean;
+}
+
+export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
+  const styles = useThemedStyles(createStyles);
+  const queryClient = useQueryClient();
+  const queryKey = [...visitKeys.one(visit.id), 'payment'];
+  const [method, setMethod] = useState<PaymentMethod | null>(null);
+  const [methodError, setMethodError] = useState('');
+  const [note, setNote] = useState<Note | null>(null);
+  const [busy, setBusy] = useState(false);
+  // While the answer is unknown the method is locked, so a retry is the same request with the same key.
+  const [unknown, setUnknown] = useState(false);
+  const keys = useRef(new IntentKeys());
+  const sending = useRef(false);
+  const say = (tone: Result['tone'], text: string) => setNote({ at: 'pay', tone, text });
+  // Read when a hold runs out, so the wording can follow.
+  const [now, setNow] = useState(() => Date.now());
+
+  const read = useQuery({
+    queryKey,
+    queryFn: async () => {
+      const found = await fetchPayment(visit.id);
+      // A server state ends the earlier request: a kept key would replay its old answer, and its old link.
+      if (found) keys.current = new IntentKeys();
+      if (found && isOpen(found)) {
+        setUnknown(false);
+        setNote((n) => (n?.text === PAY_UNKNOWN ? null : n));
+      }
+      return found;
+    },
+    staleTime: 0,
+    refetchInterval: (q) => (q.state.data && isOpen(q.state.data) && q.state.dataUpdateCount < POLL_LIMIT ? POLL_MS : false),
+  });
+  const { data: payment, dataUpdatedAt, refetch } = read;
+  const stopped = (queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0) >= POLL_LIMIT;
+
+
+  // The server moved the visit: show its new state.
+  useEffect(() => {
+    if (payment && payment.appointment_status !== visit.status) void reload();
+    // Only a new read may do this, not a re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataUpdatedAt]);
+
+  // The visit changed (cancelled, for example): the payment and its refund may have too.
+  const seen = useRef(visit.status);
+  useEffect(() => {
+    if (seen.current === visit.status) return;
+    seen.current = visit.status;
+    void refetch();
+  }, [visit.status, refetch]);
+
+  // Coming back from the provider's page or another app.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refetch();
+    });
+    return () => sub?.remove();
+  }, [refetch]);
+
+  const status = payment ? outcome(payment) : null;
+  const text = status?.text;
+  useEffect(() => {
+    // `Notice` relies on a live region, which iOS does not have.
+    if (text && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(text);
+  }, [text]);
+
+  const unpaid = visit.status === 'PENDING_PAYMENT';
+  const open = payment ? isOpen(payment) : false;
+  // The server decides whether a payment can be started or continued now.
+  const canPay = visit.allowed_actions.includes('pay');
+
+  const start = async (chosen: PaymentMethod) => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    setNote(null);
+    setMethodError('');
+    const intent = `pay|${visit.id}|${chosen}`;
+    try {
+      const made = await startPayment(visit.id, chosen, keys.current.keyFor(intent));
+      keys.current.settle(intent, false);
+      setUnknown(false);
+      // An older read on the way must not overwrite this answer.
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, made);
+      // Starting a payment can extend the reservation.
+      await reload();
+    } catch (error) {
+      keys.current.settle(intent, keepsKey(error));
+      if (error instanceof ApiError && error.status === 401 && session.mode === 'cookie') void session.signOut('expired');
+      if (error instanceof ApiError && error.code === 'DEPENDENCY_UNAVAILABLE') {
+        say('error', PAY_UNAVAILABLE);
+        void refetch();
+      } else if (error instanceof ApiError && error.code === 'INVALID_STATE_TRANSITION') {
+        setUnknown(false);
+        const code = error instanceof WalkInError ? error.reasonCode : null;
+        say('error', PAY_REFUSALS[code ?? ''] ?? PAY_REFUSALS.not_awaiting_payment);
+        void refetch();
+        await reload();
+      } else if (error instanceof ApiError && error.code === 'CONCURRENT_MODIFICATION') {
+        say('error', 'The visit was being changed at the same time. Please try again.');
+      } else if (inDoubt(error)) {
+        setUnknown(true);
+        say('error', PAY_UNKNOWN);
+        void refetch();
+      } else {
+        say('error', userMessage(error));
+      }
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  };
+
+  const openPage = async (url: string) => {
+    setNote(null);
+    try {
+      // noopener: on the web the provider's page gets no handle on this one.
+      await WebBrowser.openBrowserAsync(url, { windowFeatures: 'noopener=yes,noreferrer=yes' });
+    } catch {
+      say('error', 'We could not open the payment page. Try again.');
+    }
+    // Whatever happened there, only the server's answer counts.
+    void refetch();
+  };
+
+  // Not the payer (the server refuses): nothing to show here.
+  if (read.error instanceof ApiError && read.error.status === 403) return null;
+  const relevant = unpaid || visit.status === 'EXPIRED';
+  if (payment === null && !relevant) return null;
+  if (payment === undefined) {
+    if (!relevant && !read.isError) return null;
+    return (
+      <Card title="Payment">
+        {read.isError ? (
+          <StateView state="error" message="We could not check the payment. Do not pay again until you can see it here." onRetry={() => refetch()} />
+        ) : offline ? (
+          <StateView state="error" message="You are offline. Connect to see the payment." />
+        ) : (
+          <StateView state="loading" message="Checking payment" />
+        )}
+      </Card>
+    );
+  }
+
+  const link = payment && open && unpaid && canPay ? safeLink(payment.next_action) : null;
+  // The server gave a link we will not open: asking again returns the same one.
+  const refused = open && unpaid && canPay && !link && !!payment?.next_action?.url && payment.next_action.type !== 'NONE';
+  const startable = payment === null || isDead(payment);
+  const canStart = unpaid && canPay && startable;
+  const deadline = !unpaid ? null : payment && open ? payment.expires_at : startable ? visit.hold_expires_at : null;
+  // The phone's clock only words this; the server's `pay` action is what allows or refuses a payment.
+  const holdPassed = visit.hold_expires_at !== null && Date.parse(visit.hold_expires_at) <= now;
+  const bookAgain = startable && !canPay && (visit.status === 'EXPIRED' || (unpaid && holdPassed));
+  const unavailable = unpaid && !canPay && !open && startable && !holdPassed;
+  const amount = fee(payment && !isDead(payment) ? payment.amount : visit.fee);
+
+  return (
+    <Card title="Payment">
+      <Text style={styles.amount}>{`Amount: ${amount}`}</Text>
+      {status ? <Notice tone={status.tone} message={status.text} /> : null}
+      {deadline ? <TimeLeft until={deadline} onPassed={() => { setNow(Date.now()); void refetch(); void reload(); }} /> : null}
+      {unavailable ? <Notice tone="warning" message={PAY_UNAVAILABLE} /> : null}
+
+      {open && payment ? (
+        <>
+          {link ? <Text style={styles.body}>{`Pay on the payment provider's page, then come back to the app. Opening or closing that page does not confirm anything. If you closed it without paying, you can open it again until the payment ends.${Platform.OS === 'web' ? ' If nothing opens, allow pop-ups.' : ''}`}</Text> : null}
+          {refused ? <Notice tone="warning" message="We cannot open this payment link here. Contact the clinic." /> : null}
+          {unpaid && !canPay ? <Notice tone="warning" message="We cannot offer a payment page for this visit right now. Contact the clinic." /> : null}
+          {!unpaid ? <Notice tone="warning" message="This visit is no longer waiting for payment. Do not pay on the provider's page. If you already paid, contact the clinic." /> : null}
+          {stopped ? <Text style={styles.meta}>We stopped checking automatically. Press &quot;Check payment status&quot;.</Text> : null}
+        </>
+      ) : null}
+      {read.isError ? <Notice tone="warning" message="We could not check the payment just now." /> : null}
+      <Outcome note={note} />
+
+      {canStart && !blocked ? (
+        <>
+          <ChoiceGroup<PaymentMethod>
+            label="Payment method"
+            variant="list"
+            options={METHODS}
+            value={method}
+            disabled={unknown || busy}
+            error={methodError || undefined}
+            onChange={(m) => {
+              setMethod(m);
+              setMethodError('');
+            }}
+          />
+          <Text style={styles.meta}>You approve the payment and enter any wallet or card details on the provider&apos;s page, not in this app.</Text>
+          <Button
+            label={unknown ? 'Try again' : `Continue to pay ${fee(visit.fee)}`}
+            loading={busy}
+            disabled={offline}
+            onPress={() => (method ? void start(method) : setMethodError('Choose how to pay.'))}
+          />
+        </>
+      ) : null}
+      {link && !blocked ? <Button label="Open payment page" disabled={offline} onPress={() => void openPage(link)} /> : null}
+      {open && payment && !link && !refused && unpaid && canPay && !blocked ? (
+        <Button label="Get the payment link again" variant="secondary" loading={busy} disabled={offline} onPress={() => void start(payment.method)} />
+      ) : null}
+      {open || payment?.refund ? <Button label="Check payment status" variant="secondary" loading={read.isRefetching} disabled={offline} onPress={() => void refetch()} /> : null}
+      {bookAgain ? (
+        <>
+          <Notice tone="warning" message="The reserved time has ended." />
+          <Button label="Book a new time" onPress={() => router.push({ pathname: '/directory/book/[doctorId]', params: { doctorId: visit.doctor.id } })} />
+        </>
+      ) : null}
+    </Card>
+  );
+}
+
+/** Ticks each second and is not announced. */
+function TimeLeft({ until, onPassed }: { until: string; onPassed: () => void }) {
+  const styles = useThemedStyles(createStyles);
+  const [now, setNow] = useState(() => Date.now());
+  const left = secondsLeft(until, now);
+  const passed = useRef(onPassed);
+  useEffect(() => {
+    passed.current = onPassed;
+  }, [onPassed]);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const over = left === 0;
+  useEffect(() => {
+    if (over) passed.current();
+  }, [over, until]);
+  return <Text style={styles.body}>{over ? `The time to pay ended at ${when(until)}.` : `Time left to pay: about ${countdownText(left)}, until ${when(until)}.`}</Text>;
+}
+
+const createStyles = (c: ThemeColors) =>
+  StyleSheet.create({
+    amount: { ...typography.heading, color: c.textPrimary },
+    body: { ...typography.body, color: c.textPrimary },
+    meta: { ...typography.small, color: c.textMuted },
+  });

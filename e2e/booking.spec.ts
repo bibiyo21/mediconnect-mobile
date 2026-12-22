@@ -72,6 +72,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Reserve this time' }).click();
       await expect(page.getByText(/You do not have a visit yet/)).toBeVisible();
       await expect(page.getByText('MC-TEST-0001')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Pay ₱650.00' })).toBeVisible();
       await expectNoHorizontalScroll(page);
       expect(await axeViolations(page)).toEqual([]);
       expect(sent[0].body.patient_profile_id).toBe('01a1ec01-0000-7000-8000-0000000000d1');

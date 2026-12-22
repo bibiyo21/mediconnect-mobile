@@ -7,7 +7,7 @@ import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 import type { AppointmentDetail } from './api';
 
-export type ActionName = 'cancel' | 'move' | 'proposal';
+export type ActionName = 'cancel' | 'move' | 'proposal' | 'pay';
 export interface Result {
   tone: 'error' | 'success' | 'info';
   text: string;

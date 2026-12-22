@@ -293,7 +293,7 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
       </Card>
       <Card title="Payment">
         <PayerChoice patientId={patientId} date={slot.local_date} payer={payer} cardId={cardId} locked={flow.busy || flow.bookUnknown} onPayer={onPayer} onCard={onCard} />
-        {paid ? <Notice tone="warning" message={`${fee ? '' : 'If this service has a fee: '}Reserving does not confirm your visit; payment does. This app cannot take payment yet. An unpaid time is released and you will not have a visit.`} /> : null}
+        {paid ? <Notice tone="warning" message={`${fee ? '' : 'If this service has a fee: '}Reserving does not confirm your visit; payment does. You can pay on the next screens. An unpaid time is released and you will not have a visit.`} /> : null}
         <Text style={styles.meta}>Nothing is charged when you press {button}.</Text>
       </Card>
       {offline ? <Notice tone="warning" message="You are offline. Connect to book." /> : null}
@@ -352,7 +352,7 @@ function Result({ booked, listedFee, note, onBack }: { booked: Appointment; list
         <Fact label="Payment" value={booked.payer_type === 'HMO' ? 'HMO' : 'Self-pay'} />
       </Card>
       {booked.payer_type === 'HMO' ? <Notice tone="warning" message={COVERAGE_PENDING} /> : null}
-      <Button label="View this visit" onPress={() => router.replace({ pathname: '/appointments/[id]', params: { id: booked.id } })} />
+      <Button label={unpaid ? `Pay ${peso(booked.fee)}` : 'View this visit'} onPress={() => router.replace({ pathname: '/appointments/[id]', params: { id: booked.id } })} />
       <Button label="Back to doctor" variant="secondary" onPress={onBack} />
     </Screen>
   );

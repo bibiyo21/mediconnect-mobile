@@ -1,0 +1,53 @@
+/** Wording for a visit's payment, worded only from what the server reported. */
+import { fee } from '@/features/appointments/copy';
+import type { Payment, PaymentMethod } from './api';
+
+export const METHODS: readonly { value: PaymentMethod; label: string }[] = [
+  { value: 'GCASH', label: 'GCash' },
+  { value: 'MAYA', label: 'Maya' },
+  { value: 'CARD_VISA', label: 'Visa card' },
+  { value: 'CARD_MASTERCARD', label: 'Mastercard' },
+];
+const methodName = (method: PaymentMethod) => METHODS.find((m) => m.value === method)?.label ?? method;
+
+export const isOpen = (p: Payment) => ['INITIATED', 'PENDING', 'AUTHORIZED'].includes(p.status);
+/** Ended without money: another try may be made. */
+export const isDead = (p: Payment) => ['FAILED', 'EXPIRED', 'CANCELLED'].includes(p.status);
+
+export const PAY_UNKNOWN = 'We do not know whether the payment was started. Press "Try again"; it will not start it twice.';
+export const PAY_UNAVAILABLE = 'Online payment is not available right now. Your visit is not confirmed. Try again later, or contact the clinic.';
+export const PAY_REFUSALS: Record<string, string> = {
+  payment_in_progress: 'A payment with another method is already in progress. Finish it, or wait for it to expire.',
+  hold_expired: 'The reserved time has ended, so it can no longer be paid for. Book again.',
+  not_awaiting_payment: 'This visit is no longer waiting for payment.',
+};
+
+/** Only https is opened. No wallet app link is known until a provider is chosen (D-05). */
+export function safeLink(next: Payment['next_action']): string | null {
+  if (!next?.url || next.type === 'NONE') return null;
+  return /^https:\/\/[^\s/\\?#@]+([/?#]\S*)?$/i.test(next.url) ? next.url : null;
+}
+
+export function refundText({ status, amount }: NonNullable<Payment['refund']>): string {
+  const money = fee(amount);
+  if (status === 'SUCCEEDED') return `${money} was refunded.`;
+  if (status === 'REQUESTED') return `A refund of ${money} is requested and waits for staff approval. No money has been returned yet.`;
+  if (status === 'REJECTED') return `The refund of ${money} was not approved. Contact the clinic.`;
+  if (status === 'FAILED') return `A refund of ${money} did not go through. Contact the clinic.`;
+  return `A refund of ${money} is approved but not completed yet.`;
+}
+
+export function outcome(p: Payment): { tone: 'error' | 'success' | 'info'; text: string } {
+  const unpaid = p.appointment_status === 'PENDING_PAYMENT';
+  const tail = unpaid ? ' Your visit is not confirmed.' : '';
+  if (isOpen(p)) return { tone: 'info', text: `Your ${methodName(p.method)} payment of ${fee(p.amount)} is not confirmed yet.` };
+  if (p.status === 'FAILED') return { tone: 'error', text: `The payment did not go through.${tail}` };
+  if (p.status === 'EXPIRED') return { tone: 'error', text: `The payment expired before it was completed.${tail}` };
+  if (p.status === 'CANCELLED') return { tone: 'error', text: `The payment was cancelled.${tail}` };
+  const received = `We received your ${methodName(p.method)} payment of ${fee(p.amount)}.`;
+  if (p.refund) return { tone: 'info', text: `${received} ${refundText(p.refund)}` };
+  if (p.appointment_status === 'CONFIRMED') return { tone: 'success', text: `${received} Your visit is confirmed.` };
+  if (p.appointment_status === 'CANCELLED') return { tone: 'info', text: `${received} The visit is cancelled. Contact the clinic about a refund.` };
+  if (unpaid || p.appointment_status === 'EXPIRED') return { tone: 'error', text: `${received} The visit is not confirmed. Contact the clinic.` };
+  return { tone: 'success', text: received };
+}

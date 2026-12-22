@@ -10,7 +10,7 @@ export const COVERAGE_PENDING =
 export const COVERAGE_BEFORE_BOOKING =
   'If you book with an HMO card, your visit is confirmed at once, but your coverage is not: the clinic checks it before or at the visit. Booking is refused if the card, doctor or clinic cannot be used for that HMO.';
 export const PAYMENT_NEEDED =
-  'You do not have a visit yet: it is not confirmed until you pay. This app cannot take payment yet, and nothing was charged. It is listed in My visits. Pay on the MediConnect website (online payment may not work yet), or contact the clinic.';
+  'You do not have a visit yet: it is not confirmed until you pay. Nothing was charged. It is listed in My visits. Pay from this visit, or contact the clinic.';
 
 /**
  * Whether a retry must reuse the Idempotency-Key: the outcome is unknown (network, 5xx), the server released the key

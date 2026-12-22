@@ -96,7 +96,7 @@ src/app/
   (app)/devices.tsx           signed-in devices (GET /auth/devices, DELETE /auth/devices/{id})
   (app)/directory/book/[doctorId].tsx  book an in-person visit: time, patient, hold with countdown (POST /availability/holds), self-pay or HMO card, confirm (POST /appointments)
   (app)/appointments/index.tsx  my visits, own and dependents': upcoming and past, cursor paged (GET /appointments)
-  (app)/appointments/[id].tsx   one visit: status, payer, check-in reference, cancel with the server's refund preview, move (hold, then confirm), answer a proposed time, HMO coverage and consent to pay (GET /appointments/{id}, POST …/cancel, …/reschedule, …/reschedule-proposals/{id}/accept|decline, /availability/holds, POST /hmos/coverage-checks/{id}/self-pay-consent). Deep link mediconnect://appointments/{id}, kept in memory through sign-in
+  (app)/appointments/[id].tsx   one visit: status, payer, check-in reference, cancel with the server's refund preview, move (hold, then confirm), answer a proposed time, HMO coverage and consent to pay, and paying a self-pay visit (GET/POST payment, below; GET /appointments/{id}, POST …/cancel, …/reschedule, …/reschedule-proposals/{id}/accept|decline, /availability/holds, POST /hmos/coverage-checks/{id}/self-pay-consent). Deep link mediconnect://appointments/{id}, kept in memory through sign-in
   (app)/directory/walkin/[serviceId].tsx  join a walk-in queue (GET /walk-ins/join-preview, POST /walk-ins); closed, full and not-allowed answers are screens
   (app)/walkin/[id].tsx       the patient's own place: number, place in line, estimate range, "It's your turn", cancel (GET /walk-ins/{id}, POST /walk-ins/{id}/cancel)
 ```
@@ -107,7 +107,11 @@ A moved visit stays confirmed, and HMO never blocks a move. A read that a write 
 
 Visits refetch on any notification hint, reconnect, foreground and screen focus. There is no push registration or notification list yet.
 
-Booking: writes carry an Idempotency-Key, kept while an answer is unknown; an HMO visit is confirmed at once with coverage pending; a priced self-pay visit ends on "Payment needed" (paying in the app is not built). An unanswered booking asks before the patient leaves; leaving releases the hold first (the server refuses that once it was booked) and never books just to find out; the booking screen lists upcoming visits with the same doctor (GET /appointments), so nothing is stored on the device.
+Booking: writes carry an Idempotency-Key, kept while an answer is unknown; an HMO visit is confirmed at once with coverage pending; a priced self-pay visit ends on "Payment needed", with a button to pay on the visit. An unanswered booking asks before the patient leaves; leaving releases the hold first (the server refuses that once it was booked) and never books just to find out; the booking screen lists upcoming visits with the same doctor (GET /appointments), so nothing is stored on the device.
+
+Paying (self-pay only, fake gateway only until a provider is chosen, D-05): the visit shows the amount, the time left and the method choice. `POST /payments` starts it (Idempotency-Key, kept while the answer is unknown); the provider page opens in the in-app browser (`expo-web-browser`, https only). The state is read from `GET /appointments/{id}/payment` on return, foreground, request and while open (every 12 s, 50 reads). Nothing about a payment is stored on the device and no card data passes through the app. An HMO visit the patient agreed to pay is settled at the clinic.
+
+Writes: React Query mutations use `networkMode: 'always'`, so a write pressed offline fails at once and is never sent on reconnect.
 
 Shared UI (`src/components/ui`) covers Screen, Button, LinkButton, TextField (with Show/Hide for passwords), Checkbox, Card, Notice, StateView (loading, empty, error), ResendCodeButton (60 s countdown between requests; the server allows 5 codes per address every 15 minutes) and OfflineBanner. Tokens come from `@mediconnect/design-system` (`docs/design-system.md`), light and dark. Fields carry labels, errors are announced, and buttons expose disabled and busy states.
 
