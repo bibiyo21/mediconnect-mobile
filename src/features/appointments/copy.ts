@@ -102,8 +102,17 @@ export const DECLINED = 'You declined the new time. Your visit has not changed.'
 export const moveNote = (selfPayConsented: boolean) =>
   selfPayConsented
     ? 'Your agreement to pay the fee yourself stays in place. The clinic is not asked about your HMO again.'
-    : 'Moving keeps your visit booked. The clinic is asked to check your HMO coverage again.';
+    : 'Moving keeps your visit booked. The clinic is asked to check your HMO coverage again. A coverage the clinic had confirmed is not confirmed for the new time until the clinic records it.';
 
+/** The server counts free cancellation from the new start, and a clinic's request to move ends with the move. */
+export function moveCancelNote(visit: Pick<AppointmentDetail, 'fee' | 'payer_type' | 'needs_rescheduling'>): string {
+  if (visit.fee.amount === 0 || visit.payer_type === 'HMO') return '';
+  const clinic = visit.needs_rescheduling ? ' The free cancellation you have because the clinic asked for a new time ends when you move.' : '';
+  return `Free cancellation is counted from the new time, so after moving to a closer time you may no longer cancel for free.${clinic}`;
+}
+
+export const MOVE_CLOSED = 'This visit changed and can no longer be moved here. Its current status is shown on this screen.';
+export const TIMES_STALE = 'We could not refresh the times. Some listed times may be taken.';
 export const MOVE_UNKNOWN = 'We do not know whether your visit was moved. Press "Confirm new time" again; it will not move twice.';
 export const MOVE_CHECK = 'We could not tell whether your earlier request moved this visit. Check the time shown on this screen.';
 /** One plain message per reason. `again`: another time may still work; otherwise the visit cannot be moved here. */

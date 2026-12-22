@@ -4,7 +4,7 @@
  */
 import { ApiError } from '@mediconnect/api-client';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { visitKeys } from '@/features/appointments/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
@@ -37,6 +37,18 @@ export function useBooking(refetchTimes: () => unknown) {
   const [holdUnknown, setHoldUnknown] = useState(false);
   const [bookUnknown, setBookUnknown] = useState(false);
 
+  // A hold that was asked for after the screen is gone is given back. Unanswered, asking again returns it.
+  const gone = useRef(false);
+  const unanswered = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      unanswered.current?.();
+    };
+  }, []);
+  const giveBack = (id: string) => void releaseHold(id).catch(() => undefined);
+
   // `Notice` relies on a live region, which iOS does not have.
   const say = (next: Message) => {
     setMessage(next);
@@ -64,11 +76,18 @@ export function useBooking(refetchTimes: () => unknown) {
     try {
       const made = await holdSlot({ slot_id: slotId, patient_profile_id: patientId }, keys.keyFor(intent));
       keys.settle(intent, false);
+      unanswered.current = null;
+      if (gone.current) return giveBack(made.reservation_id);
       setHoldUnknown(false);
       setHold({ ...made, counting: Date.parse(made.expires_at) > Date.now() + made.skew });
     } catch (error) {
       keys.settle(intent, keepsKey(error));
       expired(error);
+      const key = keys.keyFor(intent);
+      unanswered.current = inDoubt(error)
+        ? () => void holdSlot({ slot_id: slotId, patient_profile_id: patientId }, key).then((h) => giveBack(h.reservation_id)).catch(() => undefined)
+        : null;
+      if (gone.current) return unanswered.current?.();
       if (error instanceof ApiError && error.code === 'SLOT_UNAVAILABLE') {
         setHoldUnknown(false);
         startAgain(error.message);

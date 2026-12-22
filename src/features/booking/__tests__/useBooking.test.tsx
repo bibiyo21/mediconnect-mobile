@@ -68,3 +68,19 @@ it('keeps the hold and the unknown state when the release gets no answer', async
   expect(flow.hold).not.toBeNull();
   expect(flow.bookUnknown).toBe(true);
 });
+
+it('releases a hold that is answered, or was left unanswered, after the screen is gone', async () => {
+  for (const lost of [false, true]) {
+    jest.clearAllMocks();
+    release.mockResolvedValue();
+    let answer!: () => void;
+    const made = { reservation_id: 'r1', slot_id: 's1', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:30:00Z', expires_at: '2030-01-15T00:00:00Z', skew: 0 };
+    jest.mocked(holdSlot).mockReturnValueOnce(new Promise((resolve, reject) => { answer = () => (lost ? reject(new TypeError('network')) : resolve(made)); })).mockResolvedValue(made);
+    client = new QueryClient();
+    await render(<QueryClientProvider client={client}><Probe onFlow={keep} /></QueryClientProvider>);
+    await act(async () => { void flow.holdTime('s1', 'p1'); });
+    await cleanup();
+    await act(async () => { answer(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(release).toHaveBeenCalledWith('r1');
+  }
+});

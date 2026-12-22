@@ -75,7 +75,8 @@ export function ProposalPanel({ visit, offline, reload, open, blocked, onOpen, n
     }
     if (stillAcceptable(fresh)) {
       if (acceptRule(fresh, fresh.reschedule_proposal!.free_cancel_until_if_accepted) === rule) return true;
-      say('error', 'What happens if you accept has changed. Read it again before you accept. Nothing was sent.');
+      const after = unknown ? 'We do not know whether your earlier request moved this visit.' : 'Nothing was sent.';
+      say('error', `What happens if you accept has changed. Read it again before you accept. ${after}`, unknown ? proven('accept') : undefined);
       return false;
     }
     // Our unanswered try may be what closed the offer: the same key gets its answer and cannot move it again.
@@ -118,8 +119,10 @@ export function ProposalPanel({ visit, offline, reload, open, blocked, onOpen, n
       else if (error instanceof ApiError && error.status === 404) text = PROPOSAL_CLOSED;
       // After an unanswered try, "closed" may mean that our own answer closed it.
       if (unknown && (code === 'proposal_closed' || (error instanceof ApiError && error.status === 404))) text = PROPOSAL_CHECK;
+      // The first request may have worked under the access held then.
+      const changed = error instanceof ApiError && (error.code as string) === 'IDEMPOTENCY_AUTHORITY_CHANGED';
       close();
-      say('error', text);
+      say('error', changed ? PROPOSAL_CHECK : text, changed ? proven(answer) : undefined);
       await reload();
     } finally {
       setBusy(false);

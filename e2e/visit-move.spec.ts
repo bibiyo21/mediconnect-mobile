@@ -137,3 +137,26 @@ test('a refused move says why beside the button; no times is said', async ({ pag
   await expect(page.getByText(/No other times are listed/)).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
 });
+
+test('an accept whose check loses the connection is never sent later', async ({ page, context }) => {
+  const sent = await mockMove(page, { first: offer });
+  await page.goto('/appointments/ap1');
+  await page.getByRole('button', { name: 'Accept new time', exact: true }).click({ timeout: 45_000 });
+  await expect(page.getByText('Accept this new time?')).toBeVisible();
+  // Opened from a link there is nothing behind, so the visit screen has its own way Home.
+  await expect(page.getByRole('button', { name: 'Home', exact: true })).toBeVisible();
+  await page.route(/\/api\/v1\/appointments\/ap1$/, async (route) => {
+    await context.setOffline(true);
+    await route.abort();
+  });
+  await page.getByRole('button', { name: 'Yes, accept new time' }).click();
+  await expect(page.getByText('We could not check the proposed time, so nothing was sent. Try again.')).toBeInViewport();
+  expect(await axeViolations(page)).toEqual([]);
+  await page.unroute(/\/api\/v1\/appointments\/ap1$/);
+  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply(detail(offer))));
+  const reread = page.waitForRequest(/\/api\/v1\/appointments\/ap1$/);
+  await context.setOffline(false);
+  await reread;
+  await page.waitForTimeout(1000);
+  expect(sent).toHaveLength(0);
+});

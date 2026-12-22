@@ -3,10 +3,11 @@
  * refund_changed) if it no longer holds. An unanswered request is resent unchanged with the same Idempotency-Key.
  */
 import { ApiError } from '@mediconnect/api-client';
-import { useRef, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { StyleSheet, Text, type View } from 'react-native';
 import { Button, Card, ChoiceGroup, Notice, StateView } from '@/components/ui';
 import { inDoubt, keepsKey } from '@/features/booking/flow';
+import { focusElement } from '@/features/hmo/focus';
 import { WalkInError } from '@/features/walkins/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { session } from '@/lib/api';
@@ -48,6 +49,14 @@ export function CancelPanel({ visit, offline, reload, open, blocked, onOpen, not
   const [unknown, setUnknown] = useState(false);
   // Only the latest read may answer: "Keep my visit" drops the one still on the way.
   const reading = useRef(0);
+  // "Keep my visit" removes itself: focus goes back to "Cancel visit".
+  const refocus = useRef(false);
+  const opener = (element: ComponentRef<typeof View> | null) => {
+    if (element && refocus.current) {
+      refocus.current = false;
+      focusElement(element);
+    }
+  };
 
   const say = (tone: Result['tone'], text: string, more: Partial<Note> = {}) => onNote({ at: 'cancel', tone, text, ...more });
   // The server offers a patient the outcome with the action; without it this screen does not cancel.
@@ -133,6 +142,7 @@ export function CancelPanel({ visit, offline, reload, open, blocked, onOpen, not
         <Outcome note={note} />
         {offered && !blocked ? (
           <Button
+            ref={opener}
             label="Cancel visit"
             variant="danger"
             disabled={offline}
@@ -177,7 +187,7 @@ export function CancelPanel({ visit, offline, reload, open, blocked, onOpen, not
       {unknown ? (
         <Button label="Check this visit" variant="secondary" disabled={busy || offline} onPress={check} />
       ) : (
-        <Button label="Keep my visit" variant="secondary" disabled={busy} onPress={close} />
+        <Button label="Keep my visit" variant="secondary" disabled={busy} onPress={() => { refocus.current = true; close(); }} />
       )}
     </Card>
   );

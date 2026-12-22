@@ -1,12 +1,12 @@
 import { ApiError } from '@mediconnect/api-client';
-import { useQuery } from '@tanstack/react-query';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
 import { fetchVisit, visitKeys, type AppointmentDetail } from '@/features/appointments/api';
 import { CancelPanel } from '@/features/appointments/CancelPanel';
-import { fee, payerName, placeName, STATUS_LABELS, when } from '@/features/appointments/copy';
+import { fee, payerName, placeName, PROPOSAL_CHANGED, PROPOSAL_CLOSED, STATUS_LABELS, when } from '@/features/appointments/copy';
 import { CoveragePanel } from '@/features/appointments/CoveragePanel';
 import { MovePanel } from '@/features/appointments/MovePanel';
 import type { ActionName, Note } from '@/features/appointments/Outcome';
@@ -16,6 +16,7 @@ import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 import { userMessage } from '@/lib/errors';
+import { viewingVisit } from '@/lib/pendingLink';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 
@@ -35,6 +36,9 @@ export default function Visit() {
   const [active, setActive] = useState<string | null>(null);
   const { refetch } = visit;
   useRefetchOnFocus(refetch);
+  const queryClient = useQueryClient();
+  // If the session turns out to be expired, this visit is shown again after sign-in.
+  useFocusEffect(useCallback(() => viewingVisit(id), [id]));
 
   const gone = visit.error instanceof ApiError && (visit.error.status === 404 || visit.error.status === 403);
   if (!visit.data || gone) {
@@ -55,9 +59,19 @@ export default function Visit() {
   }
 
   const v = visit.data;
+  // Not refetch(): the query library holds a read while the phone is offline, so a write waiting on it would be sent on
+  // reconnect, long after the press. This read fails at once.
   const reload = async (): Promise<AppointmentDetail | undefined> => {
-    const result = await refetch();
-    return result.isError ? undefined : result.data;
+    try {
+      await queryClient.cancelQueries({ queryKey: visitKeys.one(id), exact: true });
+      const fresh = await fetchVisit(id);
+      queryClient.setQueryData(visitKeys.one(id), fresh);
+      return fresh;
+    } catch {
+      // Lets the screen say what failed (or that the visit is gone); nothing waits on this.
+      void refetch();
+      return undefined;
+    }
   };
 
   // A read can settle an unanswered request, or withdraw the offer being answered.
@@ -67,7 +81,11 @@ export default function Visit() {
     setActive(null);
   }
   const offer = `proposal:${v.reschedule_proposal?.id}`;
-  if (active?.startsWith('proposal:') && active !== offer) setActive(null);
+  if (active?.startsWith('proposal:') && active !== offer) {
+    setActive(null);
+    // The offer was withdrawn, expired or replaced under the open step: say so.
+    if (!proven) setNote({ at: 'proposal', tone: 'error', text: v.reschedule_proposal ? PROPOSAL_CHANGED : PROPOSAL_CLOSED });
+  }
   const panel = (name: ActionName, key: string = name) => ({
     visit: v,
     offline,
@@ -119,6 +137,8 @@ export default function Visit() {
       <MovePanel {...panel('move')} />
       <CancelPanel {...panel('cancel')} />
       <Button label="My visits" variant="secondary" onPress={toList} />
+      {/* Opened from a link or a closed app there is nothing behind this screen. */}
+      {router.canGoBack() ? null : <Button label="Home" variant="secondary" onPress={() => router.dismissTo('/')} />}
     </Screen>
   );
 }

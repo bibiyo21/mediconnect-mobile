@@ -1,7 +1,8 @@
 /** One visit: cancel with the server's outcome, and paying yourself only after an explicit tick. Synthetic data only. */
 import { ApiError } from '@mediconnect/api-client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { View } from 'react-native';
 import * as api from '@/features/appointments/api';
 import * as booking from '@/features/booking/api';
@@ -9,7 +10,11 @@ import * as scheduling from '@/features/scheduling/api';
 import { WalkInError } from '@/features/walkins/api';
 import VisitScreen from '../[id]';
 
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() }, useLocalSearchParams: () => ({ id: 'ap1' }) }));
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn() },
+  useLocalSearchParams: () => ({ id: 'ap1' }),
+  useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]),
+}));
 jest.mock('@/components/ui/Screen', () => {
   const { Text: T, View: V } = jest.requireActual('react-native');
   return { Screen: ({ title, children }: { title: string; children: React.ReactNode }) => <V><T accessibilityRole="header">{title}</T>{children}</V> };
@@ -38,14 +43,18 @@ const tap = async (name: string | RegExp, role: 'button' | 'checkbox' | 'radio' 
   await act(async () => { fireEvent.press(screen.getByRole(role, { name })); });
   await settle();
 };
+let client: QueryClient;
 async function renderScreen() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   await render(<QueryClientProvider client={client}><View><VisitScreen /></View></QueryClientProvider>);
   await settle();
 }
 
 beforeEach(() => jest.resetAllMocks());
-afterEach(async () => { await cleanup(); });
+afterEach(async () => {
+  await cleanup();
+  onlineManager.setOnline(true);
+});
 
 it('failed coverage keeps the visit and charges nothing until the box is ticked', async () => {
   mocked.fetchVisit.mockResolvedValue(visit());
@@ -198,7 +207,7 @@ const open = [
   { slot_id: 'new', starts_at: '2030-01-16T02:00:00Z', ends_at: '2030-01-16T02:20:00Z', local_date: '2030-01-16', timezone: 'Asia/Manila', clinic_location_id: 'l1', doctor_service_id: 's1', service_name: 'Consultation', consultation_type: 'IN_PERSON', doctor_service_mode_id: 'm1' },
   { slot_id: 'other', starts_at: '2030-01-16T03:00:00Z', ends_at: '2030-01-16T03:20:00Z', local_date: '2030-01-16', timezone: 'Asia/Manila', clinic_location_id: 'l1', doctor_service_id: 's2', service_name: 'Other', consultation_type: 'IN_PERSON', doctor_service_mode_id: 'm2' },
 ];
-const hold = { reservation_id: 'r1', slot_id: 'new', starts_at: '2030-01-16T02:00:00Z', ends_at: '2030-01-16T02:20:00Z', expires_at: '2030-01-10T00:10:00Z' };
+const hold = { reservation_id: 'r1', slot_id: 'new', starts_at: '2030-01-16T02:00:00Z', ends_at: '2030-01-16T02:20:00Z', expires_at: '2030-01-10T00:10:00Z', skew: 0 };
 const movedTo = { coverage: null, starts_at: hold.starts_at };
 const holdNewTime = async () => {
   mocked.fetchOpenTimes.mockResolvedValue(open);
@@ -293,4 +302,199 @@ it('an unanswered decline is resent with the same key, and a settled one is not 
   await tap('Yes, decline it');
   expect(mocked.answerProposal.mock.calls[1][3]).toBe(mocked.answerProposal.mock.calls[0][3]);
   expect(screen.getByText(/We could not tell whether your earlier answer went through/)).toBeTruthy();
+});
+
+/** The phone drops off the network during the read; the query library would hold a paused read until reconnect. */
+const dropSignal = () =>
+  mocked.fetchVisit.mockImplementationOnce(async () => {
+    onlineManager.setOnline(false);
+    throw new TypeError('network');
+  });
+const reconnect = async () => {
+  await act(async () => onlineManager.setOnline(true));
+  await settle();
+};
+
+it('an accept whose check loses the connection fails at once and is never sent later', async () => {
+  mocked.fetchVisit.mockResolvedValue(offered());
+  await renderScreen();
+  await tap('Accept new time');
+  dropSignal();
+  await tap('Yes, accept new time');
+  expect(screen.getByText('We could not check the proposed time, so nothing was sent. Try again.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Go back' })).toBeEnabled();
+  await reconnect();
+  expect(mocked.answerProposal).not.toHaveBeenCalled();
+});
+
+it('the first "Accept new time" read also fails at once offline', async () => {
+  mocked.fetchVisit.mockResolvedValue(offered());
+  await renderScreen();
+  dropSignal();
+  await tap('Accept new time');
+  expect(screen.getByText('We could not check the proposed time, so nothing was sent. Try again.')).toBeTruthy();
+  await reconnect();
+  expect(screen.queryByText('Accept this new time?')).toBeNull();
+});
+
+it('consent and cancel do not wait on a held read after their write', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit());
+  mocked.consentSelfPay.mockResolvedValue(undefined);
+  await renderScreen();
+  await tap('I agree to pay ₱650.00 myself at the clinic.', 'checkbox');
+  dropSignal();
+  await tap('Pay the fee myself');
+  expect(screen.getByRole('button', { name: 'Pay the fee myself' })).toBeEnabled();
+  await reconnect();
+  expect(mocked.consentSelfPay).toHaveBeenCalledTimes(1);
+});
+
+it('says why when the open offer is withdrawn or replaced under the step', async () => {
+  for (const [next, words] of [
+    [offered({ reschedule_proposal: null, allowed_actions: [] }), /This proposed time is no longer open/],
+    [offered({ reschedule_proposal: { ...proposal, id: 'pr2' } }), /The proposed time changed while you were looking/],
+  ] as const) {
+    mocked.fetchVisit.mockResolvedValue(offered());
+    await renderScreen();
+    await tap('Decline');
+    mocked.fetchVisit.mockResolvedValue(next);
+    // Any later read, here the one a focus or a hint would make.
+    await act(async () => { await client.refetchQueries(); });
+    await settle();
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.queryByText('Decline this new time?')).toBeNull();
+    await cleanup();
+  }
+});
+
+it('a visit cancelled while a time is held closes the move, releases the hold and says why', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null }));
+  await holdNewTime();
+  mocked.fetchVisit.mockResolvedValue(visit({ status: 'CANCELLED', allowed_actions: [], coverage: null }));
+  await act(async () => { await client.refetchQueries(); });
+  await settle();
+  await settle();
+  expect(mocked.releaseHold).toHaveBeenCalledWith('r1');
+  expect(screen.getByText(/can no longer be moved here/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Confirm new time' })).toBeNull();
+});
+
+it('a hold answered after the screen is gone is released; an unanswered one is asked again to release it', async () => {
+  for (const lost of [false, true]) {
+    jest.resetAllMocks();
+    mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null }));
+    mocked.fetchOpenTimes.mockResolvedValue(open);
+    mocked.releaseHold.mockResolvedValue(undefined);
+    let answer!: () => void;
+    mocked.holdSlot.mockReturnValueOnce(new Promise((resolve, reject) => { answer = () => (lost ? reject(new TypeError('network')) : resolve(hold)); })).mockResolvedValue(hold);
+    await renderScreen();
+    await tap('Move visit');
+    await tap('10:00 AM', 'radio');
+    await tap('Hold this time');
+    await cleanup();
+    await act(async () => answer());
+    await settle();
+    expect(mocked.releaseHold).toHaveBeenCalledWith('r1');
+    if (lost) expect(mocked.holdSlot.mock.calls[1][1]).toBe(mocked.holdSlot.mock.calls[0][1]);
+  }
+});
+
+it('moving: an answer refused for changed access is treated as unanswered', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null }));
+  mocked.moveVisit.mockRejectedValue(new ApiError(403, { code: 'IDEMPOTENCY_AUTHORITY_CHANGED' as never }));
+  await holdNewTime();
+  await tap('Confirm new time');
+  expect(screen.getByText(/We could not tell whether your earlier request moved this visit/)).toBeTruthy();
+});
+
+it('moving says what it changes about free cancellation, and Home shows with nothing behind', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null, payer_type: 'SELF_PAY' }));
+  await holdNewTime();
+  expect(screen.getByText(/Free cancellation is counted from the new time/)).toBeTruthy();
+  await tap('Home');
+  expect(router.dismissTo).toHaveBeenCalledWith('/');
+});
+
+it('a hold that ends says so instead of still showing "held until"', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null }));
+  mocked.fetchOpenTimes.mockResolvedValue(open);
+  mocked.holdSlot.mockResolvedValue({ ...hold, expires_at: new Date(Date.now() + 40).toISOString() });
+  await renderScreen();
+  await tap('Move visit');
+  await tap('10:00 AM', 'radio');
+  await tap('Hold this time');
+  await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+  expect(screen.getByText('Your hold on this time has ended. Please choose a time again.')).toBeTruthy();
+});
+
+const paidOffer = (until: string) => offered({ reschedule_proposal: { ...proposal, free_cancel_until_if_accepted: until } });
+
+it('a proposal says when free cancellation would apply, and a changed rule is read again first', async () => {
+  mocked.fetchVisit.mockResolvedValue(paidOffer('2030-01-16T02:00:00Z'));
+  await renderScreen();
+  await tap('Accept new time');
+  expect(screen.getByText(/free cancellation applies until 16 January 2030, 10:00 AM/)).toBeTruthy();
+  mocked.fetchVisit.mockResolvedValue(paidOffer('2030-01-15T02:00:00Z'));
+  await tap('Yes, accept new time');
+  expect(screen.getByText(/What happens if you accept has changed.*Nothing was sent\./)).toBeTruthy();
+  expect(mocked.answerProposal).not.toHaveBeenCalled();
+});
+
+it('an unanswered accept keeps the key, and after a changed rule does not say nothing was sent', async () => {
+  mocked.fetchVisit.mockResolvedValue(paidOffer('2030-01-16T02:00:00Z'));
+  mocked.answerProposal.mockRejectedValue(new TypeError('network'));
+  await renderScreen();
+  await tap('Accept new time');
+  await tap('Yes, accept new time');
+  expect(screen.getByText(/We do not know whether your visit was moved/)).toBeTruthy();
+  await tap('Yes, accept new time');
+  expect(mocked.answerProposal.mock.calls[1][3]).toBe(mocked.answerProposal.mock.calls[0][3]);
+  mocked.fetchVisit.mockResolvedValue(paidOffer('2030-01-15T02:00:00Z'));
+  await tap('Yes, accept new time');
+  expect(screen.getByText(/What happens if you accept has changed.*We do not know whether your earlier request moved/)).toBeTruthy();
+  expect(screen.queryByText(/Nothing was sent/)).toBeNull();
+});
+
+const chooseTime = async () => {
+  mocked.fetchOpenTimes.mockResolvedValue(open);
+  mocked.releaseHold.mockResolvedValue(undefined);
+  await renderScreen();
+  await tap('Move visit');
+  await tap('10:00 AM', 'radio');
+};
+
+it('an unanswered hold is retried with the same key, and a refused one says why', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null }));
+  mocked.holdSlot.mockRejectedValueOnce(new TypeError('network')).mockRejectedValueOnce(new ApiError(422, { errors: { slot_id: ['You already have 2 times on hold.'] } }));
+  await chooseTime();
+  await tap('Hold this time');
+  expect(screen.getByText(/We do not know whether the time was held/)).toBeTruthy();
+  await tap('Try again');
+  expect(mocked.holdSlot.mock.calls[1][1]).toBe(mocked.holdSlot.mock.calls[0][1]);
+  expect(screen.getByText('You already have 2 times on hold.')).toBeTruthy();
+});
+
+it('leaving with a time held releases it', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null }));
+  await holdNewTime();
+  await cleanup();
+  expect(mocked.releaseHold).toHaveBeenCalledWith('r1');
+});
+
+it('"Keep current time" refused because the visit had moved says it moved', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null }));
+  mocked.moveVisit.mockRejectedValue(new TypeError('network'));
+  await holdNewTime();
+  await tap('Confirm new time');
+  mocked.releaseHold.mockRejectedValue(new ApiError(422, {}));
+  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], ...movedTo }));
+  await tap('Keep current time');
+  expect(screen.getByText(/Your visit was moved to 16 January 2030/)).toBeTruthy();
+});
+
+it('moving a dependent’s visit holds for that person, and an agreement to pay is said to stay', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], patient: { id: 'p2', first_name: 'Ben', last_name: 'Reyes' }, coverage: { id: 'cov1', status: 'REJECTED', loa_required: null, checked_at: null, self_pay_consented: true } }));
+  await holdNewTime();
+  expect(mocked.holdSlot).toHaveBeenCalledWith({ slot_id: 'new', patient_profile_id: 'p2' }, expect.any(String));
+  expect(screen.getByText(/Your agreement to pay the fee yourself stays in place/)).toBeTruthy();
 });
