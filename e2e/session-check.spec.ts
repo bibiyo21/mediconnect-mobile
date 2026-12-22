@@ -22,7 +22,7 @@ for (const scheme of ['light', 'dark'] as const) {
         await page.route('**/api/v1/auth/me', (route) => (down ? failure(route) : route.fallback()));
         await page.goto('/account');
         await page.getByRole('button', { name: 'Sign out' }).click({ timeout: 45_000 });
-        await expect(page.getByText(/could not confirm that you are signed out|You are still signed in/)).toBeVisible();
+        await expect(page.getByText(/could not confirm that you are signed out/)).toBeVisible();
 
         down = true;
         await page.reload();
@@ -75,6 +75,32 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Try signing out again' }).click();
       await expect(page.getByText(/the session can stay open/)).toHaveCount(0);
       await expect(page.getByText(/needs two-step verification set up/)).toBeVisible();
+    });
+
+    const showAgain = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));
+
+    test('a session ended in another tab is noticed when this one is shown again', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      let ended = false;
+      await page.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(json(401, null)) : route.fallback()));
+      await page.goto('/account');
+      await expect(page.getByText('patient@example.test (verified)')).toBeVisible({ timeout: 45_000 });
+      ended = true;
+      await showAgain(page);
+      await expect(page.getByText('Your session ended. Please sign in again.')).toBeVisible();
+      expect(await axeViolations(page)).toEqual([]);
+    });
+
+    test('another account in this browser replaces everything the tab held', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      let other = false;
+      await page.route('**/api/v1/auth/me', (route) => (other ? route.fulfill(json(200, { id: 'u2', email: 'second@example.test', email_verified: true, mobile_masked: null, roles: ['PATIENT'], profile: null })) : route.fallback()));
+      await page.goto('/account');
+      await expect(page.getByText('patient@example.test (verified)')).toBeVisible({ timeout: 45_000 });
+      other = true;
+      await showAgain(page);
+      await expect(page.getByText('second@example.test (verified)')).toBeVisible({ timeout: 45_000 });
+      await expect(page.getByText('patient@example.test (verified)')).toHaveCount(0);
     });
   });
 }

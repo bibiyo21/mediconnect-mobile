@@ -60,8 +60,8 @@ export default function Account() {
         <Button label="Signed-in devices" variant="secondary" onPress={() => router.push('/devices')} />
         <LinkButton label="Delete my account" onPress={() => router.push('/delete-account')} />
       </Card>
-      {/* Only the web build can get here: phones sign out whatever the server says. */}
-      {logout.isError && session.mode === 'cookie' ? <Notice tone="error" message={`You are still signed in. ${userMessage(logout.error)}`} /> : null}
+      {/* Only the web build can get here: phones sign out before asking the server. */}
+      {logout.isError && session.mode === 'cookie' ? <Notice tone="error" message={`We could not confirm that you are signed out. ${userMessage(logout.error)}`} /> : null}
       <Button label={logout.isError && session.mode === 'cookie' ? 'Try signing out again' : 'Sign out'} variant="danger" onPress={() => logout.mutate()} loading={logout.isPending} />
     </Screen>
   );

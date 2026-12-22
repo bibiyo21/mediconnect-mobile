@@ -127,7 +127,7 @@ export default function Visit() {
         <Fact label="Fee" value={fee(v.fee)} />
       </Card>
       {v.payer_type === 'SELF_PAY' && v.fee.amount > 0 ? <PaymentPanel key={v.id} visit={v} offline={offline} reload={reload} blocked={active !== null} /> : null}
-      <CheckInCard visit={v} offline={offline} refreshing={visit.isRefetching} onRefresh={() => void refetch()} />
+      <CheckInCard visit={v} offline={offline} onRefresh={reload} />
       {v.coverage ? <CoveragePanel key={`${v.coverage.id}:${v.starts_at}`} visit={v} coverage={v.coverage} offline={offline} onChanged={reload} /> : null}
       <MovePanel {...panel('move')} />
       <CancelPanel {...panel('cancel')} />

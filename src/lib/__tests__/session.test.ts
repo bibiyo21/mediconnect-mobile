@@ -239,3 +239,48 @@ describe('SessionManager (web cookie mode) start-up check', () => {
     expect(session.getState()).toEqual({ status: 'signedOut', signOutReason: 'unverified' });
   });
 });
+
+describe('SessionManager phone sign-out (review-6m5 m-2)', () => {
+  const signedIn = async (baseFetch: (req: Request) => Promise<Response>) => {
+    const store = memoryStore();
+    const session = new SessionManager(API, baseFetch, store, 'token');
+    await session.signIn({ access_token: 'a', refresh_token: 'r', device_id: 'd' });
+    return { session, store };
+  };
+
+  it('has no tokens and shows signed out while the server does not answer', async () => {
+    const sent: Request[] = [];
+    let answer!: (response: Response) => void;
+    const { session, store } = await signedIn((req) => (sent.push(req), new Promise<Response>((resolve) => (answer = resolve))));
+
+    const done = session.signOutAndRevoke(new AbortController().signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(session.getState()).toEqual({ status: 'signedOut', signOutReason: 'user' });
+    expect(store.current).toBeNull();
+    await expect(session.currentAccessToken()).resolves.toBeNull();
+    expect(sent[0].url).toBe(`${API}/auth/logout`);
+    expect(sent[0].headers.get('Authorization')).toBe('Bearer a');
+    answer(json(200, { success: true }));
+    await done;
+    expect(sent).toHaveLength(1);
+  });
+
+  it('renews an expired access token once to end the server session, storing nothing', async () => {
+    const sent: string[] = [];
+    const { session, store } = await signedIn(async (req) => {
+      sent.push(`${new URL(req.url).pathname.split('/auth/')[1]} ${req.headers.get('Authorization') ?? '-'}`);
+      if (req.url.endsWith('/auth/refresh')) return refreshed(1);
+      return req.headers.get('Authorization') === 'Bearer a' ? json(401, {}) : json(200, {});
+    });
+    await session.signOutAndRevoke(new AbortController().signal);
+    expect(sent).toEqual(['logout Bearer a', 'refresh -', 'logout Bearer access-1']);
+    expect(store.current).toBeNull();
+  });
+
+  it('does not fail when there is no network', async () => {
+    const { session, store } = await signedIn(async () => Promise.reject(new TypeError('offline')));
+    await expect(session.signOutAndRevoke(new AbortController().signal)).resolves.toBeUndefined();
+    expect(store.current).toBeNull();
+  });
+});

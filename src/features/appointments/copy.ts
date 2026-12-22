@@ -52,7 +52,7 @@ export const offersSelfPay = (coverage: Coverage, status: Appointment['status'],
 /** What the patient can do after a failed check: only what is really offered. */
 export function nextSteps(coverage: Coverage, canPay: boolean, canCancel: boolean): string {
   if (!failed(coverage)) return '';
-  const steps = [coverage.status === 'UNAVAILABLE' ? 'wait' : '', canPay ? 'pay the fee yourself' : '', canCancel ? 'cancel' : ''].filter(Boolean);
+  const steps = [coverage.status === 'UNAVAILABLE' && !coverage.blocking_reason ? 'wait' : '', canPay ? 'pay the fee yourself' : '', canCancel ? 'cancel' : ''].filter(Boolean);
   if (steps.length === 0) return '';
   const list = steps.length < 3 ? steps.join(' or ') : `${steps[0]}, ${steps[1]}, or ${steps[2]}`;
   return ` You can ${list}.`;
@@ -142,7 +142,9 @@ export const PROPOSAL_REFUSALS: Record<string, string> = {
 };
 
 /** No cancellation line for an HMO visit with a fee: the server sends no time, and it is not "free". */
-export function acceptRule(visit: Pick<AppointmentDetail, 'fee' | 'payer_type'>, until: string | null, now: number = Date.now()): string {
+export function acceptRule(visit: Pick<AppointmentDetail, 'fee' | 'payer_type' | 'skew'>, until: string | null): string {
+  // The server's clock where its `Date` header can be read, not the phone's.
+  const now = Date.now() + (visit.skew ?? 0);
   if (visit.fee.amount === 0) return 'This visit has no fee.';
   if (visit.payer_type === 'HMO' || !until) return '';
   return Date.parse(until) > now

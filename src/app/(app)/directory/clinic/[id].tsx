@@ -18,6 +18,8 @@ export default function DirectoryClinic() {
   if (clinic.isPending) return <Screen title="Clinic"><StateView state="loading" message="Loading clinic" /></Screen>;
   if (clinic.isError) return <Screen title="Clinic"><StateView state="error" message={userMessage(clinic.error)} onRetry={() => clinic.refetch()} /></Screen>;
   const c = clinic.data;
+  // The server can send closures of branches it does not list; unnamed, they would read as the whole clinic.
+  const closures = c.upcoming_closures.filter((x) => x.clinic_location_id === null || c.locations.some((l) => l.id === x.clinic_location_id));
 
   return (
     <Screen title={c.name} subtitle={c.description ?? c.organization_name}>
@@ -47,9 +49,9 @@ export default function DirectoryClinic() {
           </Card>
         );
       })}
-      {c.upcoming_closures.length ? (
+      {closures.length ? (
         <Card title="Upcoming closures and special hours">
-          {c.upcoming_closures.map((x) => {
+          {closures.map((x) => {
             const branch = c.locations.find((l) => l.id === x.clinic_location_id)?.name;
             const hours = x.is_closed ? 'Closed' : `${x.special_opens_at}–${x.special_closes_at}`;
             return (

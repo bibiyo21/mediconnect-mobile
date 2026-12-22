@@ -106,6 +106,35 @@ export class SessionManager {
   }
 
   /**
+   * Phones: forget the tokens and show signed out first, then revoke them on the server with the copies
+   * held here. Resolves once the server answered, failed or ran out of time.
+   */
+  async signOutAndRevoke(signal: AbortSignal): Promise<void> {
+    const access = this.accessToken;
+    const stored = this.stored;
+    await this.signOut('user');
+    const post = (path: string, token: string | null, body?: object) =>
+      this.baseFetch(
+        new Request(`${this.apiUrl}${path}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+          signal,
+        }),
+      );
+    try {
+      if (access && (await post('/auth/logout', access)).status !== 401) return;
+      if (!stored) return;
+      // The access token has run out: one more is needed to end the session.
+      const renewed = await (await post('/auth/refresh', null, { refresh_token: stored.refreshToken })).json();
+      const fresh: string | undefined = renewed.data?.tokens?.access_token;
+      if (fresh) await post('/auth/logout', fresh);
+    } catch {
+      // No answer: the tokens are already gone from this phone.
+    }
+  }
+
+  /**
    * fetch for the API client: adds the bearer token, and on a 401 refreshes
    * once (shared by all concurrent callers) and retries the request once.
    */

@@ -41,14 +41,18 @@ export function contactField(contact: string): { email: string } | { mobile: str
 /** Ends the server session a sign-in opened; false when it may still be open. */
 export async function endLimitedSession(accessToken: string | null = null): Promise<boolean> {
   try {
-    await prepareWrites();
-    const { response } = await api.POST('/auth/logout', { signal: timeoutSignal(), ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}) });
+    const signal = timeoutSignal();
+    await prepareWrites(signal);
+    const { response } = await api.POST('/auth/logout', { signal, ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}) });
     // 401: there is no session left to end.
     return response.ok || response.status === 401;
   } catch {
     return false;
   }
 }
+
+/** Web build: whose cookie session this tab is showing. */
+let accountId: string | null = null;
 
 async function completeSignIn(data: SignedIn): Promise<SignInResult> {
   if (data.mfa.setup_required) {
@@ -60,6 +64,7 @@ async function completeSignIn(data: SignedIn): Promise<SignInResult> {
     return { kind: 'mfaSetupRequired', leftOpen: !ended && session.mode === 'cookie' };
   }
   await session.signIn(data.tokens ? { access_token: data.tokens.access_token, refresh_token: data.tokens.refresh_token, device_id: data.device_id } : null);
+  accountId = data.user.id;
   return { kind: 'signedIn', user: data.user };
 }
 
@@ -229,23 +234,21 @@ export async function requestAccountDeletion(currentPassword: string): Promise<s
 
 /**
  * Ends the session.
- * Phones delete their tokens at once, whether or not the server answered.
+ * Phones delete their tokens and show signed out first, then tell the server.
  * Web build: the cookie is HttpOnly, so only the server can end it. Without its answer
  * (success, or 401 for "no session left") this throws and the person stays signed in.
  */
 export async function signOut(): Promise<void> {
   if (session.mode === 'cookie') {
-    await prepareWrites();
-    const { response, error } = await api.POST('/auth/logout');
+    // A time limit, so a stalled connection leaves a retry and not a spinner.
+    const signal = timeoutSignal();
+    await prepareWrites(signal);
+    const { response, error } = await api.POST('/auth/logout', { signal });
     if (!response.ok && response.status !== 401) throw new ApiError(response.status, error);
     await session.signOut('user');
     return;
   }
-  try {
-    await api.POST('/auth/logout');
-  } finally {
-    await session.signOut('user');
-  }
+  await session.signOutAndRevoke(timeoutSignal());
 }
 
 /**
@@ -253,8 +256,32 @@ export async function signOut(): Promise<void> {
  * without a success (429, 5xx, no network, no answer in time) throws.
  */
 export async function hasCookieSession(): Promise<boolean> {
-  const { response, error } = await api.GET('/auth/me', { signal: timeoutSignal() });
-  if (response.status === 401) return false;
-  if (!response.ok) throw new ApiError(response.status, error);
-  return true;
+  const id = await fetchSessionAccountId();
+  accountId = id;
+  return id !== null;
+}
+
+async function fetchSessionAccountId(): Promise<string | null> {
+  const { data, response, error } = await api.GET('/auth/me', { signal: timeoutSignal() });
+  if (response.status === 401) return null;
+  if (!response.ok || !data) throw new ApiError(response.status, error);
+  return data.data.id;
+}
+
+/**
+ * Web build, when the tab is shown again: the cookie may have ended, or changed hands, in another tab.
+ * No answer changes nothing.
+ */
+export async function recheckCookieSession(): Promise<'unchanged' | 'ended' | 'otherAccount'> {
+  const shown = accountId;
+  let now: string | null;
+  try {
+    now = await fetchSessionAccountId();
+  } catch {
+    return 'unchanged';
+  }
+  // Signed out or in here meanwhile: the answer is about an earlier session.
+  if (accountId !== shown || session.getState().status !== 'signedIn') return 'unchanged';
+  if (now === null) return 'ended';
+  return shown !== null && now !== shown ? 'otherAccount' : 'unchanged';
 }

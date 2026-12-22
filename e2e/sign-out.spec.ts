@@ -27,7 +27,7 @@ for (const scheme of ['light', 'dark'] as const) {
       offline = true;
       await context.setOffline(true);
       await page.getByRole('button', { name: 'Sign out' }).click();
-      await expect(page.getByText(/You are still signed in\./)).toBeInViewport();
+      await expect(page.getByText(/We could not confirm that you are signed out\./)).toBeInViewport();
       await expect(page.getByRole('button', { name: 'Try signing out again' })).toBeVisible();
       await expectNoHorizontalScroll(page);
       expect(await axeViolations(page)).toEqual([]);
@@ -44,6 +44,16 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(posts).toBe(2);
       await page.reload();
       await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout: 45_000 });
+    });
+
+    test('a sign-out that gets no answer stops waiting and offers a retry', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.route('**/api/v1/auth/logout', () => undefined);
+      await page.goto('/account');
+      await page.getByRole('button', { name: 'Sign out' }).click({ timeout: 45_000 });
+      await expect(page.getByText(/We could not confirm that you are signed out\./)).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByRole('button', { name: 'Try signing out again' })).toBeEnabled();
+      expect(await axeViolations(page)).toEqual([]);
     });
   });
 }

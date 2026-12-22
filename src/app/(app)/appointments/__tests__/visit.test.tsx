@@ -543,3 +543,27 @@ it.each([
   await renderScreen();
   expect(screen.queryByText('Check-in')).toBeNull();
 });
+
+it('words an ended reservation by the server clock, not the phone', async () => {
+  const hold = new Date(Date.now() + 3_600_000).toISOString();
+  mocked.fetchVisit.mockResolvedValue(visit({ status: 'PENDING_PAYMENT', payer_type: 'SELF_PAY', coverage: null, hold_expires_at: hold, skew: 7_200_000 }));
+  await renderScreen();
+  expect(screen.getByText(/The reservation ended at/)).toBeTruthy();
+});
+
+it('says what a check-in refresh found, beside its button', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ payer_type: 'SELF_PAY', coverage: null }));
+  await renderScreen();
+  await tap('Refresh check-in status');
+  expect(screen.getByText('The clinic has not recorded your check-in yet.')).toBeTruthy();
+  mocked.fetchVisit.mockRejectedValue(new TypeError('network'));
+  await tap('Refresh check-in status');
+  expect(screen.getByText('We could not check just now. Try again.')).toBeTruthy();
+});
+
+it('drops the desk instructions once the visit time has passed by the server clock', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ payer_type: 'SELF_PAY', coverage: null, skew: Date.parse('2030-01-16T00:00:00Z') - Date.now() }));
+  await renderScreen();
+  expect(screen.getByText('The time of this visit has passed. Contact the clinic.')).toBeTruthy();
+  expect(screen.queryByText(/show this reference at the desk/)).toBeNull();
+});

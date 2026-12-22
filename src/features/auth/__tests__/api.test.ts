@@ -4,7 +4,7 @@ import { api, session } from '@/lib/api';
 jest.mock('@/lib/api', () => ({
   api: { POST: jest.fn(), PUT: jest.fn() },
   prepareWrites: jest.fn(async () => undefined),
-  session: { signIn: jest.fn(async () => undefined), signOut: jest.fn(async () => undefined) },
+  session: { signIn: jest.fn(async () => undefined), signOut: jest.fn(async () => undefined), signOutAndRevoke: jest.fn(async () => undefined) },
 }));
 
 const user = { id: 'u1', email: 'a@example.test', mobile_masked: null, email_verified: true, mobile_verified: false, status: 'ACTIVE', locale: 'en', roles: ['PATIENT'], profile: null };
@@ -206,10 +206,10 @@ describe('sign out', () => {
     expect(session.signOut).not.toHaveBeenCalled();
   });
 
-  it('phone: drops its tokens even with no answer', async () => {
+  it('phone: hands the whole sign-out to the session, which drops the tokens first', async () => {
     as('token');
-    jest.mocked(api.POST).mockRejectedValue(new TypeError('offline'));
-    await expect(signOut()).rejects.toThrow('offline');
-    expect(session.signOut).toHaveBeenCalledWith('user');
+    await signOut();
+    expect(session.signOutAndRevoke).toHaveBeenCalledWith(expect.anything());
+    expect(api.POST).not.toHaveBeenCalled();
   });
 });

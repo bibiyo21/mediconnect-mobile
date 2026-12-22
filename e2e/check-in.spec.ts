@@ -34,6 +34,10 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('button', { name: 'Refresh check-in status' })).toBeDisabled();
       await context.setOffline(false);
 
+      await page.getByRole('button', { name: 'Refresh check-in status' }).click();
+      await expect(page.getByText('The clinic has not recorded your check-in yet.')).toBeInViewport();
+      await check(page);
+
       current = detail({ status: 'CHECKED_IN', checked_in_at: '2030-01-15T00:50:00Z' });
       await page.getByRole('button', { name: 'Refresh check-in status' }).click();
       await expect(page.getByText(/Checked in on .* Wait for the clinic to call you/)).toBeVisible();
@@ -47,6 +51,7 @@ for (const scheme of ['light', 'dark'] as const) {
         id: 'c9', name: 'Sample Clinic', slug: 'sample', description: null, organization_name: 'Sample Group', locations: [location],
         upcoming_closures: [
           { clinic_location_id: null, date: '2030-12-25', name: 'Christmas Day', is_closed: true, special_opens_at: null, special_closes_at: null },
+          { clinic_location_id: 'hidden', date: '2030-12-28', name: 'Renovation', is_closed: true, special_opens_at: null, special_closes_at: null },
           { clinic_location_id: 'loc1', date: '2030-12-31', name: 'Year end', is_closed: false, special_opens_at: '08:00', special_closes_at: '12:00' },
         ],
       })));
@@ -54,7 +59,17 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.goto('/directory/clinic/c9');
       await expect(page.getByText('25 December 2030 · Christmas Day · Closed')).toBeVisible({ timeout: 45_000 });
       await expect(page.getByText('31 December 2030 · Year end · 08:00–12:00 (Makati branch)')).toBeVisible();
+      await expect(page.getByText(/Renovation/)).toHaveCount(0);
       await expect(page.getByRole('link', { name: 'Call 02 8123 4567' }).or(page.getByRole('button', { name: 'Call 02 8123 4567' }))).toBeVisible();
+      await check(page);
+    });
+
+    test('a visit whose time has passed drops the desk instructions', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply(detail({ starts_at: '2020-01-15T01:00:00Z', ends_at: '2020-01-15T01:20:00Z' }))));
+      await page.goto('/appointments/ap1');
+      await expect(page.getByText('The time of this visit has passed. Contact the clinic.')).toBeVisible({ timeout: 45_000 });
+      await expect(page.getByText(/show this reference at the desk/)).toHaveCount(0);
       await check(page);
     });
   });

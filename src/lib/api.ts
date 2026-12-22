@@ -16,8 +16,8 @@ export const api = createApiClient({
 });
 
 /** Web build only: Sanctum's CSRF cookie before the first write. */
-export async function prepareWrites(): Promise<void> {
+export async function prepareWrites(signal?: AbortSignal): Promise<void> {
   if (session.mode === 'cookie') {
-    await ensureCsrfCookie(API_URL);
+    await ensureCsrfCookie(API_URL, signal ? (input, init) => fetch(input, { ...init, signal }) : undefined);
   }
 }

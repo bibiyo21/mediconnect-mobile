@@ -1,7 +1,8 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import { session } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
-import { hasCookieSession } from '@/features/auth/api';
+import { hasCookieSession, recheckCookieSession } from '@/features/auth/api';
 
 /** Current session state (restoring, signedIn, signedOut + why). */
 export function useSession() {
@@ -20,7 +21,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
     // Only a phone can get here by throwing (secure storage); the web check reports "unavailable".
     checkSession().catch(() => session.signOut(null));
-    return unsubscribe;
+    if (Platform.OS !== 'web') return unsubscribe;
+    const onVisible = async () => {
+      if (document.visibilityState !== 'visible' || session.getState().status !== 'signedIn') return;
+      const found = await recheckCookieSession();
+      if (found === 'ended') await session.signOut('expired');
+      // Another person's session: start over, so nothing of the previous one stays in memory.
+      if (found === 'otherAccount') window.location.reload();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   return children;
