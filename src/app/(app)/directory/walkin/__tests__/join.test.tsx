@@ -12,6 +12,7 @@ import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import { WalkInError } from '@/features/walkins/api';
 import * as patientApi from '@/features/walkins/patientApi';
+import { fetchCards } from '@/features/hmo/api';
 import JoinScreen from '../[serviceId]';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, useLocalSearchParams: () => ({ serviceId: 's1' }) }));
@@ -22,6 +23,7 @@ jest.mock('@/components/ui/Screen', () => {
 jest.mock('@/features/realtime/useRefetchOnFocus', () => ({ useRefetchOnFocus: () => undefined }));
 jest.mock('@/features/realtime/RealtimeProvider', () => ({ useRealtimeStatus: jest.fn() }));
 jest.mock('@/features/presence/hooks', () => ({ useOffline: jest.fn() }));
+jest.mock('@/features/hmo/api', () => ({ ...jest.requireActual('@/features/hmo/api'), fetchCards: jest.fn() }));
 jest.mock('@/features/patients/api', () => ({ fetchMyProfile: jest.fn(), fetchDependents: jest.fn() }));
 jest.mock('@/features/walkins/patientApi', () => ({ ...jest.requireActual('@/features/walkins/patientApi'), fetchJoinPreview: jest.fn(), joinQueue: jest.fn() }));
 
@@ -54,6 +56,7 @@ beforeEach(() => {
   jest.mocked(fetchMyProfile).mockResolvedValue({ id: 'p1', first_name: 'Ana', last_name: 'Reyes' } as never);
   jest.mocked(fetchDependents).mockResolvedValue([{ id: 'p2', first_name: 'Lia', last_name: 'Reyes' }] as never);
   mocked.fetchJoinPreview.mockResolvedValue(preview());
+  jest.mocked(fetchCards).mockResolvedValue([]);
 });
 afterEach(async () => { await cleanup(); });
 
@@ -198,5 +201,58 @@ describe('answers that are screens, not errors', () => {
     mocked.fetchJoinPreview.mockRejectedValue(new ApiError(422, { success: false, message: 'x', errors: {}, code: 'VALIDATION_FAILED' } as never));
     await renderScreen();
     expect(screen.getByText('This doctor has no walk-in queue here.')).toBeTruthy();
+  });
+});
+
+describe('a saved HMO card', () => {
+  const card = (over: object = {}) => ({
+    id: 'c1', patient_profile_id: 'p1', hmo: { id: 'h1', name: 'Sample HMO', listed: true, regulator_not_listed: false }, submission: null, plan: null,
+    membership_number_masked: '••••4321', valid_from: null, valid_until: null, ...over,
+  });
+  const chooseHmo = async () => {
+    await tap(screen.getByRole('radio', { name: 'I have an HMO' }));
+    // The card list is read only now.
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  };
+  const cardRadio = () => screen.getByRole('radio', { name: 'Sample HMO · ••••4321' });
+
+  it('is offered only for its owner and only while usable on the day', async () => {
+    jest.mocked(fetchCards).mockResolvedValue([card({ patient_profile_id: 'p2' }), card({ id: 'c2', valid_until: '2026-11-01' })] as never);
+    await renderScreen();
+    await chooseHmo();
+    expect(screen.queryByRole('radio', { name: /Sample HMO/ })).toBeNull();
+    expect(screen.getByLabelText('HMO name on your card')).toBeTruthy();
+  });
+
+  it('is sent without a typed name', async () => {
+    jest.mocked(fetchCards).mockResolvedValue([card()] as never);
+    mocked.joinQueue.mockResolvedValue(entry);
+    await renderScreen();
+    await chooseHmo();
+    await tap(cardRadio());
+    await join();
+    expect(mocked.joinQueue.mock.calls[0][0]).toMatchObject({ payerType: 'HMO', hmoMembershipId: 'c1' });
+  });
+
+  it('a refusal unchooses it, says so and keeps the typed name as a way in', async () => {
+    jest.mocked(fetchCards).mockResolvedValue([card()] as never);
+    mocked.joinQueue.mockRejectedValue(new WalkInError(422, { success: false, message: 'x', errors: { hmo_membership_id: ['Refused here.'] }, code: 'VALIDATION_FAILED' } as never));
+    await renderScreen();
+    await chooseHmo();
+    await tap(cardRadio());
+    await join();
+    expect(screen.getByText(/Refused here. You are not in the queue yet/)).toBeTruthy();
+    expect(screen.getByLabelText('HMO name on your card')).toBeTruthy();
+  });
+
+  it('a card list that fails does not stop the join', async () => {
+    jest.mocked(fetchCards).mockRejectedValue(new Error('down'));
+    mocked.joinQueue.mockResolvedValue(entry);
+    await renderScreen();
+    await chooseHmo();
+    expect(screen.getByText(/Your saved cards could not load/)).toBeTruthy();
+    await act(async () => { fireEvent.changeText(screen.getByLabelText('HMO name on your card'), 'Sample HMO'); });
+    await join();
+    expect(mocked.joinQueue).toHaveBeenCalledTimes(1);
   });
 });

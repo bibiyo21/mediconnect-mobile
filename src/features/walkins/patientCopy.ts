@@ -10,6 +10,22 @@ import type { JoinPreview, MyEntry } from './patientApi';
 export const ESTIMATE_NOTE = 'This is an estimate, not a guarantee.';
 export const MAY_NOT_BE_SERVED = 'You may not be served today.';
 export const HMO_NOTE = 'HMO coverage is confirmed by the clinic. The name you type is not checked by MediConnect.';
+export const SAVED_CARD_NOTE = 'The clinic checks this card. Your coverage is not confirmed until the clinic says so. Bring the card: the clinic sees only its last 4 characters here.';
+export const TYPE_NAME_INSTEAD = 'Type the HMO name instead';
+export const CARDS_FAILED = 'Your saved cards could not load. You can still type the HMO name, or pay yourself.';
+/** A refused card never stops the join: the other ways stay on the form. */
+export const cardRefusedText = (reason: string) => `${reason.replace(/ You can still book and pay for the visit yourself\./, '')} You are not in the queue yet. Choose another card, type the HMO name, or pay yourself.`;
+
+/** The clinic's answer for a saved card, as it affects a walk-in. Only VERIFIED says confirmed; no answer ever costs the place. */
+export const WALKIN_COVERAGE: Record<NonNullable<MyEntry['coverage']>['status'], string> = {
+  NOT_CHECKED: 'HMO coverage: not confirmed. The clinic has not checked it. Bring your HMO card.',
+  PENDING: 'HMO coverage: not confirmed yet. The clinic checks it. Bring your HMO card.',
+  VERIFIED: 'HMO coverage: the clinic recorded it as confirmed for this visit. Ask the clinic whether you have anything to pay.',
+  REJECTED: 'HMO coverage: the clinic could not confirm it. You keep your place and can pay at the clinic yourself.',
+  UNAVAILABLE: 'HMO coverage: the clinic could not reach your HMO, so it is not confirmed. You keep your place and can pay at the clinic yourself.',
+  EXPIRED: 'HMO coverage: not confirmed. The check is closed without an answer. Ask the clinic.',
+};
+
 export const FEE_NOTE = 'Paid at the clinic. Nothing is charged in the app, and the clinic sets the final charge.';
 export const PRIVACY_NOTE = 'The clinic sees your name and queue number so it can call you.';
 export const LATE_RISK_LABEL = 'I understand the clinic may not be able to see me today.';
@@ -49,12 +65,16 @@ export type JoinOutcome =
   | { kind: 'screen'; title: string; message: string; entryId?: string }
   /** The late-risk checkbox must be ticked first. */
   | { kind: 'late_risk' }
+  /** The saved card was refused: it is unchosen and the other ways to pay stay. */
+  | { kind: 'card_refused'; message: string }
   /** A short message on the form; the form stays. */
   | { kind: 'message'; message: string };
 
 /** What a failed join shows. Codes follow the POST /walk-ins contract (409 list); unknown codes fall back to a safe line. */
 export function joinOutcome(error: unknown): JoinOutcome {
   if (!(error instanceof ApiError)) return { kind: 'message', message: userMessage(error) };
+  const card = error.errors.hmo_membership_id?.[0];
+  if (card) return { kind: 'card_refused', message: cardRefusedText(card) };
   const reason = error instanceof WalkInError ? error.reasonCode : null;
   switch (error.code) {
     case 'QUEUE_NOT_STARTED':

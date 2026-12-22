@@ -40,6 +40,7 @@ export interface EntryState {
   status: string;
   estimate: { position: number; min_minutes: number | null; max_minutes: number | null; is_estimate: boolean; may_not_be_served_today: boolean | null; wait_status: string } | null;
   payer_type: 'SELF_PAY' | 'HMO';
+  coverage?: { status: string; hmo_name: string | null } | null;
 }
 
 export interface PatientFixture {
@@ -76,6 +77,7 @@ const full = (e: EntryState) => ({
   id: e.id, label: e.label, queue_number: e.queue_number, status: e.status, queue_id: 'q1', local_date: '2026-11-28', timezone: 'Asia/Manila',
   clinic_location_id: 'loc1', location_name: 'Makati branch', doctor_profile_id: 'doc-synthetic', doctor_name: 'Dr. Ana Reyes', doctor_service_id: SERVICE_ID,
   service_name: 'Consultation', fee: { amount: 65000, currency: 'PHP' }, payer_type: e.payer_type, registered_at: '2026-11-28T01:00:00Z', arrived_at: null,
+  coverage: e.coverage ?? null,
   estimate: ['REGISTERED', 'WAITING', 'CALLED'].includes(e.status) ? e.estimate : null,
 });
 
@@ -116,7 +118,7 @@ export async function mockPatientWalkIn(page: Page, overrides: Partial<PatientFi
     } else if (method === 'POST' && path === '/walk-ins') {
       name = 'POST /walk-ins';
       run = () => {
-        const created = entryState({ id: `en${fx.entries.length + 1}`, label: 'A-07', status: 'WAITING', payer_type: body.payer_type === 'HMO' ? 'HMO' : 'SELF_PAY', estimate: fx.preview.estimate ? { position: 3, ...fx.preview.estimate } : null });
+        const created = entryState({ id: `en${fx.entries.length + 1}`, label: 'A-07', status: 'WAITING', payer_type: body.payer_type === 'HMO' ? 'HMO' : 'SELF_PAY', coverage: body.hmo_membership_id ? { status: 'PENDING', hmo_name: 'Sample Health HMO' } : null, estimate: fx.preview.estimate ? { position: 3, ...fx.preview.estimate } : null });
         fx.entries.push(created);
         return { data: full(created), status: 201 };
       };

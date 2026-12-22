@@ -104,7 +104,8 @@ src/app/
   (app)/doctor/appointments.tsx  the doctor's own appointments, a week at a time, read only (GET /appointments?as=doctor)
   (app)/appointments/index.tsx  my visits, own and dependents': upcoming and past, cursor paged (GET /appointments)
   (app)/appointments/[id].tsx   one visit: status, payer, arriving (the reference to show at the desk; staff check the patient in, there is no self check-in), cancel with the server's refund preview, move (hold, then confirm), answer a proposed time, HMO coverage and consent to pay, and paying a self-pay visit (GET/POST payment, below; GET /appointments/{id}, POST …/cancel, …/reschedule, …/reschedule-proposals/{id}/accept|decline, /availability/holds, POST /hmos/coverage-checks/{id}/self-pay-consent). Deep link mediconnect://appointments/{id}, kept in memory through sign-in
-  (app)/directory/walkin/[serviceId].tsx  join a walk-in queue (GET /walk-ins/join-preview, POST /walk-ins); closed, full and not-allowed answers are screens
+  (app)/directory/walkin/[serviceId].tsx  join a walk-in queue (GET /walk-ins/join-preview, POST /walk-ins), with a saved HMO card or the typed name; closed, full and not-allowed answers are screens
+  (app)/doctor/hmos.tsx       the doctor's own online HMO acceptance: rows with their review status, send one for review, end one (GET/POST/DELETE /doctors/{id}/accepted-hmos)
   (app)/walkin/[id].tsx       the patient's own place: number, place in line, estimate range, "It's your turn", cancel (GET /walk-ins/{id}, POST /walk-ins/{id}/cancel)
 ```
 

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { axeViolations, expectNoHorizontalScroll } from './helpers';
+import { CARD, mockHmo } from './hmo-fixtures';
 import {
   count, DOCTOR_PAGE, entryHint, entryState, failNext, fakeReverb, JOIN_PAGE, mockPatientWalkIn, openPreview, SELF_PROFILE_ID,
   type PatientFixture,
@@ -116,7 +117,7 @@ test.describe('join screen', () => {
     await page.getByRole('button', { name: 'Join queue', exact: true }).click();
     await expect(page.getByText('Queue number A-07')).toBeVisible({ timeout: 45_000 });
     expect(fx.bodies['POST /walk-ins']?.[0]).toEqual({ doctor_service_id: 'ps1', patient_profile_id: SELF_PROFILE_ID, payer_type: 'HMO', hmo_card_name_text: 'Acme Health' });
-    await expect(page.getByText('HMO (claimed, confirmed by the clinic)')).toBeVisible();
+    await expect(page.getByText('HMO (as you told us, not confirmed)')).toBeVisible();
   });
 
   test('the late-risk box appears when the preview asks and blocks joining until ticked', async ({ page }) => {
@@ -429,5 +430,40 @@ test.describe('realtime entry hints', () => {
     await expect.poll(() => sockets.length, { timeout: 45_000 }).toBeGreaterThan(1);
     await expect(page.getByText(/Updates may be up to 30 seconds late/)).toHaveCount(0, { timeout: 45_000 });
     await expect.poll(() => count(fx, 'GET /walk-ins/:id')).toBeGreaterThan(before);
+  });
+});
+
+test.describe('a saved HMO card', () => {
+  for (const scheme of both) {
+    test(`is sent instead of a typed name, and coverage reads as not confirmed (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      const fx = await mockPatientWalkIn(page);
+      await mockHmo(page);
+      await openJoin(page);
+      await page.getByRole('radio', { name: 'I have an HMO', exact: true }).click();
+      await page.getByRole('radio', { name: /^Sample Health HMO/ }).click();
+      await expect(page.getByLabel('HMO name on your card')).toHaveCount(0);
+      await clean(page);
+      await page.getByRole('button', { name: 'Join queue', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Your walk-in place', exact: true })).toBeVisible({ timeout: 45_000 });
+      expect(fx.bodies['POST /walk-ins']).toEqual([{ doctor_service_id: 'ps1', patient_profile_id: SELF_PROFILE_ID, payer_type: 'HMO', hmo_membership_id: CARD }]);
+      await expect(page.getByText(/HMO coverage: not confirmed yet/)).toBeVisible();
+      await clean(page);
+    });
+  }
+
+  test('a refused card leaves the other ways to join', async ({ page }) => {
+    const fx = await mockPatientWalkIn(page);
+    await mockHmo(page);
+    failNext(fx, 'POST /walk-ins', { status: 422, code: 'VALIDATION_FAILED', errors: { hmo_membership_id: ['This doctor is not confirmed to accept this HMO here on that date.'] } });
+    await openJoin(page);
+    await page.getByRole('radio', { name: 'I have an HMO', exact: true }).click();
+    await page.getByRole('radio', { name: /^Sample Health HMO/ }).click();
+    await page.getByRole('button', { name: 'Join queue', exact: true }).click();
+    await expect(page.getByText(/not confirmed to accept this HMO here on that date. You are not in the queue yet/)).toBeVisible();
+    await clean(page);
+    await page.getByRole('radio', { name: 'I will pay myself' }).click();
+    await page.getByRole('button', { name: 'Join queue', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Your walk-in place', exact: true })).toBeVisible({ timeout: 45_000 });
   });
 });

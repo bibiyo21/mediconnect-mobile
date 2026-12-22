@@ -10,7 +10,7 @@ import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 import { keepsKey } from '@/features/booking/flow';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { myWalkinKeys } from '@/features/walkins/keys';
-import { ALERTS_NOTE, cancelErrorMessage, FEE_NOTE, STATUS_BODY, STATUS_HEADLINE, TURN_BANNER, TURN_BODY, waitLines } from '@/features/walkins/patientCopy';
+import { ALERTS_NOTE, cancelErrorMessage, FEE_NOTE, STATUS_BODY, STATUS_HEADLINE, TURN_BANNER, TURN_BODY, waitLines, WALKIN_COVERAGE } from '@/features/walkins/patientCopy';
 import { useMyEntry } from '@/features/walkins/patientHooks';
 import { CANCELLABLE_STATUSES, cancelMyEntry, LIVE_STATUSES, type MyEntry } from '@/features/walkins/patientApi';
 import { userMessage } from '@/lib/errors';
@@ -95,7 +95,8 @@ export default function WalkInEntry() {
         {lines.map((line) => (
           <Text key={line} style={line === lines[0] ? styles.body : styles.meta}>{line}</Text>
         ))}
-        <Text style={styles.meta}>{[e.service_name, e.payer_type === 'HMO' ? 'HMO (claimed, confirmed by the clinic)' : 'Self-pay'].filter(Boolean).join(' · ')}</Text>
+        <Text style={styles.meta}>{[e.service_name, e.payer_type !== 'HMO' ? 'Self-pay' : e.coverage ? [e.coverage.hmo_name, 'HMO card'].filter(Boolean).join(' ') : 'HMO (as you told us, not confirmed)'].filter(Boolean).join(' · ')}</Text>
+        {e.coverage ? <Text style={styles.body}>{WALKIN_COVERAGE[e.coverage.status]}</Text> : null}
         {fee ? <Text style={styles.meta}>{fee}. {FEE_NOTE}</Text> : null}
       </Card>
       {IN_LINE.includes(status) || status === 'CALLED' ? <Text style={styles.meta}>This is a place in line, not an appointment. {ALERTS_NOTE}</Text> : null}

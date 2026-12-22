@@ -22,3 +22,28 @@ export async function mockHmo(page: Page, { empty = false }: { empty?: boolean }
   await page.route(/\/api\/v1\/hmos\/match$/, (route) => route.fulfill(reply({ normalized: { name: 'x', match_key: 'x' }, outcome: 'CANDIDATES', candidates: [{ hmo_id: HMO, name: 'Sample Health HMO' }] })));
   await page.route(/\/api\/v1\/hmos\/submissions$/, (route) => route.fulfill(reply({ outcome: 'SUBMITTED', created: true, hmo: null, submission: { id: 'sub1' }, candidates: [] }, 201)));
 }
+
+/** The doctor's own acceptance rows (7M-4): a small state machine, so a sent or ended row shows on the next read. */
+export async function mockAcceptances(page: Page): Promise<{ bodies: Record<string, unknown>[] }> {
+  const state = { bodies: [] as Record<string, unknown>[] };
+  const row = (over: object) => ({
+    id: 'ac1', doctor_id: 'doc1', doctor_name: 'Dr. Ana Reyes', clinic_name: null, location_name: null, clinic_location_id: null, consultation_type: 'ONLINE',
+    hmo: { id: HMO, name: 'Sample Health HMO', regulator_not_listed: false }, plan: null, loa_required: true, effective_from: '2026-01-15', effective_until: null,
+    expired: false, verification_status: 'VERIFIED', review_note: null, ...over,
+  });
+  let rows = [row({}), row({ id: 'ac2', effective_from: '2026-02-01', verification_status: 'REJECTED', review_note: 'The agreement could not be checked.' })];
+  await page.route(/\/api\/v1\/doctors\/doc1\/accepted-hmos\/records$/, (route) => route.fulfill(reply(rows)));
+  await page.route(/\/api\/v1\/doctors\/doc1\/accepted-hmos$/, (route) => {
+    const body = route.request().postDataJSON() as { effective_from: string };
+    state.bodies.push(body);
+    const created = row({ id: 'ac3', effective_from: body.effective_from, verification_status: 'SELF_REPORTED', loa_required: null });
+    rows = [...rows, created];
+    return route.fulfill(reply(created, 201));
+  });
+  await page.route(/\/api\/v1\/doctors\/doc1\/accepted-hmos\/ac\d$/, (route) => {
+    const id = route.request().url().split('/').pop();
+    rows = rows.map((r) => (r.id === id ? { ...r, verification_status: 'EXPIRED' } : r));
+    return route.fulfill(reply(null));
+  });
+  return state;
+}

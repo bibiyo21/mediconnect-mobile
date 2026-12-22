@@ -28,6 +28,8 @@ export interface MyEntry {
   payer_type: 'SELF_PAY' | 'HMO';
   registered_at: string | null;
   arrived_at: string | null;
+  /** The clinic's answer for a saved HMO card; null without one. */
+  coverage?: { status: 'NOT_CHECKED' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'EXPIRED' | 'UNAVAILABLE'; hmo_name: string | null } | null;
   estimate?: {
     position: number;
     min_minutes: number | null;
@@ -48,6 +50,8 @@ export interface JoinBody {
   payerType: 'SELF_PAY' | 'HMO';
   /** Free text as printed on the card; sent only with HMO. Never verified, never a coverage statement. */
   hmoCardName: string;
+  /** A saved card of this patient; sent instead of the typed name, only with HMO. The clinic answers its coverage check. */
+  hmoMembershipId?: string;
   acknowledgeLateRisk: boolean;
 }
 
@@ -66,7 +70,7 @@ export async function joinQueue(body: JoinBody, key: string): Promise<MyEntry> {
     doctor_service_id: body.doctorServiceId,
     patient_profile_id: body.patientProfileId,
     payer_type: body.payerType,
-    ...(hmo ? { hmo_card_name_text: body.hmoCardName.trim() } : {}),
+    ...(hmo ? (body.hmoMembershipId ? { hmo_membership_id: body.hmoMembershipId } : { hmo_card_name_text: body.hmoCardName.trim() }) : {}),
     ...(body.acknowledgeLateRisk ? { acknowledge_late_risk: true } : {}),
   };
   return take<MyEntry>(await api.POST('/walk-ins', { params: { header: { 'Idempotency-Key': key } }, body: payload }));

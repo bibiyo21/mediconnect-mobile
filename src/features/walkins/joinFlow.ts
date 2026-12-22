@@ -8,7 +8,7 @@ import type { JoinBody, MyEntry } from './patientApi';
  * different body (for example after ticking the late-risk box) must not reuse the first key.
  */
 export function joinIntent(body: JoinBody): string {
-  const hmo = body.payerType === 'HMO' ? body.hmoCardName.trim() : '';
+  const hmo = body.payerType !== 'HMO' ? '' : body.hmoMembershipId ? `card:${body.hmoMembershipId}` : body.hmoCardName.trim();
   return ['join', body.doctorServiceId, body.patientProfileId, body.payerType, hmo, body.acknowledgeLateRisk ? 'ack' : 'noack'].join('|');
 }
 
