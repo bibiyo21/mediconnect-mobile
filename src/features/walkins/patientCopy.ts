@@ -138,7 +138,7 @@ export const STATUS_HEADLINE: Record<MyEntry['status'], string> = {
 };
 
 export const STATUS_BODY: Record<MyEntry['status'], string> = {
-  REGISTERED: 'You joined from the app. The clinic has not marked you as arrived yet.',
+  REGISTERED: 'You joined from the app. The clinic has not marked you as arrived yet. Tell the desk when you get there.',
   WAITING: 'The clinic will call your number. Stay where you can hear it.',
   CALLED: TURN_BODY,
   IN_CONSULTATION: 'You are with the doctor.',

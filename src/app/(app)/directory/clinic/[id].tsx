@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 import { Card, LinkButton, Notice, Screen, StateView } from '@/components/ui';
 import { BOOKING_NOTICE, DAYS, fetchClinic, fetchClinicDoctors } from '@/features/directory/api';
+import { formatManilaDate } from '@/lib/dates';
 import { userMessage } from '@/lib/errors';
 import { space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
@@ -25,8 +26,11 @@ export default function DirectoryClinic() {
         const here = (doctors.data ?? []).filter((d) => d.location_ids.includes(l.id));
         return (
           <Card key={l.id} title={l.name}>
-            <Text style={styles.body}>{[l.address_line1, l.barangay, l.city].filter(Boolean).join(', ')}</Text>
-            {l.phone ? <Text style={styles.meta}>Phone: {l.phone}</Text> : null}
+            <Text style={styles.body}>{[l.address_line1, l.address_line2, l.barangay, l.city, l.province].filter(Boolean).join(', ')}</Text>
+            {l.phone ? (
+              // The number stays readable if the device cannot place a call.
+              <LinkButton label={`Call ${l.phone}`} onPress={() => void Linking.openURL(`tel:${l.phone!.replace(/[^+\d]/g, '')}`).catch(() => undefined)} />
+            ) : null}
             <View style={styles.hours} accessibilityLabel="Opening hours">
               {DAYS.map((day, i) => {
                 const ranges = l.operating_hours.filter((h) => h.day_of_week === i + 1).map((h) => `${h.opens_at}–${h.closes_at}`);
@@ -43,6 +47,19 @@ export default function DirectoryClinic() {
           </Card>
         );
       })}
+      {c.upcoming_closures.length ? (
+        <Card title="Upcoming closures and special hours">
+          {c.upcoming_closures.map((x) => {
+            const branch = c.locations.find((l) => l.id === x.clinic_location_id)?.name;
+            const hours = x.is_closed ? 'Closed' : `${x.special_opens_at}–${x.special_closes_at}`;
+            return (
+              <Text key={`${x.clinic_location_id}-${x.date}-${x.name}`} style={styles.body}>
+                {`${formatManilaDate(`${x.date}T00:00:00+08:00`)} · ${x.name} · ${hours}${branch ? ` (${branch})` : ''}`}
+              </Text>
+            );
+          })}
+        </Card>
+      ) : null}
     </Screen>
   );
 }

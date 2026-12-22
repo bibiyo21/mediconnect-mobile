@@ -522,3 +522,24 @@ it('says why coverage cannot be confirmed, and leaves the visit booked', async (
   expect(screen.getByText(/cannot be confirmed for this visit as it stands\. The card is not valid on the visit date\. Contact the clinic/)).toBeTruthy();
   expect(screen.getByText(/Your visit is still booked/)).toBeTruthy();
 });
+
+it('tells the patient what to show at the desk, offers no self check-in, and shows the desk check-in after a refresh', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ payer_type: 'SELF_PAY', coverage: null }));
+  await renderScreen();
+  expect(screen.getByText('MC-TEST-0001')).toBeTruthy();
+  expect(screen.getByText(/You cannot check in from the app/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Check in' })).toBeNull();
+  mocked.fetchVisit.mockResolvedValue(visit({ payer_type: 'SELF_PAY', coverage: null, status: 'CHECKED_IN', checked_in_at: '2030-01-15T00:50:00Z' }));
+  await tap('Refresh check-in status');
+  expect(screen.getByText(/Checked in on .* Wait for the clinic to call you/)).toBeTruthy();
+});
+
+it.each([
+  ['an online visit', { location: null, consultation_type: 'ONLINE' as const }],
+  ['a visit waiting for a new time', { needs_rescheduling: true }],
+  ['a cancelled visit', { status: 'CANCELLED' as const }],
+])('gives no desk instructions for %s', async (_, over) => {
+  mocked.fetchVisit.mockResolvedValue(visit(over));
+  await renderScreen();
+  expect(screen.queryByText('Check-in')).toBeNull();
+});

@@ -15,9 +15,7 @@ import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
  * of them calls an endpoint that does not exist yet (development-roadmap.md).
  */
 const UPCOMING: readonly { icon: BrandIconName; title: string; body: string; phase: string }[] = [
-  { icon: 'find-a-doctor', title: 'More search filters', body: 'Filter doctors by HMO and by available dates and times.', phase: 'Phases 4 and 7' },
   { icon: 'book-appointment', title: 'Online consultations', body: 'Book online consultations.', phase: 'Phases 4–6' },
-  { icon: 'hmo-coverage', title: 'HMO memberships', body: 'Save your HMO card details for faster booking.', phase: 'Phase 7' },
 ];
 
 export default function Home() {
@@ -81,7 +79,7 @@ export default function Home() {
         </View>
       </Card>
       <Card title="Coming soon to MediConnect">
-        <Text style={styles.soon}>Your account is ready. These features are on the way:</Text>
+        <Text style={styles.soon}>Your account is ready. This is on the way:</Text>
         {UPCOMING.map((item) => (
           <View key={item.title} style={styles.item} accessible accessibilityLabel={`${item.title}. ${item.body}`}>
             <BrandIcon name={item.icon} size={40} />

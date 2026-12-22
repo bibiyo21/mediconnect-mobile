@@ -6,6 +6,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
 import { fetchVisit, visitKeys, type AppointmentDetail } from '@/features/appointments/api';
 import { CancelPanel } from '@/features/appointments/CancelPanel';
+import { CheckInCard } from '@/features/appointments/CheckInCard';
 import { fee, payerName, placeName, PROPOSAL_CHANGED, PROPOSAL_CLOSED, STATUS_LABELS, when } from '@/features/appointments/copy';
 import { CoveragePanel } from '@/features/appointments/CoveragePanel';
 import { MovePanel } from '@/features/appointments/MovePanel';
@@ -28,7 +29,6 @@ const toList = () => router.dismissTo('/appointments');
 
 /** One visit. The route holds the appointment id only; a notification or link opens it as mediconnect://appointments/{id}. */
 export default function Visit() {
-  const styles = useThemedStyles(createStyles);
   const offline = useOffline();
   const { refetchInterval } = useRealtimeStatus();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -127,15 +127,7 @@ export default function Visit() {
         <Fact label="Fee" value={fee(v.fee)} />
       </Card>
       {v.payer_type === 'SELF_PAY' && v.fee.amount > 0 ? <PaymentPanel key={v.id} visit={v} offline={offline} reload={reload} blocked={active !== null} /> : null}
-      {v.checked_in_at ? (
-        <Card title="Check-in">
-          <Text style={styles.body}>{`Checked in on ${when(v.checked_in_at)}.`}</Text>
-        </Card>
-      ) : v.status === 'CONFIRMED' ? (
-        <Card title="Check-in">
-          <Text style={styles.body}>{`At the clinic, give the reference ${v.reference_code} at the desk.`}</Text>
-        </Card>
-      ) : null}
+      <CheckInCard visit={v} offline={offline} refreshing={visit.isRefetching} onRefresh={() => void refetch()} />
       {v.coverage ? <CoveragePanel key={`${v.coverage.id}:${v.starts_at}`} visit={v} coverage={v.coverage} offline={offline} onChanged={reload} /> : null}
       <MovePanel {...panel('move')} />
       <CancelPanel {...panel('cancel')} />
