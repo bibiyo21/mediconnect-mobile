@@ -1,3 +1,4 @@
+import { ApiError } from '@mediconnect/api-client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -32,7 +33,8 @@ export default function CheckIn() {
       router.dismissTo('/doctor/presence');
     },
     onError: (error) => {
-      setChosen(null);
+      // The server answered: choose again. No answer keeps the step, so the message stays beside its button.
+      if (error instanceof ApiError) setChosen(null);
       setNotice(presenceErrorMessage(error));
       const open = error instanceof PresenceError && error.reasonCode === 'open_session';
       setOpenElsewhere(open);
@@ -60,7 +62,7 @@ export default function CheckIn() {
   return (
     <Screen title="Check in" subtitle="Choose the clinic you are at. Check-in is in person only.">
       {offline ? <Notice tone="warning" message="You are offline. Check-in needs a connection." /> : null}
-      {notice ? <Notice tone="error" message={notice} /> : null}
+      {notice && !chosen ? <Notice tone="error" message={notice} /> : null}
       {openElsewhere ? <Button label="Go to clinic day" variant="secondary" onPress={() => router.dismissTo('/doctor/presence')} /> : null}
       {alreadyIn ? (
         <Card title="Already checked in">
@@ -105,6 +107,7 @@ export default function CheckIn() {
       {chosen ? (
         <Card title="Confirm check-in">
           <Text style={styles.body}>Check in at {chosen.location_name} now?</Text>
+          {notice ? <Notice tone="error" message={notice} /> : null}
           <Button
             label="Confirm check-in"
             onPress={() => submit.mutate(chosen.clinic_location_id)}

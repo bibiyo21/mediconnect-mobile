@@ -4,7 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { ApiError } from '@mediconnect/api-client';
 import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
@@ -132,6 +132,11 @@ export default function DoctorQueue() {
   });
 
   const writesDisabled = offline || run.isPending;
+  // The failure shows beside what was pressed: a patient's row, or the queue's own buttons. A dialog keeps it above.
+  const failed = notice && !override && !priorityFor ? run.variables : undefined;
+  const failedEntry = failed?.entryId ?? null;
+  const failedQueue = failed && !failed.entryId ? (queues.find((q) => failed.intent.endsWith(`:${q.id}`))?.id ?? null) : null;
+  const noticeBeside = failedQueue !== null || queues.some((q) => q.entries.some((e) => e.id === failedEntry && ['CALLED', 'IN_CONSULTATION', 'WAITING', 'REGISTERED', 'SKIPPED'].includes(e.status)));
   const pendingEntryId = run.isPending ? (run.variables?.entryId ?? null) : null;
   const pendingAction = run.isPending ? (run.variables?.action ?? null) : null;
   // The row spinner covers entry actions only; call-next has its own spinner on the queue card.
@@ -217,7 +222,7 @@ export default function DoctorQueue() {
           <Button label="Refresh" variant="secondary" onPress={refetchAll} />
         </>
       ) : null}
-      {notice ? <Notice tone="error" message={notice} /> : null}
+      {notice && !noticeBeside ? <Notice tone="error" message={notice} /> : null}
 
       {override ? (
         <OverrideConfirm
@@ -298,6 +303,7 @@ export default function DoctorQueue() {
                   disabled={writesDisabled || pendingEntryId !== null}
                 />
               ) : null}
+              {failedQueue === queue.id && notice ? <Notice tone="error" message={notice} /> : null}
               {queue.entries.length === 0 ? <StateView state="empty" message="No one is in this queue today." /> : null}
 
               {now.length > 0 ? <Text style={styles.section}>Now</Text> : null}
@@ -315,40 +321,46 @@ export default function DoctorQueue() {
                   consultationStatus: isRunning ? cStatus : entry.status === 'CALLED' ? undefined : null,
                 });
                 return (
-                  <EntryRow
-                    key={entry.id}
-                    entry={entry}
-                    actions={actions}
-                    consultationNote={note}
-                    disabled={writesDisabled}
-                    pendingAction={pendingEntryId === entry.id ? rowPendingAction : null}
-                    onAction={(action) => onEntryAction(entry, action)}
-                  />
+                  <Fragment key={entry.id}>
+                    <EntryRow
+                      entry={entry}
+                      actions={actions}
+                      consultationNote={note}
+                      disabled={writesDisabled}
+                      pendingAction={pendingEntryId === entry.id ? rowPendingAction : null}
+                      onAction={(action) => onEntryAction(entry, action)}
+                    />
+                    {failedEntry === entry.id && notice ? <Notice tone="error" message={notice} /> : null}
+                  </Fragment>
                 );
               })}
 
               {waiting.length > 0 ? <Text style={styles.section}>Waiting</Text> : null}
               {waiting.map((entry) => (
-                <EntryRow
-                  key={entry.id}
-                  entry={entry}
-                  actions={entryActions(entry, { isFirstWaiting: entry.id === firstWaitingId })}
-                  disabled={writesDisabled}
-                  pendingAction={pendingEntryId === entry.id ? rowPendingAction : null}
-                  onAction={(action) => onEntryAction(entry, action)}
-                />
+                <Fragment key={entry.id}>
+                  <EntryRow
+                    entry={entry}
+                    actions={entryActions(entry, { isFirstWaiting: entry.id === firstWaitingId })}
+                    disabled={writesDisabled}
+                    pendingAction={pendingEntryId === entry.id ? rowPendingAction : null}
+                    onAction={(action) => onEntryAction(entry, action)}
+                  />
+                  {failedEntry === entry.id && notice ? <Notice tone="error" message={notice} /> : null}
+                </Fragment>
               ))}
 
               {skipped.length > 0 ? <Text style={styles.section}>Skipped</Text> : null}
               {skipped.map((entry) => (
-                <EntryRow
-                  key={entry.id}
-                  entry={entry}
-                  actions={entryActions(entry, { isFirstWaiting: false })}
-                  disabled={writesDisabled}
-                  pendingAction={pendingEntryId === entry.id ? rowPendingAction : null}
-                  onAction={(action) => onEntryAction(entry, action)}
-                />
+                <Fragment key={entry.id}>
+                  <EntryRow
+                    entry={entry}
+                    actions={entryActions(entry, { isFirstWaiting: false })}
+                    disabled={writesDisabled}
+                    pendingAction={pendingEntryId === entry.id ? rowPendingAction : null}
+                    onAction={(action) => onEntryAction(entry, action)}
+                  />
+                  {failedEntry === entry.id && notice ? <Notice tone="error" message={notice} /> : null}
+                </Fragment>
               ))}
             </Card>
           );

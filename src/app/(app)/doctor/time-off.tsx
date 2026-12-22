@@ -83,12 +83,11 @@ export default function TimeOff() {
     });
   };
 
-  const otherError = add.error && Object.keys(fieldErrors(add.error)).length === 0 ? add.error : cancel.error;
+  const addError = add.error && Object.keys(fieldErrors(add.error)).length === 0 ? add.error : null;
 
   return (
     <Screen title="Time off and extra hours" subtitle="These override your weekly schedule for the dates you choose. Times are Philippine time.">
       {message ? <Notice tone="success" message={message} /> : null}
-      {otherError ? <Notice tone="error" message={userMessage(otherError)} /> : null}
 
       <Card title="Coming up">
         {exceptions.data.length === 0 ? <Text style={styles.meta}>Nothing planned. Your weekly schedule applies.</Text> : null}
@@ -100,7 +99,10 @@ export default function TimeOff() {
               {' · '}{e.clinic_location_id ? places.find((a) => a.clinic_location_id === e.clinic_location_id)?.clinic_name ?? 'One clinic' : e.effect === 'ADD_HOURS' ? 'Online' : 'Everywhere'}
             </Text>
             {e.exception_type === 'CLINIC_CLOSURE' || e.exception_type === 'PUBLIC_HOLIDAY' ? <Text style={styles.meta}>Set by your clinic.</Text> : (
+              <>
+              {cancel.error && cancel.variables?.id === e.id ? <Notice tone="error" message={userMessage(cancel.error)} /> : null}
               <Button label={`Remove ${exceptionLabel(e.exception_type).toLowerCase()}`} variant="secondary" onPress={() => cancel.mutate(e)} loading={cancel.isPending && cancel.variables?.id === e.id} />
+              </>
             )}
           </View>
         ))}
@@ -124,6 +126,7 @@ export default function TimeOff() {
         </View>
         <TextField label="Note (optional)" value={reason} onChangeText={setReason} hint="Only you and your clinic see this." error={errors.reason} />
         {!extra ? <Notice tone="info" message="Appointments already booked in this time are not cancelled. They are marked for rescheduling so the clinic can contact the patients." /> : null}
+        {addError ? <Notice tone="error" message={userMessage(addError)} /> : null}
         <Button label={extra ? 'Add extra hours' : 'Save time off'} onPress={submit} loading={add.isPending} />
       </Card>
     </Screen>

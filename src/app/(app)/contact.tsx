@@ -87,8 +87,7 @@ export default function ChangeContact() {
     });
     return (
       <Screen title={`Your ${noun}`} subtitle={`We will send a 6-digit code to the new ${noun}. Your other devices will be signed out after the change.`}>
-        {formError ? <Notice tone="error" message={formError} /> : null}
-        <Controller
+          <Controller
           control={step1.control}
           name="contact"
           render={({ field }) => (
@@ -123,6 +122,7 @@ export default function ChangeContact() {
             />
           )}
         />
+        {formError ? <Notice tone="error" message={formError} /> : null}
         <Button label="Send code" onPress={submit} loading={request.isPending} />
       </Screen>
     );
@@ -134,8 +134,6 @@ export default function ChangeContact() {
   });
   return (
     <Screen title="Enter your code" subtitle={`If ${challenge.destination_masked} can receive a code, we have sent one. It expires in a few minutes.`}>
-      {formError ? <Notice tone="error" message={formError} /> : null}
-      {resent ? <Notice tone="success" message="A new code is on its way." /> : null}
       <Controller
         control={step2.control}
         name="code"
@@ -153,6 +151,8 @@ export default function ChangeContact() {
           />
         )}
       />
+      {formError ? <Notice tone="error" message={formError} /> : null}
+      {resent ? <Notice tone="success" message="A new code is on its way." /> : null}
       <Button label={`Save new ${noun}`} onPress={submitCode} loading={confirm.isPending} />
       <ResendCodeButton onResend={() => resend.mutate()} loading={resend.isPending} />
     </Screen>

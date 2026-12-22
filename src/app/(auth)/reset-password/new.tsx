@@ -60,8 +60,6 @@ export default function ResetPasswordNew() {
   const errors = formState.errors;
   return (
     <Screen title="Choose a new password" subtitle={`If ${draft.resetChallenge.destination_masked} belongs to an account, we sent a 6-digit code to it.`}>
-      {formError ? <Notice tone="error" message={formError} /> : null}
-      {resent ? <Notice tone="success" message="A new code is on its way." /> : null}
       <Controller
         control={control}
         name="code"
@@ -113,6 +111,8 @@ export default function ResetPasswordNew() {
           />
         )}
       />
+      {formError ? <Notice tone="error" message={formError} /> : null}
+      {resent ? <Notice tone="success" message="A new code is on its way." /> : null}
       <Button label="Change password" onPress={submit} loading={mutation.isPending} />
       <ResendCodeButton onResend={() => resend.mutate()} loading={resend.isPending} />
     </Screen>

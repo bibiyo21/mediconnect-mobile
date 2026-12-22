@@ -30,7 +30,6 @@ export default function RegisterContact() {
 
   return (
     <Screen title="Create your account" subtitle="Step 1 of 3. We will send a 6-digit code to confirm it is yours.">
-      {formError ? <Notice tone="error" message={formError} /> : null}
       <Controller
         control={control}
         name="contact"
@@ -49,6 +48,7 @@ export default function RegisterContact() {
           />
         )}
       />
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Send code" onPress={submit} loading={mutation.isPending} />
       <LinkButton label="Already have an account? Sign in" onPress={() => router.replace('/sign-in')} />
     </Screen>

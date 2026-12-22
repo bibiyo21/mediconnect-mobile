@@ -67,7 +67,6 @@ export default function RegisterDetails() {
 
   return (
     <Screen title="About you" subtitle="Step 3 of 3. Use your name as it appears on your ID; doctors and HMOs will see it.">
-      {formError ? <Notice tone="error" message={formError} /> : null}
       {text('first_name', 'First name', { autoComplete: 'given-name', textContentType: 'givenName' })}
       {text('middle_name', 'Middle name (optional)', { autoComplete: 'additional-name', textContentType: 'middleName' })}
       {text('last_name', 'Last name', { autoComplete: 'family-name', textContentType: 'familyName' })}
@@ -123,6 +122,7 @@ export default function RegisterDetails() {
         )}
       />
       <Notice message="The final Terms of Use and Privacy Notice are pending legal review and will be linked here." />
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Create account" onPress={submit} loading={mutation.isPending} />
     </Screen>
   );

@@ -64,7 +64,6 @@ export default function EditDoctorProfile() {
 
   return (
     <Screen title="Edit doctor profile" subtitle="Patients see this once you are verified. Keep it factual.">
-      {formError ? <Notice tone="error" message={formError} /> : null}
       <Card title="About you">
         <Controller control={control} name="display_name" render={({ field }) => <TextField label="Name patients will see" value={field.value ?? ''} onChangeText={field.onChange} onBlur={field.onBlur} error={errors.display_name?.message} />} />
         <Controller control={control} name="professional_title" render={({ field }) => <TextField label="Title (optional)" hint="For example MD, FPCP" value={field.value ?? ''} onChangeText={field.onChange} onBlur={field.onBlur} error={errors.professional_title?.message} />} />
@@ -108,6 +107,7 @@ export default function EditDoctorProfile() {
         )} />
       </Card>
 
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Save doctor profile" onPress={submit} loading={save.isPending} />
     </Screen>
   );

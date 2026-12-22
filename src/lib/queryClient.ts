@@ -15,6 +15,7 @@ export const queryClient = new QueryClient({
       // Never retry client errors (401/403/404/422); retry network and 5xx twice.
       retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
     },
-    mutations: { retry: false },
+    // A write pressed offline must fail there and then: the default holds it and sends it on reconnect, long after the press.
+    mutations: { retry: false, networkMode: 'always' },
   },
 });

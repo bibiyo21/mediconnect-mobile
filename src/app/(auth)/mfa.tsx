@@ -39,7 +39,6 @@ export default function Mfa() {
 
   return (
     <Screen title="Two-step verification" subtitle="Enter the 6-digit code from your authenticator app.">
-      {formError ? <Notice tone="error" message={formError} /> : null}
       <Controller
         control={control}
         name="code"
@@ -57,6 +56,7 @@ export default function Mfa() {
           />
         )}
       />
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Verify" onPress={submit} loading={mutation.isPending} />
     </Screen>
   );

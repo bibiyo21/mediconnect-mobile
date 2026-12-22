@@ -29,13 +29,13 @@ export default function DoctorClinics() {
   if (assignments.isPending) return <Screen title="Your clinics"><StateView state="loading" message="Loading your clinics" /></Screen>;
   if (assignments.isError) return <Screen title="Your clinics"><StateView state="error" message={userMessage(assignments.error)} onRetry={() => assignments.refetch()} /></Screen>;
 
-  const error = accept.error ?? end.error;
+  // The failure of the answer pressed last on this clinic; a refused reason shows under its field instead.
+  const cardError = (id: string) => (accept.variables?.id === id ? accept.error : null) ?? (end.variables?.id === id && !reasonError ? end.error : null);
   const reasonError = end.error ? fieldErrors(end.error).reason : undefined;
 
   return (
     <Screen title="Your clinics" subtitle="A clinic invites you with your PRC licence number. You choose whether to accept.">
       {message ? <Notice tone="success" message={message} /> : null}
-      {error && !reasonError ? <Notice tone="error" message={userMessage(error)} /> : null}
       {assignments.data.length === 0 ? <StateView state="empty" message="No clinic has invited you yet. Ask the clinic manager to invite you using your PRC licence number." /> : null}
       {assignments.data.map((a) => {
         const pending = a.status === 'PENDING';
@@ -43,10 +43,11 @@ export default function DoctorClinics() {
           <Card key={a.id} title={a.clinic_name}>
             <Text style={styles.body}>{a.location_name}, {a.location_city}</Text>
             <Text style={styles.meta}>{pending ? `Invited ${formatManilaDate(a.requested_at)}` : `Practising here since ${a.effective_from ? formatManilaDate(a.effective_from) : '—'}`}</Text>
-            {pending ? <Button label="Accept invitation" onPress={() => accept.mutate(a)} loading={accept.isPending && accept.variables?.id === a.id} /> : null}
+            {cardError(a.id) ? <Notice tone="error" message={userMessage(cardError(a.id))} /> : null}
+            {pending ? <Button label="Accept invitation" onPress={() => { end.reset(); accept.mutate(a); }} loading={accept.isPending && accept.variables?.id === a.id} /> : null}
             <View style={styles.end}>
               <TextField label={pending ? 'Reason for declining' : 'Reason for leaving'} value={reasons[a.id] ?? ''} onChangeText={(t) => setReasons({ ...reasons, [a.id]: t })} error={end.variables?.id === a.id ? reasonError : undefined} />
-              <Button label={pending ? 'Decline' : 'Stop practising here'} variant="secondary" onPress={() => end.mutate(a)} loading={end.isPending && end.variables?.id === a.id} />
+              <Button label={pending ? 'Decline' : 'Stop practising here'} variant="secondary" onPress={() => { accept.reset(); end.mutate(a); }} loading={end.isPending && end.variables?.id === a.id} />
             </View>
           </Card>
         );

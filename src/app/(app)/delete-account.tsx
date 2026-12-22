@@ -44,7 +44,6 @@ export default function DeleteAccount() {
         <Text style={styles.item}>• After that, your name, contact details, address and the family members only you manage are removed for good.</Text>
         <Text style={styles.item}>• Records the law requires us to keep, such as consent records, are kept without your contact details.</Text>
       </Card>
-      {formError ? <Notice tone="error" message={formError} /> : null}
       <Controller
         control={control}
         name="understood"
@@ -75,6 +74,7 @@ export default function DeleteAccount() {
           />
         )}
       />
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Delete my account" variant="danger" onPress={submit} loading={request.isPending} />
     </Screen>
   );

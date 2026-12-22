@@ -24,7 +24,6 @@ export default function Devices() {
 
   return (
     <Screen title="Signed-in devices" subtitle="Sign out any device you do not recognise.">
-      {revoke.isError ? <Notice tone="error" message={userMessage(revoke.error)} /> : null}
       {devices.isPending ? <StateView state="loading" message="Loading devices" /> : null}
       {devices.isError ? <StateView state="error" message={userMessage(devices.error)} onRetry={() => devices.refetch()} /> : null}
       {devices.data?.length === 0 ? <StateView state="empty" message="No other devices are signed in." /> : null}
@@ -39,13 +38,16 @@ export default function Devices() {
           {device.current ? (
             <Text style={styles.current}>This device</Text>
           ) : (
-            <Button
-              label="Sign out this device"
-              variant="danger"
-              accessibilityHint={`Signs out ${device.device_name ?? 'this device'}`}
-              loading={revoke.isPending && revoke.variables === device.id}
-              onPress={() => revoke.mutate(device.id)}
-            />
+            <>
+              {revoke.isError && revoke.variables === device.id ? <Notice tone="error" message={userMessage(revoke.error)} /> : null}
+              <Button
+                label="Sign out this device"
+                variant="danger"
+                accessibilityHint={`Signs out ${device.device_name ?? 'this device'}`}
+                loading={revoke.isPending && revoke.variables === device.id}
+                onPress={() => revoke.mutate(device.id)}
+              />
+            </>
           )}
         </Card>
       ))}

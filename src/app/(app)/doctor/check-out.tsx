@@ -168,7 +168,7 @@ export default function CheckOut() {
         {stepLabel}
       </Text>
       {offline ? <Notice tone="warning" message="You are offline. Check-out needs a connection." /> : null}
-      {notice ? <Notice tone="error" message={notice} /> : null}
+      {notice && flow.step !== 4 ? <Notice tone="error" message={notice} /> : null}
       {presence.data?.status === 'NOT_CHECKED_IN' ? <Notice tone="info" message="You are not checked in. There is nothing to check out of." /> : null}
 
       {flow.step === 1 ? (
@@ -255,6 +255,7 @@ export default function CheckOut() {
           {cancelling && !ready ? (
             <Text style={styles.meta}>{guestCount > 0 ? 'Tick both boxes above to continue.' : 'Tick the box above to continue.'}</Text>
           ) : null}
+          {notice ? <Notice tone="error" message={notice} /> : null}
           <Button
             label="Check out"
             variant={cancelling ? 'danger' : 'primary'}

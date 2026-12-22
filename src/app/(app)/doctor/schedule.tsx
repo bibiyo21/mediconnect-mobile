@@ -60,7 +60,6 @@ export default function DoctorSchedule() {
   return (
     <Screen title="Weekly schedule" subtitle="Set how patients book each service, then the hours you see them. Patients only see open times.">
       {message ? <Notice tone="success" message={message} /> : null}
-      {changeMode.error || archive.error ? <Notice tone="error" message={userMessage(changeMode.error ?? archive.error)} /> : null}
 
       <Card title="How patients book">
         {modes.data.length === 0 ? <Text style={styles.meta}>Add a service first; then choose how it is booked.</Text> : null}
@@ -75,6 +74,7 @@ export default function DoctorSchedule() {
               onChange={(mode) => { if (mode) { setMessage(null); changeMode.mutate({ id: m.doctor_service_id, mode }); } }}
               options={m.consultation_type === 'ONLINE' ? BOOKING_MODES.filter((b) => b.value === 'APPOINTMENT') : BOOKING_MODES}
             />
+            {changeMode.error && changeMode.variables?.id === m.doctor_service_id ? <Notice tone="error" message={userMessage(changeMode.error)} /> : null}
           </View>
         ))}
       </Card>
@@ -100,6 +100,7 @@ export default function DoctorSchedule() {
             {confirming === s.id ? (
               <View style={styles.confirm}>
                 <Notice tone="warning" message="Archive this schedule? Its open times disappear. Appointments already booked are kept and marked for rescheduling; none are cancelled." />
+                {archive.error && archive.variables?.id === s.id ? <Notice tone="error" message={userMessage(archive.error)} /> : null}
                 <View style={styles.row}>
                   <Button label="Archive schedule" variant="danger" onPress={() => archive.mutate(s)} loading={archive.isPending} />
                   <Button label="Keep it" variant="secondary" onPress={() => setConfirming(null)} />

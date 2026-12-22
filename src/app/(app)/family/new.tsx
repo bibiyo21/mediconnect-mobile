@@ -45,8 +45,8 @@ export default function AddFamilyMember() {
 
   return (
     <Screen title="Add a family member" subtitle="Their details are private. Only you and the doctors you book with will see them.">
-      {formError ? <Notice tone="error" message={formError} /> : null}
       <DependentFormFields control={control} errors={formState.errors} withAttestation />
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Add family member" onPress={submit} loading={add.isPending} />
     </Screen>
   );

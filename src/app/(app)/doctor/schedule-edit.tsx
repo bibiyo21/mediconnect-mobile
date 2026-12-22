@@ -111,15 +111,6 @@ function ScheduleForm({ title, schedule, usable, onReload }: { title: string; sc
 
   return (
     <Screen title={title} subtitle="Times are Philippine time. One schedule covers one place: a clinic or online.">
-      {stale ? (
-        <View style={styles.block}>
-          <Notice tone="warning" message="This schedule was changed somewhere else since you opened it. Reload it to see the latest version, then make your change again." />
-          <Button label="Reload schedule" variant="secondary" onPress={() => { save.reset(); onReload(); }} />
-        </View>
-      ) : null}
-      {otherError ? <Notice tone="error" message={userMessage(otherError)} /> : null}
-      {errors.shifts ? <Notice tone="error" message={errors.shifts} /> : null}
-
       <Card title="Schedule">
         <TextField label="Name" value={name} onChangeText={setName} error={errors.name} hint="Only you and your clinic see this." />
         <TextField label="Starts on" value={from} onChangeText={setFrom} error={errors.effective_from} hint="YYYY-MM-DD" autoCapitalize="none" />
@@ -162,6 +153,14 @@ function ScheduleForm({ title, schedule, usable, onReload }: { title: string; sc
 
       <View style={styles.block}>
         <Button label="Add another shift" variant="secondary" onPress={() => setShifts([...shifts, { ...(shifts[shifts.length - 1] ?? blank(usable[0].service_mode_id!)), day: String(Math.min(7, Number(shifts[shifts.length - 1]?.day ?? 0) + 1)) }])} disabled={shifts.length >= 50} />
+        {stale ? (
+          <View style={styles.block}>
+            <Notice tone="warning" message="This schedule was changed somewhere else since you opened it. Reload it to see the latest version, then make your change again." />
+            <Button label="Reload schedule" variant="secondary" onPress={() => { save.reset(); onReload(); }} />
+          </View>
+        ) : null}
+        {otherError ? <Notice tone="error" message={userMessage(otherError)} /> : null}
+        {errors.shifts ? <Notice tone="error" message={errors.shifts} /> : null}
         <Button label={id ? 'Save changes' : 'Save schedule'} onPress={submit} loading={save.isPending} />
         {id ? <Text style={styles.meta}>Appointments already booked are kept. Any that no longer fit are marked for rescheduling, never cancelled.</Text> : null}
       </View>

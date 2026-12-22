@@ -123,7 +123,6 @@ export default function ClinicDay() {
           <Button label="Dismiss the status notice" variant="secondary" onPress={clearStatusChanged} />
         </>
       ) : null}
-      {notice ? <Notice tone="error" message={notice} /> : null}
 
       <Card title="Your status">
         <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.status}>
@@ -172,6 +171,7 @@ export default function ClinicDay() {
         {offers.endBreak ? <Button label="End break" onPress={() => step.mutate('endBreak')} loading={step.isPending && step.variables === 'endBreak'} disabled={writesDisabled} /> : null}
         {offers.markAway ? <Button label="Mark away" variant="secondary" onPress={() => step.mutate('markUnavailable')} disabled={writesDisabled} /> : null}
         {offers.markAvailable ? <Button label="Mark available" onPress={() => step.mutate('markAvailable')} disabled={writesDisabled} /> : null}
+        {notice ? <Notice tone="error" message={notice} /> : null}
         {offers.checkOut ? (
           <Button label="Check out" variant="secondary" onPress={() => router.push('/doctor/check-out')} disabled={offline} />
         ) : null}

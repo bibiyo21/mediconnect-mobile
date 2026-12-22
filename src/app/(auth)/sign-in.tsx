@@ -41,7 +41,6 @@ export default function SignIn() {
   return (
     <Screen title="Welcome back" subtitle="Sign in with your email address or mobile number.">
       {notice && !formError ? <Notice tone="success" message={notice} /> : null}
-      {formError ? <Notice tone="error" message={formError} /> : null}
       <Controller
         control={control}
         name="identifier"
@@ -76,6 +75,7 @@ export default function SignIn() {
           />
         )}
       />
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Sign in" onPress={submit} loading={mutation.isPending} />
       <LinkButton
         label="Forgot your password?"

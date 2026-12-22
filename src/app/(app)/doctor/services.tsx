@@ -67,12 +67,13 @@ export default function DoctorServices() {
     ...active.map((a) => ({ key: a.clinic_location_id, title: `${a.clinic_name}, ${a.location_name}`, items: services.data.filter((s) => s.clinic_location_id === a.clinic_location_id) })),
     { key: 'online', title: 'Online consultations', items: services.data.filter((s) => s.consultation_type === 'ONLINE') },
   ];
-  const otherError = add.error && Object.keys(serverErrors).length === 0 ? add.error : change.error ?? remove.error;
+  const addError = add.error && Object.keys(serverErrors).length === 0 ? add.error : null;
+  // The failure of the fee change or removal pressed last on this service.
+  const rowError = (id: string) => (change.variables?.id === id ? change.error : null) ?? (remove.variables?.id === id ? remove.error : null);
 
   return (
     <Screen title="Services and fees" subtitle="Patients see the fee before they book. Changing a fee never changes bookings already made.">
       {message ? <Notice tone="success" message={message} /> : null}
-      {otherError ? <Notice tone="error" message={userMessage(otherError)} /> : null}
 
       {groups.map((g) => (
         <Card key={g.key} title={g.title}>
@@ -82,9 +83,10 @@ export default function DoctorServices() {
               <Text style={styles.name}>{s.name}{s.is_follow_up ? ' (follow-up)' : ''}</Text>
               <Text style={styles.meta}>{s.duration_minutes} minutes · {s.fee.amount === 0 ? 'Free' : s.fee.formatted}</Text>
               <TextField label={`New fee for ${s.name} (₱)`} keyboardType="decimal-pad" value={fees[s.id] ?? centavosToPesos(s.fee.amount)} onChangeText={(t) => setFees({ ...fees, [s.id]: t })} />
+              {rowError(s.id) ? <Notice tone="error" message={userMessage(rowError(s.id))} /> : null}
               <View style={styles.row}>
-                <Button label="Save fee" variant="secondary" onPress={() => { const amount = pesosToCentavos(fees[s.id] ?? ''); if (amount !== null) change.mutate({ id: s.id, amount }); else setMessage(null); }} loading={change.isPending && change.variables?.id === s.id} disabled={pesosToCentavos(fees[s.id] ?? '') === null} />
-                <Button label="Remove" variant="secondary" onPress={() => remove.mutate(s)} loading={remove.isPending && remove.variables?.id === s.id} />
+                <Button label="Save fee" variant="secondary" onPress={() => { const amount = pesosToCentavos(fees[s.id] ?? ''); if (amount !== null) { remove.reset(); change.mutate({ id: s.id, amount }); } else setMessage(null); }} loading={change.isPending && change.variables?.id === s.id} disabled={pesosToCentavos(fees[s.id] ?? '') === null} />
+                <Button label="Remove" variant="secondary" onPress={() => { change.reset(); remove.mutate(s); }} loading={remove.isPending && remove.variables?.id === s.id} />
               </View>
             </View>
           ))}
@@ -101,6 +103,7 @@ export default function DoctorServices() {
         <TextField label="Service name" value={name} onChangeText={setName} error={errors.name} />
         <TextField label="Length in minutes" keyboardType="number-pad" value={minutes} onChangeText={setMinutes} error={errors.duration_minutes} />
         <TextField label="Fee (₱)" hint="For example 650 or 650.50. Enter 0 for a free service." keyboardType="decimal-pad" value={fee} onChangeText={setFee} error={errors.fee_amount} />
+        {addError ? <Notice tone="error" message={userMessage(addError)} /> : null}
         <Button label="Add service" onPress={submit} loading={add.isPending} />
       </Card>
     </Screen>

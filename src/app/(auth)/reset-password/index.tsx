@@ -34,7 +34,6 @@ export default function ResetPasswordRequest() {
 
   return (
     <Screen title="Reset your password" subtitle="Enter the email address or mobile number you use to sign in. We will send you a 6-digit code.">
-      {formError ? <Notice tone="error" message={formError} /> : null}
       <Controller
         control={control}
         name="contact"
@@ -53,6 +52,7 @@ export default function ResetPasswordRequest() {
           />
         )}
       />
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Send code" onPress={submit} loading={mutation.isPending} />
     </Screen>
   );

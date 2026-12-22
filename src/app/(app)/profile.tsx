@@ -108,7 +108,6 @@ export default function EditProfile() {
 
   return (
     <Screen title="Your profile" subtitle="Use your name as it appears on your ID. Doctors and HMOs will see it.">
-      {formError ? <Notice tone="error" message={formError} /> : null}
       <Card title="Personal details">
         {text('first_name', 'First name', { autoComplete: 'given-name', textContentType: 'givenName' })}
         {text('middle_name', 'Middle name (optional)', { autoComplete: 'additional-name', textContentType: 'middleName' })}
@@ -137,6 +136,7 @@ export default function EditProfile() {
         {text('province', 'Province (optional)')}
         {text('postal_code', 'Postal code (optional)', { keyboardType: 'number-pad', maxLength: 4, autoComplete: 'postal-code' })}
       </Card>
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Save changes" onPress={submit} loading={save.isPending} />
     </Screen>
   );

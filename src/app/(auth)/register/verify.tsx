@@ -51,8 +51,6 @@ export default function RegisterVerify() {
 
   return (
     <Screen title="Enter your code" subtitle={`Step 2 of 3. If ${draft.challenge.destination_masked} can receive a code, we have sent one. It expires in a few minutes.`}>
-      {formError ? <Notice tone="error" message={formError} /> : null}
-      {resent ? <Notice tone="success" message="A new code is on its way." /> : null}
       <Controller
         control={control}
         name="code"
@@ -70,6 +68,8 @@ export default function RegisterVerify() {
           />
         )}
       />
+      {formError ? <Notice tone="error" message={formError} /> : null}
+      {resent ? <Notice tone="success" message="A new code is on its way." /> : null}
       <Button label="Verify" onPress={submit} loading={verify.isPending} />
       <ResendCodeButton onResend={() => resend.mutate()} loading={resend.isPending} />
     </Screen>

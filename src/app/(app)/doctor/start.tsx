@@ -31,7 +31,6 @@ export default function StartDoctor() {
 
   return (
     <Screen title="Register as a doctor" subtitle="Patients will only see you after MediConnect verifies your PRC licence. Your patient account stays the same.">
-      {formError ? <Notice tone="error" message={formError} /> : null}
       <Controller control={control} name="display_name" render={({ field }) => (
         <TextField label="Name patients will see" hint="For example Dr. Ana Santos" value={field.value} onChangeText={field.onChange} onBlur={field.onBlur} error={formState.errors.display_name?.message} />
       )} />
@@ -47,6 +46,7 @@ export default function StartDoctor() {
           error={formState.errors.confirm_licensed?.message}
         />
       )} />
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Start registration" onPress={submit} loading={start.isPending} />
     </Screen>
   );

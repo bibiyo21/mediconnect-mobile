@@ -46,7 +46,6 @@ export default function EditFamilyMember() {
       queryClient.invalidateQueries({ queryKey: ['dependents'] });
       leave();
     },
-    onError: (error) => setFormError(userMessage(error)),
   });
 
   if (dependent.isPending) {
@@ -66,18 +65,20 @@ export default function EditFamilyMember() {
 
   const submit = handleSubmit((values) => {
     setFormError(null);
+    remove.reset();
     save.mutate(values);
   });
 
   return (
     <Screen title={`${dependent.data.first_name} ${dependent.data.last_name}`}>
-      {formError ? <Notice tone="error" message={formError} /> : null}
       <DependentFormFields control={control} errors={formState.errors} withAttestation={false} />
+      {formError ? <Notice tone="error" message={formError} /> : null}
       <Button label="Save changes" onPress={submit} loading={save.isPending} />
       <Card title="Remove from your account">
         {confirmingRemove ? (
           <>
             <Notice tone="warning" message={`You will no longer manage ${dependent.data.first_name}'s care in MediConnect. Their records are kept and are not deleted.`} />
+            {remove.isError ? <Notice tone="error" message={userMessage(remove.error)} /> : null}
             <Button label={`Yes, remove ${dependent.data.first_name}`} variant="danger" onPress={() => remove.mutate()} loading={remove.isPending} />
             <Button label="Keep" variant="secondary" onPress={() => setConfirmingRemove(false)} />
           </>
