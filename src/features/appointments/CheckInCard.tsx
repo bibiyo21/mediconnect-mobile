@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Notice } from '@/components/ui';
 import { focusElement } from '@/features/hmo/focus';
+import { timeoutSignal } from '@/lib/config';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 import type { AppointmentDetail } from './api';
@@ -29,6 +30,8 @@ export function CheckInCard({ visit, offline, onRefresh }: Props) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ text: string } | null>(null);
   const [pressed, setPressed] = useState(false);
+  // Set only when the press itself found the check-in: a later background read must not move the focus.
+  const [moveFocus, setMoveFocus] = useState(false);
   const found = useRef<ComponentRef<typeof View>>(null);
   const checkedIn = visit.checked_in_at
     ? `Checked in on ${when(visit.checked_in_at)}.${visit.status === 'CHECKED_IN' ? ' Wait for the clinic to call you.' : ''}`
@@ -41,8 +44,8 @@ export function CheckInCard({ visit, offline, onRefresh }: Props) {
   }, [answer, result]);
   // The button is gone once checked in: focus moves to the answer.
   useEffect(() => {
-    if (pressed && checkedIn) focusElement(found.current);
-  }, [pressed, checkedIn]);
+    if (moveFocus && checkedIn) focusElement(found.current);
+  }, [moveFocus, checkedIn]);
 
   // Nothing to arrive at online, and a visit waiting for a new time should not send the patient to the clinic.
   const waiting = visit.status === 'CONFIRMED' && visit.location !== null && !visit.needs_rescheduling;
@@ -54,7 +57,10 @@ export function CheckInCard({ visit, offline, onRefresh }: Props) {
     setBusy(true);
     setPressed(true);
     setResult(null);
-    const fresh = await onRefresh();
+    // A stalled connection must not leave the button busy.
+    const signal = timeoutSignal();
+    const fresh = await Promise.race([onRefresh(), new Promise<undefined>((resolve) => signal.addEventListener('abort', () => resolve(undefined)))]);
+    setMoveFocus(Boolean(fresh?.checked_in_at));
     setResult({ text: fresh ? NOT_CHECKED_IN : CHECK_IN_UNREAD });
     setBusy(false);
   };

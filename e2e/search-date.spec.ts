@@ -26,5 +26,23 @@ for (const scheme of ['light', 'dark'] as const) {
       await expectNoHorizontalScroll(page);
       expect(await axeViolations(page)).toEqual([]);
     });
+
+    test('the date is not claimed as shown while its search runs or after it failed', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(/\/api\/v1\/search\/doctors\?.*available_date=/, async (route) => {
+        await held;
+        return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'X', message: 'Nope.', errors: {} }) });
+      });
+      await page.goto('/search');
+      await page.getByRole('radio', { name: 'Pick a date' }).click({ timeout: 45_000 });
+      await page.getByLabel('Date (year-month-day)', { exact: true }).fill(manila(10).replaceAll('-', ''));
+      await expect(page.getByText(/Searching for doctors with an open time on/)).toBeVisible();
+      await expect(page.getByText(/Showing doctors with an open time on/)).toHaveCount(0);
+      release();
+      await expect(page.getByText(/doctors with an open time on/)).toHaveCount(0, { timeout: 30_000 });
+      expect(await axeViolations(page)).toEqual([]);
+    });
   });
 }

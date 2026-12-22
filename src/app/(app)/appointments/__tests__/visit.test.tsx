@@ -423,12 +423,12 @@ it('moving says what it changes about free cancellation, and Home shows with not
 it('a hold that ends says so instead of still showing "held until"', async () => {
   mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null }));
   mocked.fetchOpenTimes.mockResolvedValue(open);
-  mocked.holdSlot.mockResolvedValue({ ...hold, expires_at: new Date(Date.now() + 40).toISOString() });
+  mocked.holdSlot.mockResolvedValue({ ...hold, expires_at: new Date(Date.now() + 500).toISOString() });
   await renderScreen();
   await tap('Move visit');
   await tap('10:00 AM', 'radio');
   await tap('Hold this time');
-  await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
   expect(screen.getByText('Your hold on this time has ended. Please choose a time again.')).toBeTruthy();
 });
 

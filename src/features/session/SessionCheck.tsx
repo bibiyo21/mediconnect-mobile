@@ -2,12 +2,17 @@ import { StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, LinkButton, Notice, StateView } from '@/components/ui';
 import { session } from '@/lib/api';
-import { checkSession } from '@/features/session/SessionProvider';
 import { size, space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
+import { SignOutBrowserButton } from './OpenSessionNotice';
 
-/** Web build, before the navigator exists: is someone signed in? */
-export function SessionCheck({ state }: { state: 'loading' | 'unavailable' }) {
+interface Props {
+  state: 'loading' | 'unavailable' | 'refused';
+  onRetry: () => void;
+}
+
+/** Web build, before the navigator exists or over a tab shown again: is someone signed in? */
+export function SessionCheck({ state, onRetry }: Props) {
   const styles = useThemedStyles(createStyles);
   return (
     <SafeAreaView style={styles.screen}>
@@ -18,8 +23,15 @@ export function SessionCheck({ state }: { state: 'loading' | 'unavailable' }) {
           <Text accessibilityRole="header" style={styles.title}>
             MediConnect
           </Text>
-          <Notice tone="error" message="We could not check your sign-in. You may still be signed in." />
-          <Button label="Try again" onPress={() => void checkSession()} />
+          {state === 'refused' ? (
+            <>
+              <Notice tone="error" message="This account cannot be used in the app right now. You are still signed in on this browser." />
+              <SignOutBrowserButton />
+            </>
+          ) : (
+            <Notice tone="error" message="We could not check your sign-in. You may still be signed in." />
+          )}
+          <Button label="Try again" variant={state === 'refused' ? 'secondary' : 'primary'} onPress={onRetry} />
           <LinkButton label="Sign in instead" onPress={() => void session.signOut('unverified')} />
         </>
       )}

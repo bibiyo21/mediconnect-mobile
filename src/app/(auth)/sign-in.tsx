@@ -7,6 +7,8 @@ import { Button, LinkButton, Notice, Screen, TextField } from '@/components/ui';
 import { signIn } from '@/features/auth/api';
 import { MfaSetupNotice } from '@/features/auth/MfaSetupNotice';
 import { useRegistrationDraft } from '@/features/auth/RegistrationDraft';
+import { OpenSessionNotice } from '@/features/session/OpenSessionNotice';
+import { useSession } from '@/features/session/useSession';
 import { applyServerErrors } from '@/lib/forms';
 import { signInSchema, type SignInForm } from '@/lib/validation';
 
@@ -16,6 +18,7 @@ export default function SignIn() {
   const { draft, update } = useRegistrationDraft();
   // One-time notice (for example "password changed"), shown until the next action here.
   const notice = draft.signInNotice;
+  const { signOutReason } = useSession();
   const { control, handleSubmit, setError, formState, getValues } = useForm<SignInForm>({
     resolver: zodResolver(signInSchema),
     defaultValues: { identifier: draft.resetContact ?? '', password: '' },
@@ -43,6 +46,7 @@ export default function SignIn() {
 
   return (
     <Screen title="Welcome back" subtitle="Sign in with your email address or mobile number.">
+      <OpenSessionNotice reason={signOutReason} />
       {notice && !formError && !mfaSetup ? <Notice tone="success" message={notice} /> : null}
       <Controller
         control={control}

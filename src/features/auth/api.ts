@@ -7,6 +7,7 @@ import Constants from 'expo-constants';
 import { api, prepareWrites, session } from '@/lib/api';
 import { LEGAL_VERSIONS, timeoutSignal } from '@/lib/config';
 import { deviceInfo } from '@/lib/device';
+import { tellOtherTabs } from '@/lib/tabs';
 import { isEmail, normalizeMobile } from '@/lib/validation';
 
 export type Account = components['schemas']['AccountResource'];
@@ -229,6 +230,7 @@ export async function requestAccountDeletion(currentPassword: string): Promise<s
   await prepareWrites();
   const data = unwrap(await api.POST('/auth/account/deletion-request', { body: { current_password: currentPassword } }));
   await session.signOut('deletionRequested', data.deletion_scheduled_for);
+  tellOtherTabs();
   return data.deletion_scheduled_for;
 }
 
@@ -246,9 +248,27 @@ export async function signOut(): Promise<void> {
     const { response, error } = await api.POST('/auth/logout', { signal });
     if (!response.ok && response.status !== 401) throw new ApiError(response.status, error);
     await session.signOut('user');
+    tellOtherTabs();
     return;
   }
   await session.signOutAndRevoke(timeoutSignal());
+}
+
+/** Web build, from a signed-out screen: end whatever session this browser still holds. False when unconfirmed. */
+export async function signOutThisBrowser(): Promise<boolean> {
+  if (!(await endLimitedSession())) return false;
+  await session.signOut('endedHere');
+  tellOtherTabs();
+  return true;
+}
+
+/** Web build, after "Sign in instead": what the server says about this browser now. */
+export async function checkOpenSession(): Promise<'open' | 'ended' | 'unanswered'> {
+  try {
+    return (await fetchSessionAccountId()) === null ? 'ended' : 'open';
+  } catch {
+    return 'unanswered';
+  }
 }
 
 /**
@@ -270,15 +290,15 @@ async function fetchSessionAccountId(): Promise<string | null> {
 
 /**
  * Web build, when the tab is shown again: the cookie may have ended, or changed hands, in another tab.
- * No answer changes nothing.
+ * No answer ends nothing.
  */
-export async function recheckCookieSession(): Promise<'unchanged' | 'ended' | 'otherAccount'> {
+export async function recheckCookieSession(): Promise<'unchanged' | 'unanswered' | 'ended' | 'otherAccount'> {
   const shown = accountId;
   let now: string | null;
   try {
     now = await fetchSessionAccountId();
   } catch {
-    return 'unchanged';
+    return 'unanswered';
   }
   // Signed out or in here meanwhile: the answer is about an earlier session.
   if (accountId !== shown || session.getState().status !== 'signedIn') return 'unchanged';

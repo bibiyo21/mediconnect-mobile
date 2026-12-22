@@ -47,6 +47,51 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await axeViolations(page)).toEqual([]);
     });
 
+    const leaveUnchecked = async (page: Page, me: () => number | null) => {
+      await mockApi(page, { signedIn: true });
+      await page.route('**/api/v1/auth/me', (route) => {
+        const status = me();
+        return status === null ? route.fallback() : route.fulfill(json(status, null));
+      });
+      await page.goto('/');
+      await page.getByRole('link', { name: 'Sign in instead' }).click({ timeout: 45_000 });
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    };
+
+    test('the sign-in form keeps the warning, says when the browser is still signed in, and can sign it out', async ({ page }) => {
+      let status: number | null = 500;
+      let logout = 500;
+      await leaveUnchecked(page, () => status);
+      await page.route('**/api/v1/auth/logout', (route) => route.fulfill(json(logout, null)));
+      await expect(page.getByText(/You may still be signed in on this browser/).filter({ visible: true })).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      expect(await axeViolations(page)).toEqual([]);
+
+      status = null;
+      await showAgain(page);
+      await expect(page.getByText('This browser is still signed in to an account.').filter({ visible: true })).toBeVisible();
+      await expect(page.getByText('patient@example.test (verified)')).toHaveCount(0);
+
+      const out = page.getByRole('button', { name: 'Sign out of this browser' }).filter({ visible: true });
+      await out.click();
+      await expect(page.getByText(/could not confirm that you are signed out/).filter({ visible: true })).toBeVisible();
+      logout = 200;
+      await out.click();
+      await expect(page.getByText('You are signed out of this browser.').filter({ visible: true })).toBeVisible();
+      expect(await axeViolations(page)).toEqual([]);
+    });
+
+    test('a session the server refuses can be ended from the start-up screen', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(403, null)));
+      await page.route('**/api/v1/auth/logout', (route) => route.fulfill(json(200, null)));
+      await page.goto('/');
+      await expect(page.getByText(/This account cannot be used in the app right now/)).toBeVisible({ timeout: 45_000 });
+      expect(await axeViolations(page)).toEqual([]);
+      await page.getByRole('button', { name: 'Sign out of this browser' }).click();
+      await expect(page.getByText('You are signed out of this browser.')).toBeVisible();
+    });
+
     const staff = async (page: Page, logout: () => number) => {
       await mockApi(page, { signedIn: false });
       await page.route('**/api/v1/auth/login', (route) => route.fulfill(json(200, { user: { id: 'u-staff' }, device_id: 'd1', mfa: { setup_required: true } })));
@@ -89,6 +134,39 @@ for (const scheme of ['light', 'dark'] as const) {
       await showAgain(page);
       await expect(page.getByText('Your session ended. Please sign in again.')).toBeVisible();
       expect(await axeViolations(page)).toEqual([]);
+    });
+
+    test('a sign-out in one tab clears the other at once', async ({ page, context }) => {
+      const other = await context.newPage();
+      for (const tab of [page, other]) {
+        await mockApi(tab, { signedIn: true });
+        await tab.route('**/api/v1/auth/logout', (route) => route.fulfill(json(200, null)));
+        await tab.goto('/account');
+        await expect(tab.getByText('patient@example.test (verified)')).toBeVisible({ timeout: 45_000 });
+      }
+      await page.getByRole('button', { name: 'Sign out' }).click();
+      await expect(other.getByText('patient@example.test (verified)')).toHaveCount(0);
+      await expect(other.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    });
+
+    test('without BroadcastChannel, a tab shown again is covered until the server answers', async ({ page }) => {
+      await page.addInitScript(() => delete (window as { BroadcastChannel?: unknown }).BroadcastChannel);
+      await mockApi(page, { signedIn: true });
+      let down = false;
+      await page.route('**/api/v1/auth/me', (route) => (down ? route.fulfill(json(500, null)) : route.fallback()));
+      await page.goto('/account');
+      await expect(page.getByText('patient@example.test (verified)')).toBeVisible({ timeout: 45_000 });
+      down = true;
+      await showAgain(page);
+      await expect(page.getByText('We could not check your sign-in. You may still be signed in.')).toBeVisible();
+      // Covered: the page behind takes no input.
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Sign out' }).click({ trial: true, timeout: 1000 })).rejects.toThrow(/intercepts pointer events/);
+      expect(await axeViolations(page)).toEqual([]);
+      down = false;
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+      await expect(page.getByText('patient@example.test (verified)')).toBeVisible();
     });
 
     test('another account in this browser replaces everything the tab held', async ({ page }) => {

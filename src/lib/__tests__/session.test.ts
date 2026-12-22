@@ -284,3 +284,85 @@ describe('SessionManager phone sign-out (review-6m5 m-2)', () => {
     expect(store.current).toBeNull();
   });
 });
+
+describe('a phone sign-out that could not be completed is said (review-6m5b s-1, s-2, m-4)', () => {
+  const signedIn = async (handler: (path: string, req: Request) => Promise<Response>, store = memoryStore()) => {
+    const calls: { path: string; token: string | null }[] = [];
+    const session = new SessionManager(API, (req) => {
+      const path = new URL(req.url).pathname.replace('/api/v1', '');
+      calls.push({ path, token: req.headers.get('Authorization') });
+      return handler(path, req);
+    }, store, 'token');
+    await session.signIn({ access_token: 'access-0', refresh_token: 'refresh-0', device_id: 'd' });
+    return { session, calls, store };
+  };
+  const out = (session: SessionManager) => session.signOutAndRevoke(new AbortController().signal);
+
+  it.each([
+    ['429', async () => json(429, {})],
+    ['a server error', async () => json(503, {})],
+    ['no answer', async () => Promise.reject(new TypeError('Network request failed'))],
+  ])('%s on logout: signed out here, not confirmed by the server', async (_name, handler) => {
+    const { session, store } = await signedIn(handler);
+    await out(session);
+    expect(session.getState()).toEqual({ status: 'signedOut', signOutReason: 'unconfirmed' });
+    expect(store.current).toBeNull();
+  });
+
+  it('a confirmed logout says nothing more', async () => {
+    const { session } = await signedIn(async () => json(200, {}));
+    await out(session);
+    expect(session.getState()).toEqual({ status: 'signedOut', signOutReason: 'user' });
+  });
+
+  it.each([
+    [200, 'tokenKept'],
+    [500, 'tokenKeptUnconfirmed'],
+  ] as const)('a token that cannot be deleted still signs out and sends the logout (%i)', async (status, reason) => {
+    const store = memoryStore();
+    store.clear.mockRejectedValue(new Error('keystore'));
+    const { session, calls } = await signedIn(async () => json(status, {}), store);
+    await out(session);
+    expect(calls).toEqual([{ path: '/auth/logout', token: 'Bearer access-0' }]);
+    expect(session.getState()).toEqual({ status: 'signedOut', signOutReason: reason });
+  });
+
+  it('a session found over does not hang or throw when the token cannot be deleted', async () => {
+    const store = memoryStore();
+    store.clear.mockRejectedValue(new Error('keystore'));
+    const { session } = await signedIn(async () => json(200, {}), store);
+    await expect(session.signOut(null)).resolves.toBe(false);
+    expect(session.getState().status).toBe('signedOut');
+  });
+
+  it('waits for a renewal on its way and logs out with its token; the refresh token is sent once', async () => {
+    let answer!: (r: Response) => void;
+    const { session, calls, store } = await signedIn((path) => (path === '/auth/refresh' ? new Promise((done) => (answer = done)) : Promise.resolve(json(200, {}))));
+    const renewal = session.refresh();
+    const leaving = out(session);
+    await Promise.resolve();
+    expect(session.getState().status).toBe('signedOut');
+    answer(refreshed(1));
+    await Promise.all([renewal, leaving]);
+    expect(calls).toEqual([{ path: '/auth/refresh', token: null }, { path: '/auth/logout', token: 'Bearer access-1' }]);
+    expect(session.getState()).toEqual({ status: 'signedOut', signOutReason: 'user' });
+    expect(store.current).toBeNull();
+  });
+
+  it('a renewal that does not answer in time is not repeated, and the sign-out is not confirmed', async () => {
+    const { session, calls } = await signedIn((path) => (path === '/auth/refresh' ? new Promise(() => undefined) : Promise.resolve(json(401, {}))));
+    void session.refresh();
+    const controller = new AbortController();
+    const leaving = session.signOutAndRevoke(controller.signal);
+    setTimeout(() => controller.abort(), 10);
+    await leaving;
+    expect(calls.filter((c) => c.path === '/auth/refresh')).toHaveLength(1);
+    expect(session.getState().signOutReason).toBe('unconfirmed');
+  });
+});
+
+it('a web session the server refuses (403) is marked, so trying again is not the only way out (review-6m5b m-5)', async () => {
+  const session = new SessionManager(API, jest.fn(), memoryStore(), 'cookie');
+  await session.restore(async () => Promise.reject(Object.assign(new Error('no'), { status: 403 })));
+  expect(session.getState()).toEqual({ status: 'unavailable', signOutReason: null, refused: true });
+});

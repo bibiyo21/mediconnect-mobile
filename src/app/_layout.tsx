@@ -8,7 +8,7 @@ import { PrivacyCover } from '@/components/PrivacyCover';
 import '@/lib/pendingLink';
 import { queryClient } from '@/lib/queryClient';
 import { SessionCheck } from '@/features/session/SessionCheck';
-import { SessionProvider, useSession } from '@/features/session/SessionProvider';
+import { checkSession, SessionProvider, useSession } from '@/features/session/SessionProvider';
 import { useTheme, useNavigationTheme } from '@/theme/useTheme';
 
 // Keep the splash screen up while the stored session is restored.
@@ -17,15 +17,15 @@ SplashScreen.preventAutoHideAsync().catch(() => undefined);
 function RootNavigator() {
   const { colors } = useTheme();
   const nav = useNavigationTheme(colors);
-  const { status } = useSession();
+  const { status, refused } = useSession();
 
   useEffect(() => {
     if (status !== 'restoring') SplashScreen.hideAsync().catch(() => undefined);
   }, [status]);
 
   // A phone waits behind the splash screen; the web build has none, so it says what it is doing.
-  if (status === 'restoring') return Platform.OS === 'web' ? <SessionCheck state="loading" /> : null;
-  if (status === 'unavailable') return <SessionCheck state="unavailable" />;
+  if (status === 'restoring') return Platform.OS === 'web' ? <SessionCheck state="loading" onRetry={checkSession} /> : null;
+  if (status === 'unavailable') return <SessionCheck state={refused ? 'refused' : 'unavailable'} onRetry={() => void checkSession()} />;
 
   const signedIn = status === 'signedIn';
   return (

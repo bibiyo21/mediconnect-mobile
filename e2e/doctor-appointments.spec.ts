@@ -45,6 +45,36 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByText('Pat Sample 1 · Consultation')).toBeVisible();
     });
 
+    test('expired holds are left out, cancelled visits are apart, the list is read again, and a refusal hides names', async ({ page }) => {
+      await page.clock.install();
+      await mockApi(page, { signedIn: true, doctor: 'VERIFIED' });
+      let status = 'CONFIRMED';
+      let refused = false;
+      await page.route(/\/api\/v1\/appointments\?.*$/, (route) =>
+        route.fulfill(
+          refused
+            ? { status: 403, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'FORBIDDEN', message: 'You cannot see this.', errors: {} }) }
+            : reply([appointment('1', 0, { status }), appointment('2', 0, { status: 'CANCELLED' }), appointment('3', 0, { status: 'EXPIRED' })]),
+        ),
+      );
+      await page.goto('/doctor/appointments');
+      await expect(page.getByText('Pat Sample 1 · Consultation')).toBeVisible({ timeout: 45_000 });
+      await expect(page.getByRole('heading', { name: 'Cancelled' })).toBeVisible();
+      await expect(page.getByText('Pat Sample 2 · Consultation')).toBeVisible();
+      await expect(page.getByText('Pat Sample 3 · Consultation')).toHaveCount(0);
+      expect(await axeViolations(page)).toEqual([]);
+
+      // The desk checks the patient in: no live notice is sent for that.
+      status = 'CHECKED_IN';
+      await page.clock.runFor(61_000);
+      await expect(page.getByText(/Santos Family Clinic, Makati branch · Checked in/)).toBeVisible();
+
+      refused = true;
+      await page.clock.runFor(61_000);
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText(/Pat Sample/)).toHaveCount(0);
+    });
+
     test('loading, then an error with a retry, then offline', async ({ page, context }) => {
       await mockApi(page, { signedIn: true, doctor: 'VERIFIED' });
       let fail = true;

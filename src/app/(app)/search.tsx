@@ -162,7 +162,13 @@ export default function Search() {
                 onChangeText={(v) => setDateText(formatDateInput(v))}
                 error={dateRefused ? `Choose a date from today to ${formatManilaDate(`${lastSearchDate()}T00:00:00+08:00`)}.` : undefined}
               />
-              {date ? <Text style={styles.meta}>Showing doctors with an open time on {formatManilaDate(`${date}T00:00:00+08:00`)}.</Text> : <Text style={styles.meta}>Until a date is entered, any day is shown.</Text>}
+              {!date ? (
+                <Text style={styles.meta}>Until a date is entered, any day is shown.</Text>
+              ) : results.isError ? null : (
+                <Text style={styles.meta}>
+                  {stale || results.isPending ? 'Searching for' : 'Showing'} doctors with an open time on {formatManilaDate(`${date}T00:00:00+08:00`)}.
+                </Text>
+              )}
             </>
           ) : null}
           <ChoiceGroup label="Time of day" options={TIMES} value={time} onChange={setTime} />

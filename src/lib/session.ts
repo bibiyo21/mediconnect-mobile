@@ -12,13 +12,30 @@ import { Platform } from 'react-native';
 import { tokenStore, type StoredSession } from './tokenStore';
 
 export type SessionStatus = 'restoring' | 'signedOut' | 'signedIn' | 'unavailable';
-export type SignOutReason = 'user' | 'expired' | 'deletionRequested' | 'unverified' | null;
+export type SignOutReason =
+  | 'user'
+  | 'expired'
+  | 'deletionRequested'
+  /** Web build: the person went on without an answer to the session check. */
+  | 'unverified'
+  /** Web build: checked again later, and the browser is still signed in. */
+  | 'stillOpen'
+  /** Web build: the person ended the browser's session from the signed-out screen. */
+  | 'endedHere'
+  /** Phones: signed out here, but the server did not confirm it. */
+  | 'unconfirmed'
+  /** Phones: the stored token could not be deleted. */
+  | 'tokenKept'
+  | 'tokenKeptUnconfirmed'
+  | null;
 
 export interface SessionState {
   status: SessionStatus;
   signOutReason: SignOutReason;
   /** Shown with the reason, for example the date an account deletion takes effect. */
   signOutDetail?: string;
+  /** With 'unavailable': the server refused this session (403), so trying again cannot help. */
+  refused?: boolean;
 }
 
 export interface IssuedTokens {
@@ -30,12 +47,17 @@ export interface IssuedTokens {
 type Listener = (state: SessionState) => void;
 type FetchLike = (input: Request) => Promise<Response>;
 
+/** What the server said to a refresh: the session is over, new tokens, or nothing usable. */
+type Renewal = { ended: true } | { ended: false; accessToken?: string; refreshToken?: string; deviceId?: string } | null;
+
 export class SessionManager {
   readonly mode: 'token' | 'cookie';
   private state: SessionState = { status: 'restoring', signOutReason: null };
   private accessToken: string | null = null;
   private stored: StoredSession | null = null;
   private refreshing: Promise<boolean> | null = null;
+  /** The refresh request on the wire. A sign-out waits for it: the refresh token works only once. */
+  private renewal: Promise<Renewal> | null = null;
   /** Bumped on every sign-in and sign-out; a refresh that started before one is discarded. */
   private generation = 0;
   private readonly listeners = new Set<Listener>();
@@ -66,13 +88,15 @@ export class SessionManager {
       this.setState({ status: 'restoring', signOutReason: null });
       const generation = this.generation;
       let status: SessionStatus;
+      let refused = false;
       try {
         status = (await signedInWithCookie()) ? 'signedIn' : 'signedOut';
-      } catch {
+      } catch (error) {
         status = 'unavailable';
+        refused = (error as { status?: number }).status === 403;
       }
       // A sign-in or "Sign in instead" happened meanwhile: this answer is old.
-      if (generation === this.generation) this.setState({ status, signOutReason: null });
+      if (generation === this.generation) this.setState({ status, signOutReason: null, ...(refused ? { refused } : {}) });
       return;
     }
 
@@ -95,24 +119,42 @@ export class SessionManager {
     this.setState({ status: 'signedIn', signOutReason: null });
   }
 
-  async signOut(reason: SignOutReason = 'user', detail?: string): Promise<void> {
+  /** Always ends up signed out. Resolves false when the stored token could not be deleted. */
+  async signOut(reason: SignOutReason = 'user', detail?: string): Promise<boolean> {
     this.generation += 1;
     this.accessToken = null;
     this.stored = null;
+    let removed = true;
     if (this.mode === 'token') {
-      await this.store.clear();
+      try {
+        await this.store.clear();
+      } catch {
+        removed = false;
+      }
     }
     this.setState({ status: 'signedOut', signOutReason: reason, ...(detail ? { signOutDetail: detail } : {}) });
+    return removed;
   }
 
   /**
    * Phones: forget the tokens and show signed out first, then revoke them on the server with the copies
-   * held here. Resolves once the server answered, failed or ran out of time.
+   * held here. Resolves once the server answered, failed or ran out of time; what was not confirmed is
+   * said in the signed-out state.
    */
   async signOutAndRevoke(signal: AbortSignal): Promise<void> {
     const access = this.accessToken;
     const stored = this.stored;
-    await this.signOut('user');
+    const running = this.renewal;
+    const removed = await this.signOut('user');
+    const generation = this.generation;
+    const confirmed = await this.revoke(access, stored, running, signal).catch(() => false);
+    const reason: SignOutReason = !removed ? (confirmed ? 'tokenKept' : 'tokenKeptUnconfirmed') : confirmed ? null : 'unconfirmed';
+    // Signed in again meanwhile: the answer is about the earlier session.
+    if (reason && generation === this.generation) this.setState({ status: 'signedOut', signOutReason: reason });
+  }
+
+  /** True when the server said the session is over. Throws when it gave no answer. */
+  private async revoke(access: string | null, stored: StoredSession | null, running: Promise<Renewal> | null, signal: AbortSignal): Promise<boolean> {
     const post = (path: string, token: string | null, body?: object) =>
       this.baseFetch(
         new Request(`${this.apiUrl}${path}`, {
@@ -122,16 +164,29 @@ export class SessionManager {
           signal,
         }),
       );
-    try {
-      if (access && (await post('/auth/logout', access)).status !== 401) return;
-      if (!stored) return;
-      // The access token has run out: one more is needed to end the session.
-      const renewed = await (await post('/auth/refresh', null, { refresh_token: stored.refreshToken })).json();
-      const fresh: string | undefined = renewed.data?.tokens?.access_token;
-      if (fresh) await post('/auth/logout', fresh);
-    } catch {
-      // No answer: the tokens are already gone from this phone.
+    let token = access;
+    if (running) {
+      // The one-time refresh token is already on its way: sending it again would look like theft to the server.
+      const gaveUp = new Promise<null>((resolve) => (signal.aborted ? resolve(null) : signal.addEventListener('abort', () => resolve(null))));
+      const renewed = await Promise.race([running, gaveUp]);
+      if (renewed?.ended) return true;
+      token = renewed?.accessToken ?? access;
     }
+    if (token) {
+      const { status, ok } = await post('/auth/logout', token);
+      if (ok) return true;
+      if (status !== 401) return false;
+    }
+    if (!stored) return true;
+    if (running) return false;
+    // The access token has run out: one more is needed to end the session.
+    const response = await post('/auth/refresh', null, { refresh_token: stored.refreshToken });
+    if (response.status === 401 || response.status === 422) return true;
+    if (!response.ok) return false;
+    const fresh: string | undefined = (await response.json()).data?.tokens?.access_token;
+    if (!fresh) return false;
+    const ended = await post('/auth/logout', fresh);
+    return ended.ok || ended.status === 401;
   }
 
   /**
@@ -185,52 +240,50 @@ export class SessionManager {
     // The user signed out or in while this refresh was running: drop its result.
     const superseded = () => generation !== this.generation;
 
+    this.renewal = this.requestTokens(current.refreshToken);
+    const renewed = await this.renewal;
+    this.renewal = null;
+    if (!renewed || superseded()) return false;
+
+    if (renewed.ended || !renewed.accessToken || !renewed.refreshToken) {
+      await this.signOut('expired');
+      return false;
+    }
+
+    this.accessToken = renewed.accessToken;
+    this.stored = { refreshToken: renewed.refreshToken, deviceId: renewed.deviceId ?? current.deviceId };
+    await this.store.save(this.stored);
+    return true;
+  }
+
+  /** Sends the refresh token once. Null: keep the session and try again later. */
+  private async requestTokens(refreshToken: string): Promise<Renewal> {
     let response: Response;
     try {
       response = await this.baseFetch(
         new Request(`${this.apiUrl}/auth/refresh`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ refresh_token: current.refreshToken }),
+          body: JSON.stringify({ refresh_token: refreshToken }),
         }),
       );
     } catch {
-      // Offline or server unreachable: keep the session; the next request tries again.
-      return false;
+      // Offline or server unreachable.
+      return null;
     }
 
-    if (superseded()) return false;
+    // Expired, revoked or reused (401), or a stored token the server cannot accept (422): the session is over.
+    if (response.status === 401 || response.status === 422) return { ended: true };
+    // Rate limited (429) or a server problem (5xx): the token is still good.
+    if (!response.ok) return null;
 
-    if (response.status === 401 || response.status === 422) {
-      // Expired, revoked or reused (401), or a stored token the server cannot accept (422): the session is over.
-      await this.signOut('expired');
-      return false;
-    }
-
-    if (!response.ok) {
-      // Rate limited (429) or a server problem (5xx): the token is still good; keep the session and try again later.
-      return false;
-    }
-
-    let body: { data?: { tokens?: { access_token?: string; refresh_token?: string }; device_id?: string } };
     try {
-      body = await response.json();
+      const body: { data?: { tokens?: { access_token?: string; refresh_token?: string }; device_id?: string } } = await response.json();
+      return { ended: false, accessToken: body.data?.tokens?.access_token, refreshToken: body.data?.tokens?.refresh_token, deviceId: body.data?.device_id };
     } catch {
       // Not the API's JSON (e.g. a proxy error page): treat as a temporary failure.
-      return false;
+      return null;
     }
-    if (superseded()) return false;
-
-    const tokens = body.data?.tokens;
-    if (!tokens?.access_token || !tokens.refresh_token) {
-      await this.signOut('expired');
-      return false;
-    }
-
-    this.accessToken = tokens.access_token;
-    this.stored = { refreshToken: tokens.refresh_token, deviceId: body.data?.device_id ?? current.deviceId };
-    await this.store.save(this.stored);
-    return true;
   }
 
   private withToken(request: Request): Request {

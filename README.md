@@ -71,9 +71,11 @@ Only public values go in `EXPO_PUBLIC_*`. They are compiled into the bundle and 
   - A refresh that finishes after the user signed out (or in again) is discarded and never written back to SecureStore.
 - **Auth endpoints never retry:** a 401 from login, register, refresh or MFA verify does not trigger refresh-and-retry.
 - **Web build:** the Sanctum session cookie (HttpOnly) plus `X-XSRF-TOKEN`. Nothing is written to `localStorage` or `sessionStorage`.
-- **Web sign-out** needs the server's answer (success or 401): the cookie is HttpOnly. Without one (10-second limit) the person is told it is not confirmed and can retry. Phones delete their tokens and show signed out first, then tell the server.
+- **Web sign-out** needs the server's answer (success or 401): the cookie is HttpOnly. Without one (10-second limit) the person is told it is not confirmed and can retry. Phones delete their tokens and show signed out first, then tell the server; an unconfirmed logout, or a stored token that could not be deleted, is said on the signed-out screen. A sign-out waits for a running token renewal, so the one-time refresh token is never sent twice.
 - **Web tab shown again:** the session is checked. A 401 signs out; a different account reloads the page.
-- **Web session check:** only a 401 from `/auth/me` means signed out. A 429, 5xx, no network or no answer within 10 seconds shows "We could not check your sign-in" with "Try again" and "Sign in instead".
+- **Web session check:** only a 401 from `/auth/me` means signed out. A 429, 5xx, no network or no answer within 10 seconds shows "We could not check your sign-in" with "Try again" and "Sign in instead". After "Sign in instead" both signed-out screens keep the warning and offer "Sign out of this browser"; the check runs again when the tab is shown. A 403 offers the same button.
+- **Other tabs (web):** a sign-out is announced with `BroadcastChannel`. A browser without it covers a tab shown again until the server answers.
+- **Idempotency-Keys:** phones have no Web Crypto, so `src/lib/api.ts` gives the shared client `uuid.v4()` from `expo`. Never `Math.random`.
 - **Sign-out** (by the user or on expiry) clears the React Query cache, so no account data outlives the session.
 - **In-memory only:** registration drafts, verification tokens and MFA challenge ids are held in memory (`RegistrationDraft` context). They are never put in route params, which would show in web URLs, and never persisted.
 - **MFA:** an account that must still set up MFA (a privileged role) is not signed in. The app ends the limited session the server opened, says so if that is not confirmed, and has no MFA setup flow.

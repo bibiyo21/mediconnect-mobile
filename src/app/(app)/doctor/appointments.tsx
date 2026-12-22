@@ -1,8 +1,9 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { ApiError } from '@mediconnect/api-client';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
-import { fetchDoctorAppointments, visitKeys } from '@/features/appointments/api';
+import { fetchDoctorAppointments, visitKeys, type Appointment } from '@/features/appointments/api';
 import { placeName, STATUS_LABELS } from '@/features/appointments/copy';
 import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
@@ -22,7 +23,12 @@ export default function DoctorAppointments() {
   const styles = useThemedStyles(createStyles);
   const offline = useOffline();
   const { refetchInterval } = useRealtimeStatus();
-  const [today] = useState(() => manilaToday());
+  // Left open past midnight, "This week" still starts today.
+  const [today, setToday] = useState(() => manilaToday());
+  useEffect(() => {
+    const timer = setInterval(() => setToday(manilaToday()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [week, setWeek] = useState(0);
   const from = addDays(today, week * 7);
   const list = useInfiniteQuery({
@@ -30,11 +36,27 @@ export default function DoctorAppointments() {
     queryFn: ({ pageParam }) => fetchDoctorAppointments(manilaInstant(from, '00:00'), manilaInstant(addDays(from, 7), '00:00'), pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next ?? undefined,
-    refetchInterval,
+    // Live notices do not cover check-in, completed or no-show, so this screen also reads once a minute.
+    refetchInterval: refetchInterval || 60_000,
   });
   useRefetchOnFocus(list.refetch);
-  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
-  const days = [...new Set(items.map((a) => manilaToday(new Date(a.starts_at))))];
+  // Refused now: the names read earlier are no longer this person's to see.
+  const refused = list.error instanceof ApiError && list.error.status === 403;
+  // An expired hold was never a visit, and its time may be someone else's by now.
+  const items = refused ? [] : (list.data?.pages.flatMap((p) => p.items) ?? []).filter((a) => a.status !== 'EXPIRED');
+  const booked = items.filter((a) => a.status !== 'CANCELLED');
+  const cancelled = items.filter((a) => a.status === 'CANCELLED');
+  const dayOf = (a: Appointment) => manilaToday(new Date(a.starts_at));
+  const days = [...new Set(booked.map(dayOf))];
+  const row = (a: Appointment, when: string) => (
+    <View key={a.id} style={styles.item} accessible>
+      <Text style={styles.time}>{when}</Text>
+      <Text style={styles.body}>{`${a.patient.first_name} ${a.patient.last_name} · ${a.service.name}`}</Text>
+      <Text style={styles.meta}>{`${placeName(a.location)} · ${STATUS_LABELS[a.status]}`}</Text>
+      <Text style={styles.meta}>{`Reference ${a.reference_code}${a.needs_rescheduling && a.status !== 'CANCELLED' ? ' · needs a new time' : ''}`}</Text>
+    </View>
+  );
+  const times = (a: Appointment) => `${formatManilaTime(a.starts_at)} – ${formatManilaTime(a.ends_at)}`;
 
   return (
     <Screen title="My appointments" subtitle={`${dayTitle(from)} to ${dayTitle(addDays(from, 6))} (Philippine time)`}>
@@ -48,21 +70,13 @@ export default function DoctorAppointments() {
         offline ? <StateView state="error" message="You are offline. Connect to the internet to see your appointments." onRetry={() => list.refetch()} /> : <StateView state="loading" message="Loading appointments" />
       ) : null}
       {list.isError ? <StateView state="error" message={userMessage(list.error)} onRetry={() => (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())} /> : null}
-      {list.data && items.length === 0 ? <StateView state="empty" message="No appointments in these seven days." /> : null}
+      {list.data && !refused && !list.hasNextPage && items.length === 0 ? <StateView state="empty" message="No appointments in these seven days." /> : null}
       {days.map((day) => (
         <Card key={day} title={dayTitle(day)}>
-          {items
-            .filter((a) => manilaToday(new Date(a.starts_at)) === day)
-            .map((a) => (
-              <View key={a.id} style={styles.item} accessible>
-                <Text style={styles.time}>{`${formatManilaTime(a.starts_at)} – ${formatManilaTime(a.ends_at)}`}</Text>
-                <Text style={styles.body}>{`${a.patient.first_name} ${a.patient.last_name} · ${a.service.name}`}</Text>
-                <Text style={styles.meta}>{`${placeName(a.location)} · ${STATUS_LABELS[a.status]}`}</Text>
-                <Text style={styles.meta}>{`Reference ${a.reference_code}${a.needs_rescheduling ? ' · needs a new time' : ''}`}</Text>
-              </View>
-            ))}
+          {booked.filter((a) => dayOf(a) === day).map((a) => row(a, times(a)))}
         </Card>
       ))}
+      {cancelled.length ? <Card title="Cancelled">{cancelled.map((a) => row(a, `${dayTitle(dayOf(a))}, ${times(a)}`))}</Card> : null}
       {list.hasNextPage && !list.isError ? <Button label="Show more" variant="secondary" loading={list.isFetchingNextPage} disabled={offline} onPress={() => list.fetchNextPage()} /> : null}
     </Screen>
   );
