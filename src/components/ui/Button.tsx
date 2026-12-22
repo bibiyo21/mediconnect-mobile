@@ -9,16 +9,18 @@ interface Props {
   loading?: boolean;
   disabled?: boolean;
   accessibilityHint?: string;
+  /** When the visible label repeats on one screen; start it with the visible label. */
+  accessibilityLabel?: string;
 }
 
-export function Button({ label, onPress, variant = 'primary', loading = false, disabled = false, accessibilityHint }: Props) {
+export function Button({ label, onPress, variant = 'primary', loading = false, disabled = false, accessibilityHint, accessibilityLabel }: Props) {
   const inactive = disabled || loading;
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: inactive, busy: loading }}
       disabled={inactive}

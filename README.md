@@ -90,6 +90,9 @@ src/app/
   (auth)/reset-password/new.tsx    reset step 2: code + new password → POST /auth/otp/verify, POST /auth/reset-password
   (app)/(tabs)/index.tsx      home shell (emergency notice, upcoming features)
   (app)/(tabs)/account.tsx    account summary (GET /auth/me), sign out (POST /auth/logout)
+  (app)/hmo-cards/index.tsx   saved HMO cards, own and dependents', masked (GET/DELETE /patients/me/hmo-memberships)
+  (app)/hmo-cards/new.tsx     add a card: listed HMO (GET /search/hmos, /hmos/{id}/plans) or "not listed" (POST /hmos/match, then /hmos/submissions)
+  (app)/hmo-cards/[id].tsx    edit a card; only changed fields are sent (PATCH). The route holds the card id only
   (app)/devices.tsx           signed-in devices (GET /auth/devices, DELETE /auth/devices/{id})
   (app)/directory/walkin/[serviceId].tsx  join a walk-in queue (GET /walk-ins/join-preview, POST /walk-ins); closed, full and not-allowed answers are screens
   (app)/walkin/[id].tsx       the patient's own place: number, place in line, estimate range, "It's your turn", cancel (GET /walk-ins/{id}, POST /walk-ins/{id}/cancel)

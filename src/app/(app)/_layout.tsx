@@ -16,6 +16,9 @@ export default function AppLayout() {
         <Stack.Screen name="family/index" options={{ title: 'Family members' }} />
         <Stack.Screen name="family/new" options={{ title: 'Add a family member' }} />
         <Stack.Screen name="family/[id]" options={{ title: 'Family member' }} />
+        <Stack.Screen name="hmo-cards/index" options={{ title: 'HMO cards' }} />
+        <Stack.Screen name="hmo-cards/new" options={{ title: 'Add a card' }} />
+        <Stack.Screen name="hmo-cards/[id]" options={{ title: 'Edit card' }} />
         <Stack.Screen name="delete-account" options={{ title: 'Delete your account' }} />
         <Stack.Screen name="doctor/index" options={{ title: 'Doctor profile' }} />
         <Stack.Screen name="doctor/start" options={{ title: 'Register as a doctor' }} />
