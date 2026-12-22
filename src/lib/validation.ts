@@ -67,11 +67,8 @@ export const MINIMUM_ACCOUNT_AGE = 18;
 
 /** Today's date (YYYY-MM-DD) on the Manila calendar, which is how the server judges birth dates. */
 export function manilaToday(now: Date = new Date()): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-  } catch {
-    return new Date(now.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-  }
+  // Manila is UTC+8 all year. Not Intl: the order of a locale's date parts differs between phone engines.
+  return new Date(now.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 /** The latest birth date that is old enough to hold an account today. */

@@ -1,6 +1,12 @@
-import { createApiClient, ensureCsrfCookie } from '@mediconnect/api-client';
+import { createApiClient, ensureCsrfCookie, setIdempotencyKeyMaker } from '@mediconnect/api-client';
+import { uuid } from 'expo';
+import { Platform } from 'react-native';
 import { API_URL } from './config';
 import { SessionManager } from './session';
+
+// Phones have no Web Crypto (Hermes): Idempotency-Keys come from the native UUID generator.
+// The web build keeps crypto.randomUUID, the shared default.
+if (Platform.OS !== 'web') setIdempotencyKeyMaker(() => uuid.v4());
 
 export const session = new SessionManager(API_URL);
 
