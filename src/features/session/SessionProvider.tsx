@@ -48,12 +48,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     const check = (running.current = { again: false, hide });
     let found: Awaited<ReturnType<typeof recheckCookieSession>>;
+    /** A check of this run was answered "ended": only a later success takes that back. */
+    let refusedOnce = false;
+    let settled: boolean;
     do {
       check.again = false;
       found = await recheckCookieSession();
-      // "Ended" and "someone else" are final. Any other answer may predate what was doubted meanwhile.
-    } while (check.again && found !== 'ended' && found !== 'otherAccount' && session.getState().status === 'signedIn');
+      // "Someone else" is final, and so is a second "ended". Any other answer may predate what was doubted meanwhile.
+      settled = !check.again || found === 'otherAccount' || (found === 'ended' && refusedOnce);
+      if (found === 'ended') {
+        refusedOnce = true;
+        // The server said no: nothing stays in view while asking once more.
+        if (!settled) setCover('loading');
+      }
+    } while (!settled && session.getState().status === 'signedIn');
     running.current = null;
+    if (refusedOnce && (found === 'unanswered' || found === 'refused')) found = 'ended';
     // Signed out meanwhile: nothing is left to cover, whatever the check says.
     if (session.getState().status !== 'signedIn') return setCover(null);
     if (found === 'ended') await session.signOut('expired');

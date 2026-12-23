@@ -127,12 +127,23 @@ it('6M-7 m-2: eight 401s together are one check and at most one more', async () 
   expect(covered()).toBeNull();
 });
 
-it('6M-7 m-2: a 401 from the check is final: a later failure cannot leave the tab signed in', async () => {
+it('6M-7 m-2: a 401 from the check is not undone by a later failure', async () => {
   await answer(await send('/a'), 401);
   await answer(await send('/b'), 401);
   await answer(waiting('/auth/me')[0], 401);
+  expect(covered()).toBeTruthy();
+  waiting('/auth/me')[1].fail();
+  await settle();
   expect(status()).toBe('signedOut');
-  expect(waiting('/auth/me')).toHaveLength(1);
+});
+
+it('6M-7 m-2: a slow, older 401 is taken back by the success of the check after it', async () => {
+  await answer(await send('/a'), 401);
+  await answer(await send('/b'), 401);
+  await answer(waiting('/auth/me')[0], 401);
+  await answer(waiting('/auth/me')[1], 200, me);
+  expect(status()).toBe('signedIn');
+  expect(covered()).toBeNull();
 });
 
 it('6M-7 M-1: a save answered after someone else signed in is thrown away; nothing of the first person is stored', async () => {

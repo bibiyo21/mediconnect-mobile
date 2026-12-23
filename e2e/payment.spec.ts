@@ -88,7 +88,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByText(/Your visit is confirmed\./)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Open payment page' })).toHaveCount(0);
       await check(page);
-      expect(state.sent.map((s) => s.body)).toEqual([{ payable_type: 'APPOINTMENT', payable_id: 'ap1', method: 'GCASH' }]);
+      expect(state.sent.map((s) => s.body)).toEqual([{ payable_type: 'APPOINTMENT', payable_id: 'ap1', method: 'GCASH', client: 'WEB' }]);
     });
 
     test('a cancelled visit says where its refund stands', async ({ page }) => {

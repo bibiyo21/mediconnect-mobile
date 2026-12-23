@@ -17,7 +17,8 @@
  *     is thrown away, a 401 is no doubt, a check's answer does not count, and a request still waiting for a token
  *     renewal or a CSRF cookie is not sent. Sign-in requests, logout and the deletion request keep their answers.
  *  4. Not doubts: sign-in requests and sign-out (the caller's own answer), and STEP_UP_REQUIRED.
- *  5. One check at a time. A doubt during a check asks once more after it, never alongside it.
+ *  5. One check at a time. A doubt during a check asks once more after it, never alongside it. A check that said 401
+ *     is taken back only by a later success.
  */
 import { ApiError } from '@mediconnect/api-client';
 import { Platform } from 'react-native';

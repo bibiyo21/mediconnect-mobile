@@ -326,7 +326,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await axeViolations(page)).toEqual([]);
     });
 
-    test('a slow, older 401 does not sign the tab out after a newer check succeeded (review-6m5d n-2)', async ({ page }) => {
+    test('a slow, older 401 does not sign the tab out when the check after it succeeds (review-6m5d n-2, 6M-7 m-2)', async ({ page }) => {
       await mockApi(page, { signedIn: true });
       let slow = false;
       let release: () => void = () => undefined;
@@ -342,12 +342,11 @@ for (const scheme of ['light', 'dark'] as const) {
       slow = true;
       await showAgain(page);
       await expect.poll(() => slow).toBe(false);
-      const newer = page.waitForResponse((r) => r.url().endsWith('/auth/me') && r.status() === 200);
+      // One check at a time: this one is asked after the slow one is answered.
       await showAgain(page);
-      await newer;
-      const older = page.waitForResponse((r) => r.url().endsWith('/auth/me') && r.status() === 401);
+      const newer = page.waitForResponse((r) => r.url().endsWith('/auth/me') && r.status() === 200);
       release();
-      await older;
+      await newer;
       await page.waitForTimeout(500);
       await expect(patient(page)).toBeVisible();
     });
