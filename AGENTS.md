@@ -45,3 +45,7 @@ Docs: https://docs.expo.dev/eas/index.md
 UI work follows `docs/design-system.md` in the mediconnect-docs repository (tokens, components, accessibility). Use semantic tokens, reuse shared primitives, and add a Playwright smoke spec (with the axe scan) for every new screen or page.
 
 Colours, spacing, radius and type come from `@mediconnect/design-system` through `src/theme/tokens.ts` and `useThemedStyles` (`src/theme/useTheme.ts`). Never hard-code hex or pixel values in components. Change token values only in `mediconnect-shared/packages/design-system/src/tokens.ts`, then run `pnpm build` there.
+
+## Performance
+
+Loading, images, lists, pending states and optimistic updates follow `docs/development/performance-engineering-standards.md` in the mediconnect-docs repository.
