@@ -69,6 +69,8 @@ it('pages, marks one and all read, and opens the visit', async () => {
   expect(jest.mocked(markRead).mock.calls[0][0]).toBe('a');
   await tap('Mark all as read');
   expect(markAllRead).toHaveBeenCalledTimes(1);
+  // Up to the newest notice on screen, so one that arrives meanwhile stays unread.
+  expect(jest.mocked(markAllRead).mock.calls[0][0]).toBe('a');
   await tap(/^Open: Title a/);
   expect(router.push).toHaveBeenCalledWith('/appointments/ap1');
   expect(fetchVisit).not.toHaveBeenCalled();

@@ -53,6 +53,8 @@ export default function DoctorEarnings() {
           {money.withdrawable.kept > 0 ? (
             <Text style={styles.body}>{`From completed visits: ${peso({ amount: money.withdrawable.completed })}. Kept from cancelled or missed visits: ${peso({ amount: money.withdrawable.kept })}.`}</Text>
           ) : null}
+          {money.on_hold.amount > 0 ? <Text style={styles.body}>{`Not ready yet: ${peso(money.on_hold)}, from visits completed, cancelled or missed less than ${money.hold_days_after_completion} days ago.`}</Text> : null}
+          {money.open_refunds.amount > 0 ? <Text style={styles.body}>{`Held for open refunds: ${peso(money.open_refunds)}. Some or all of it may be returned to the patient.`}</Text> : null}
           {money.account ? (
             <>
               <Text style={styles.body}>{`Payouts go to ${money.account.bank_code}, ${money.account.account_name}, ${money.account.masked_number}`}</Text>

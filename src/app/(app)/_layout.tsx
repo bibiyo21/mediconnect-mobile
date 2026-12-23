@@ -61,6 +61,7 @@ export default function AppLayout() {
         <Stack.Screen name="directory/walkin/[serviceId]" options={{ title: 'Join walk-in queue' }} />
         <Stack.Screen name="appointments/index" options={{ title: 'My visits' }} />
         <Stack.Screen name="appointments/[id]" options={{ title: 'Visit' }} />
+        <Stack.Screen name="payments/return" options={{ title: 'Payment' }} />
         <Stack.Screen name="walkin/[id]" options={{ title: 'Your walk-in place' }} />
       </Stack>
     </RealtimeProvider>

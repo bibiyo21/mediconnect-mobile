@@ -17,7 +17,7 @@ const detail = (over: object = {}) => ({
 });
 const payment = (over: object = {}) => ({
   id: 'p1', payable_type: 'APPOINTMENT', payable_id: 'ap1', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PENDING', appointment_status: 'PENDING_PAYMENT',
-  expires_at: later(), paid_at: null, next_action: { type: 'REDIRECT', url: PAY_PAGE }, refund: null, ...over,
+  expires_at: later(), paid_at: null, under_review: false, next_action: { type: 'REDIRECT', url: PAY_PAGE }, refund: null, ...over,
 });
 
 interface State {
@@ -66,7 +66,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Continue to pay ₱650.00' }).click();
       await expect(page.getByText('Choose how to pay.')).toBeVisible();
       expect(state.sent).toHaveLength(0);
-      await expect(page.getByText('You cannot change the payment method once you start.')).toBeVisible();
+      await expect(page.getByText('To change the method after you start, cancel that payment first.')).toBeVisible();
       await page.getByRole('radio', { name: 'GCash' }).click();
       await page.getByRole('button', { name: 'Continue to pay ₱650.00' }).click();
       await expect(page.getByText('Your GCash payment of ₱650.00 is not confirmed yet.')).toBeVisible();
@@ -126,6 +126,52 @@ test('an unanswered start is retried with the same key, then a failed payment ca
   expect(second.key).toBe(first.key);
   expect(third.key).not.toBe(first.key);
 });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`${scheme}: cancel an open payment, then pay with another method`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const state = await mockPay(page, { payment: payment() });
+    const cancels: (string | undefined)[] = [];
+    await page.route(/\/api\/v1\/payments\/p1\/cancel$/, (route) => {
+      cancels.push(route.request().headers()['idempotency-key']);
+      state.payment = payment({ status: 'CANCELLED', next_action: null as never });
+      return route.fulfill(reply(state.payment));
+    });
+    await open(page);
+    await page.getByRole('button', { name: 'Cancel payment to use another method' }).click();
+    await expect(page.getByText(/Do not cancel if you already approved it/)).toBeVisible();
+    await check(page);
+    await page.getByRole('button', { name: 'Yes, cancel the payment' }).click();
+    await expect(page.getByText('The payment was cancelled. Your visit is not confirmed.')).toBeVisible();
+    expect(cancels).toHaveLength(1);
+    expect(cancels[0]).toBeTruthy();
+    expect(state.sent).toHaveLength(0);
+    await page.getByRole('radio', { name: 'Maya' }).click();
+    await page.getByRole('button', { name: 'Continue to pay ₱650.00' }).click();
+    await expect.poll(() => state.sent.length).toBe(1);
+    expect(state.sent[0].body).toMatchObject({ method: 'MAYA', client: 'WEB' });
+  });
+
+  test(`${scheme}: a payment under review offers no second payment`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await mockPay(page, { visit: detail({ allowed_actions: [] }), payment: payment({ status: 'FAILED', under_review: true, next_action: null as never }) });
+    await open(page);
+    await expect(page.getByText(/our finance team has to check/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Continue to pay/ })).toHaveCount(0);
+    await check(page);
+  });
+
+  test(`${scheme}: the page the provider returns to claims nothing and leads to the visits`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await mockPay(page);
+    await page.route(/\/api\/v1\/appointments(\?.*)?$/, (route) => route.fulfill(reply([])));
+    await page.goto('/payments/return');
+    await expect(page.getByText(/does not confirm a payment/)).toBeVisible({ timeout: 45_000 });
+    await check(page);
+    await page.getByRole('button', { name: 'See my visits' }).click();
+    await expect(page).toHaveURL(/\/appointments$/);
+  });
+}
 
 test('an open payment is still there after leaving and restarting', async ({ page }) => {
   await mockPay(page, { payment: payment() });

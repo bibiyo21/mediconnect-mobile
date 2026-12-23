@@ -11,14 +11,14 @@ import { POLL_LIMIT, PaymentPanel } from '../PaymentPanel';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
-jest.mock('../api', () => ({ fetchPayment: jest.fn(), startPayment: jest.fn() }));
+jest.mock('../api', () => ({ fetchPayment: jest.fn(), startPayment: jest.fn(), cancelPayment: jest.fn() }));
 
 const mocked = jest.mocked(api);
 const soon = () => new Date(Date.now() + 600_000).toISOString();
 const visit = (over: object = {}) =>
   ({ id: 'ap1', status: 'PENDING_PAYMENT', payer_type: 'SELF_PAY', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: soon(), allowed_actions: ['pay', 'cancel'], doctor: { id: 'd1' }, ...over }) as unknown as AppointmentDetail;
 const payment = (over: object = {}) =>
-  ({ id: 'p1', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PENDING', appointment_status: 'PENDING_PAYMENT', expires_at: soon(), next_action: { type: 'REDIRECT', url: 'https://fake-gateway.invalid/checkout/x' }, refund: null, ...over }) as unknown as api.Payment;
+  ({ under_review: false, id: 'p1', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PENDING', appointment_status: 'PENDING_PAYMENT', expires_at: soon(), next_action: { type: 'REDIRECT', url: 'https://fake-gateway.invalid/checkout/x' }, refund: null, ...over }) as unknown as api.Payment;
 
 let client: QueryClient;
 const reload = jest.fn();
@@ -281,7 +281,7 @@ it('says the provider page could not be opened', async () => {
 
 it('says before the start that the method cannot be changed', async () => {
   await show();
-  expect(screen.getByText('You cannot change the payment method once you start.')).toBeTruthy();
+  expect(screen.getByText('To change the method after you start, cancel that payment first.')).toBeTruthy();
 });
 
 it.each([
@@ -294,4 +294,60 @@ it.each([
   await show(visit({ hold_expires_at: until, skew: -phoneAhead }));
   expect(screen.getByText(/Time left to pay: about (10:00|9:5\d)/)).toBeTruthy();
   expect(screen.queryByText(/The time to pay ended|The reserved time has ended/)).toBeNull();
+});
+
+const CANCEL = 'Cancel payment to use another method';
+const YES = 'Yes, cancel the payment';
+
+it('6P-1: cancels only on the second press, then needs a new choice and a new press before anything is started', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  await press(CANCEL);
+  expect(screen.getByText(/Do not cancel if you already approved it/)).toBeTruthy();
+  expect(mocked.cancelPayment).not.toHaveBeenCalled();
+  await press('Keep the payment');
+  await press(CANCEL);
+  mocked.cancelPayment.mockImplementation(async () => {
+    mocked.fetchPayment.mockResolvedValue(payment({ status: 'CANCELLED', next_action: null }));
+    return payment({ status: 'CANCELLED', next_action: null });
+  });
+  await press(YES);
+  expect(mocked.cancelPayment).toHaveBeenCalledWith('p1', expect.any(String));
+  expect(screen.getByText('The payment was cancelled. Your visit is not confirmed.')).toBeTruthy();
+  await press(PAY);
+  expect(screen.getByText('Choose how to pay.')).toBeTruthy();
+  expect(mocked.startPayment).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['payment_already_paid', 'This payment was already made, so it cannot be cancelled.'],
+  ['payment_not_cancellable', 'The payment could not be cancelled yet. Check its status and try again.'],
+])('6P-1: a refused cancel (%s) says why and offers no new payment', async (reason, text) => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  mocked.cancelPayment.mockRejectedValue(new WalkInError(409, { code: 'INVALID_STATE_TRANSITION', reason_code: reason, message: 'x' }));
+  await press(CANCEL);
+  await press(YES);
+  expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: PAY })).toBeNull();
+});
+
+it('6P-1: an unanswered cancel claims nothing', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  mocked.cancelPayment.mockRejectedValue(new TypeError('offline'));
+  await press(CANCEL);
+  await press(YES);
+  expect(screen.getByText(/We do not know whether the payment was cancelled/)).toBeTruthy();
+  expect(screen.getByText('Your GCash payment of ₱650.00 is not confirmed yet.')).toBeTruthy();
+});
+
+it('6P-1: a payment under review is said so, and no payment button is offered', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment({ status: 'FAILED', under_review: true, next_action: null }));
+  await show(visit({ allowed_actions: ['cancel'] }));
+  expect(screen.getByText(/our finance team has to check. Please do not pay again/)).toBeTruthy();
+  expect(screen.queryByRole('radio', { name: 'GCash' })).toBeNull();
+  expect(screen.queryByRole('button', { name: PAY })).toBeNull();
+  expect(screen.queryByText('Book a new time')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Check payment status' })).toBeTruthy();
 });

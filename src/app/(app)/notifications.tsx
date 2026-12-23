@@ -96,10 +96,10 @@ export default function Notifications() {
       {failed ? <Notice tone="error" message={userMessage(failed)} /> : null}
       {openFailed ? <Notice tone="error" message={OPEN_FAILED} /> : null}
       {me.isError && !me.data ? <Button label="Load my account again" variant="secondary" onPress={() => me.refetch()} /> : null}
-      {unread > 0 ? (
+      {unread > 0 && items[0] ? (
         <>
           <Text style={styles.meta} accessibilityLiveRegion="polite">{`${unread} unread`}</Text>
-          <Button label="Mark all as read" variant="secondary" loading={all.isPending} disabled={offline} onPress={() => all.mutate()} />
+          <Button label="Mark all as read" variant="secondary" loading={all.isPending} disabled={offline} onPress={() => all.mutate(items[0].id)} />
         </>
       ) : null}
       {items.map((n) => (

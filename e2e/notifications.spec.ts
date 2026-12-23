@@ -7,7 +7,7 @@ interface Note { id: string; type: string; title: string; body: string; data: ob
 const note = (id: string, extra: Partial<Note> = {}): Note => ({ id, type: 'walkins.called', title: `Your turn at the clinic ${id}`, body: 'Please go to the clinic desk now.', data: { entry_id: `e-${id}` }, read_at: null, created_at: '2026-12-22T02:00:00Z', ...extra });
 
 async function mockInbox(page: Page, items: Note[] = [note('1'), note('2', { read_at: '2026-12-22T03:00:00Z', data: {}, type: 'rbac.role_grant_approved' })]) {
-  const inbox = { items: [...items], reads: [] as string[] };
+  const inbox = { items: [...items], reads: [] as string[], upTo: [] as string[] };
   const unread = () => inbox.items.filter((n) => !n.read_at).length;
   await mockApi(page, { signedIn: true });
   await page.route(/\/api\/v1\/notifications(\?.*)?$/, (route) => {
@@ -19,6 +19,7 @@ async function mockInbox(page: Page, items: Note[] = [note('1'), note('2', { rea
     const path = new URL(route.request().url()).pathname;
     inbox.reads.push(path);
     const all = path.endsWith('read-all');
+    if (all) inbox.upTo.push((route.request().postDataJSON() as { up_to_id: string }).up_to_id);
     inbox.items = inbox.items.map((n) => (all || path.includes(`/${n.id}/`) ? { ...n, read_at: '2026-12-22T04:00:00Z' } : n));
     return route.fulfill(ok(all ? { unread_count: 0 } : inbox.items[0]));
   });
@@ -45,6 +46,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Mark all as read' }).click();
       await expect(page.getByRole('button', { name: 'Mark all as read' })).toHaveCount(0);
       expect(inbox.reads).toEqual(['/api/v1/notifications/read-all']);
+      // The newest notice the person had seen.
+      expect(inbox.upTo).toEqual([note('1').id]);
       await page.getByRole('button', { name: 'Home' }).click();
       await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
     });

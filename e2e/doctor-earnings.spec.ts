@@ -14,7 +14,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
     test('a doctor reaches the earnings from the profile and pages the payouts', async ({ page }) => {
       await mockApi(page, { signedIn: true, doctor: 'VERIFIED' });
-      await page.route('**/api/v1/doctors/me/earnings', (route) => route.fulfill(ok({ withdrawable: { amount: 1250000, currency: 'PHP', completed: 1250000, kept: 0 }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3, account: null })));
+      await page.route('**/api/v1/doctors/me/earnings', (route) => route.fulfill(ok({ withdrawable: { amount: 1250000, currency: 'PHP', completed: 1250000, kept: 0 }, on_hold: { amount: 20000, currency: 'PHP' }, open_refunds: { amount: 65000, currency: 'PHP' }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3, account: null })));
       await page.route(/\/api\/v1\/doctors\/me\/payouts(\?.*)?$/, (route) => {
         const at = Number(new URL(route.request().url()).searchParams.get('page') ?? 1);
         return route.fulfill(ok([at === 1 ? payout('p1', 200000, 'PAID') : payout('p2', 90000, 'DRAFT')], { page: at, per_page: 20, total: 2, last_page: 2 }));
@@ -22,6 +22,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.goto('/doctor');
       await page.getByRole('button', { name: 'Earnings and payouts' }).click({ timeout: 45_000 });
       await expect(page.getByText('₱12,500.00')).toBeVisible();
+      await expect(page.getByText(/^Not ready yet: ₱200.00/)).toBeVisible();
+      await expect(page.getByText(/^Held for open refunds: ₱650.00/)).toBeVisible();
       await expect(page.getByText(/No payout account is set up yet/)).toBeVisible();
       await expect(page.getByText('Bank reference REF-000001')).toBeVisible();
       await expectNoHorizontalScroll(page);
@@ -34,7 +36,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await mockApi(page, { signedIn: true, doctor: 'VERIFIED' });
       let broken = true;
       const answer = (data: unknown) => (broken ? { status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'SERVER_ERROR', message: 'x', errors: {} }) } : ok(data, { page: 1, per_page: 20, total: 0, last_page: 1 }));
-      await page.route('**/api/v1/doctors/me/earnings', (route) => route.fulfill(answer({ withdrawable: { amount: 0, currency: 'PHP', completed: 0, kept: 0 }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3, account: null })));
+      await page.route('**/api/v1/doctors/me/earnings', (route) => route.fulfill(answer({ withdrawable: { amount: 0, currency: 'PHP', completed: 0, kept: 0 }, on_hold: { amount: 0, currency: 'PHP' }, open_refunds: { amount: 0, currency: 'PHP' }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3, account: null })));
       await page.route(/\/api\/v1\/doctors\/me\/payouts(\?.*)?$/, (route) => route.fulfill(answer([])));
       await page.goto('/doctor/earnings');
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 45_000 });

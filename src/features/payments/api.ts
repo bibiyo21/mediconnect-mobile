@@ -6,6 +6,7 @@ import type { components } from '@mediconnect/api-client';
 import { clockSkew } from '@/features/booking/api';
 import { take } from '@/features/walkins/api';
 import { api, prepareWrites } from '@/lib/api';
+import { Platform } from 'react-native';
 
 export type Payment = components['schemas']['PaymentResource'] & { skew?: number };
 export type PaymentMethod = Payment['method'];
@@ -19,5 +20,11 @@ export async function fetchPayment(appointmentId: string): Promise<Payment | nul
 
 export async function startPayment(appointmentId: string, method: PaymentMethod, idempotencyKey: string): Promise<Payment> {
   await prepareWrites();
-  return take<Payment>(await api.POST('/payments', { body: { payable_type: 'APPOINTMENT', payable_id: appointmentId, method }, params: { header: { 'Idempotency-Key': idempotencyKey } } }));
+  return take<Payment>(await api.POST('/payments', { body: { payable_type: 'APPOINTMENT', payable_id: appointmentId, method, client: Platform.OS === 'web' ? 'WEB' : 'APP' }, params: { header: { 'Idempotency-Key': idempotencyKey } } }));
+}
+
+/** Gives up an open payment. It is cancelled only when the server says so (the provider may already have taken the money). */
+export async function cancelPayment(paymentId: string, idempotencyKey: string): Promise<Payment> {
+  await prepareWrites();
+  return take<Payment>(await api.POST('/payments/{id}/cancel', { params: { path: { id: paymentId } }, headers: { 'Idempotency-Key': idempotencyKey } }));
 }

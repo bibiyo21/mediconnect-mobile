@@ -28,7 +28,8 @@ export async function markRead(id: string): Promise<void> {
   unwrap(await api.POST('/notifications/{notificationId}/read', { params: { path: { notificationId: id } } }));
 }
 
-export async function markAllRead(): Promise<void> {
+/** `upToId`: the newest notice the person has seen. Anything newer stays unread. */
+export async function markAllRead(upToId: string): Promise<void> {
   await prepareWrites();
-  unwrap(await api.POST('/notifications/read-all'));
+  unwrap(await api.POST('/notifications/read-all', { body: { up_to_id: upToId } }));
 }

@@ -23,7 +23,7 @@ it('writes centavos as pesos', () => {
 
 it('shows the ready amount, the masked account and the empty payout list', async () => {
   jest.mocked(fetchEarnings).mockResolvedValue({
-    withdrawable: { amount: 150000, currency: 'PHP', completed: 120000, kept: 30000 }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3,
+    withdrawable: { amount: 150000, currency: 'PHP', completed: 120000, kept: 30000 }, on_hold: { amount: 20000, currency: 'PHP' }, open_refunds: { amount: 65000, currency: 'PHP' }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3,
     account: { method: 'BANK', bank_code: 'TEST', account_name: 'Synthetic Doctor', last4: '0000', masked_number: '•••• 0000', verification_status: 'PENDING' },
   });
   jest.mocked(fetchPayouts).mockResolvedValue({ items: [], next: null });
@@ -33,6 +33,8 @@ it('shows the ready amount, the masked account and the empty payout list', async
   expect(screen.getByText('From completed visits: ₱1,200.00. Kept from cancelled or missed visits: ₱300.00.')).toBeTruthy();
   expect(screen.getByText(/open refund is held until the refund is finished/)).toBeTruthy();
   expect(screen.getByText(/waiting to be checked/)).toBeTruthy();
+  expect(screen.getByText('Not ready yet: ₱200.00, from visits completed, cancelled or missed less than 3 days ago.')).toBeTruthy();
+  expect(screen.getByText(/^Held for open refunds: ₱650.00/)).toBeTruthy();
   expect(screen.getByText('You have no payouts yet.')).toBeTruthy();
 });
 
@@ -43,7 +45,7 @@ it('says when the earnings could not be read', async () => {
   expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
 });
 
-const summary = { withdrawable: { amount: 0, currency: 'PHP', completed: 0, kept: 0 }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3, account: null };
+const summary = { withdrawable: { amount: 0, currency: 'PHP', completed: 0, kept: 0 }, on_hold: { amount: 0, currency: 'PHP' }, open_refunds: { amount: 0, currency: 'PHP' }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3, account: null };
 
 it.each([['FAILED', 'Failed'], ['CANCELLED', 'Cancelled']] as const)('a %s payout shows its state and no bank reference', async (status, label) => {
   jest.mocked(fetchEarnings).mockResolvedValue(summary as never);
