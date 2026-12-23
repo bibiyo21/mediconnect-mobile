@@ -37,6 +37,13 @@ const ACTIVE_CONSULTATION: Record<string, string> = {
   interrupted: 'An interrupted consultation is open. Resume it, then end it first.',
 };
 
+/** Refusals of an online consultation (8-2). The same buttons serve it. */
+const ONLINE_TIMING: Record<string, string> = {
+  too_early: 'It is too early. You can start from 15 minutes before the visit.',
+  window_closed: 'The time to join this online visit has passed.',
+  before_start: 'You can end this consultation only from the booked start time.',
+};
+
 /** Formats the protected-window refusal. The instant is shown in Manila time, as an estimate of when the window ends. */
 export function protectedWindowText(error: WalkInError): string {
   const until = error.blockedUntil ? ` until about ${formatManilaTime(error.blockedUntil)}` : '';
@@ -70,7 +77,7 @@ export function queueErrorMessage(error: unknown): string {
     case 'ACTIVE_CONSULTATION':
       return (reason && ACTIVE_CONSULTATION[reason]) || 'Finish the consultation in progress first.';
     case 'INVALID_STATE_TRANSITION':
-      return 'That action no longer applies. The list has been refreshed.';
+      return (reason && ONLINE_TIMING[reason]) || 'That action no longer applies. The list has been refreshed.';
     case 'IDEMPOTENCY_IN_PROGRESS':
       return 'This action is still going through. The list has been refreshed; check it before you try again.';
     case 'CONCURRENT_MODIFICATION':

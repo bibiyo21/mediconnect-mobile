@@ -52,6 +52,16 @@ describe('queueErrorMessage (real backend codes and reason codes)', () => {
   });
 });
 
+describe('online consultation timing refusals (8-2)', () => {
+  it.each([
+    ['too_early', /15 minutes before/],
+    ['window_closed', /has passed/],
+    ['before_start', /booked start/],
+  ])('%s has a plain message', (reason, text) => {
+    expect(queueErrorMessage(refusal(409, 'INVALID_STATE_TRANSITION', reason))).toMatch(text);
+  });
+});
+
 describe('display helpers', () => {
   it('shows the estimate as a range, always labelled as an estimate', () => {
     expect(estimateText({ estimate: { min_minutes: 10, max_minutes: 20, wait_status: 'ESTIMATED' } } as never)).toBe(
