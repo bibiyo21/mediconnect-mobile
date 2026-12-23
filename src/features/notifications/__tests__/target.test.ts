@@ -13,6 +13,7 @@ it('opens the screen the identifiers name', () => {
 
 it('opens nothing for an unknown type or an identifier that is not one', () => {
   expect(at('rbac.role_grant_approved', { role_grant_request_id: 'r1' })).toBeNull();
+  expect(at('rbac.mfa_reset_requested', {})).toBeNull();
   expect(at('appointments.cancelled', { appointment_id: '../account' })).toBeNull();
   expect(at('walkins.called', {})).toBeNull();
 });

@@ -18,7 +18,7 @@ const soon = () => new Date(Date.now() + 600_000).toISOString();
 const visit = (over: object = {}) =>
   ({ id: 'ap1', status: 'PENDING_PAYMENT', payer_type: 'SELF_PAY', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: soon(), allowed_actions: ['pay', 'cancel'], doctor: { id: 'd1' }, ...over }) as unknown as AppointmentDetail;
 const payment = (over: object = {}) =>
-  ({ under_review: false, can_start_payment: false, id: 'p1', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PENDING', appointment_status: 'PENDING_PAYMENT', expires_at: soon(), next_action: { type: 'REDIRECT', url: 'https://fake-gateway.invalid/checkout/x' }, refund: null, ...over }) as unknown as api.Payment;
+  ({ under_review: false, can_start_payment: false, cancel_requested: false, id: 'p1', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PENDING', appointment_status: 'PENDING_PAYMENT', expires_at: soon(), next_action: { type: 'REDIRECT', url: 'https://fake-gateway.invalid/checkout/x' }, refund: null, ...over }) as unknown as api.Payment;
 
 let client: QueryClient;
 const reload = jest.fn();
@@ -510,15 +510,54 @@ it.each([['REFUNDED', returned], ['FAILED', { status: 'FAILED', next_action: nul
   expect(screen.queryByRole('button', { name: PAY })).toBeNull();
 });
 
+const asked = () => payment({ cancel_requested: true, next_action: null });
+
+it('6P-5: says "You asked to cancel" from the server flag on a fresh load, and gets the link again', async () => {
+  mocked.fetchPayment.mockResolvedValue(asked());
+  await show();
+  expect(screen.getByText(/You asked to cancel this payment/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Open payment page' })).toBeNull();
+  mocked.startPayment.mockImplementation(async () => {
+    mocked.fetchPayment.mockResolvedValue(payment());
+    return payment();
+  });
+  await press('Continue with this payment');
+  expect(screen.getByRole('button', { name: 'Open payment page' })).toBeTruthy();
+});
+
+it('6P-5: shows the page button and no such claim when the server records no cancel', async () => {
+  await lostCancel();
+  expect(screen.getByRole('button', { name: 'Open payment page' })).toBeTruthy();
+  expect(screen.queryByText(/You asked to cancel this payment/)).toBeNull();
+});
+
+it('6P-5: keeps no old link when neither the cancel nor the next read is answered', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  mocked.fetchPayment.mockRejectedValue(new TypeError('offline'));
+  mocked.cancelPayment.mockRejectedValue(new TypeError('offline'));
+  await press(CANCEL);
+  await press(YES);
+  expect(screen.getByRole('button', { name: 'Get the payment link again' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Open payment page' })).toBeNull();
+  expect(screen.queryByText(/You asked to cancel this payment/)).toBeNull();
+});
+
 it('6P-4: holds back the link after an unanswered cancel until the patient goes on with the payment', async () => {
   mocked.fetchPayment.mockResolvedValue(payment());
   await show();
-  mocked.cancelPayment.mockRejectedValue(new TypeError('offline'));
+  mocked.cancelPayment.mockImplementation(async () => {
+    mocked.fetchPayment.mockResolvedValue(asked());
+    throw new TypeError('offline');
+  });
   await press(CANCEL);
   await press(YES);
   expect(screen.getByText(/money paid for it may be returned/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Open payment page' })).toBeNull();
-  mocked.startPayment.mockResolvedValue(payment());
+  mocked.startPayment.mockImplementation(async () => {
+    mocked.fetchPayment.mockResolvedValue(payment());
+    return payment();
+  });
   await press('Continue with this payment');
   expect(mocked.startPayment).toHaveBeenCalledWith('ap1', 'GCASH', expect.any(String));
   expect(screen.getByRole('button', { name: 'Open payment page' })).toBeTruthy();

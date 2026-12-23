@@ -60,8 +60,6 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
   const [started, setStarted] = useState(0);
   // The payment the patient asked to cancel; cancelling takes a second press.
   const [cancelling, setCancelling] = useState<string | null>(null);
-  // A cancel that got no answer still counts on the server until the payment is gone on with (POST /payments).
-  const [cancelUnsure, setCancelUnsure] = useState<string | null>(null);
   // The server accepted this visit's cancel: late money for it goes back, whatever status the payment closed with.
   const [gaveUp, setGaveUp] = useState<string | null>(null);
   const confirmRef = useRef<ComponentRef<typeof View>>(null);
@@ -160,7 +158,6 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
       const made = await startPayment(visit.id, chosen, keys.current.keyFor(intent));
       keys.current.settle(intent, false);
       setUnknown(false);
-      setCancelUnsure(null);
       // An older read on the way must not overwrite this answer.
       await queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData(queryKey, made);
@@ -207,7 +204,6 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
       // A new payment needs a new choice and a new press.
       setMethod(null);
       setUnknown(false);
-      setCancelUnsure(null);
       setGaveUp(target.id);
       await queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData(queryKey, done);
@@ -220,7 +216,11 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
       else if (code && CANCEL_REFUSALS[code]) say('error', CANCEL_REFUSALS[code]);
       else if (inDoubt(error)) say('error', CANCEL_UNKNOWN);
       else say('error', userMessage(error));
-      if (inDoubt(error)) setCancelUnsure(target.id);
+      if (inDoubt(error)) {
+        // The held link may already be cancelled: drop it until the server answers again (a failed read keeps this).
+        await queryClient.cancelQueries({ queryKey, exact: true });
+        queryClient.setQueryData<Payment | null>(queryKey, (held) => held && { ...held, next_action: null });
+      }
       void refetch();
       await reload();
     } finally {
@@ -261,7 +261,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
     );
   }
 
-  const unsure = open && payment?.id === cancelUnsure;
+  const unsure = open && !!payment?.cancel_requested;
   const link = payment && open && !unsure && unpaid && canPay ? safeLink(payment.next_action) : null;
   // The server gave a link we will not open: asking again returns the same one.
   const refused = !unsure && open && unpaid && canPay && !link && !!payment?.next_action?.url && payment.next_action.type !== 'NONE';

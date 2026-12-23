@@ -14,7 +14,7 @@ import { signInSchema, type SignInForm } from '@/lib/validation';
 
 export default function SignIn() {
   const [formError, setFormError] = useState<string | null>(null);
-  const [mfaSetup, setMfaSetup] = useState<{ leftOpen: boolean } | null>(null);
+  const [mfaSetup, setMfaSetup] = useState<{ leftOpen: boolean; setupUrl: string | null } | null>(null);
   const { draft, update } = useRegistrationDraft();
   // One-time notice (for example "password changed"), shown until the next action here.
   const notice = draft.signInNotice;
@@ -31,7 +31,7 @@ export default function SignIn() {
         update({ mfaChallengeId: result.challengeId });
         router.push('/mfa');
       }
-      if (result.kind === 'mfaSetupRequired') setMfaSetup({ leftOpen: result.leftOpen });
+      if (result.kind === 'mfaSetupRequired') setMfaSetup({ leftOpen: result.leftOpen, setupUrl: result.setupUrl });
       // signedIn: the root navigator switches to the app.
     },
     onError: (error) => setFormError(applyServerErrors(error, setError, { identifier: 'identifier', password: 'password' })),
@@ -83,7 +83,7 @@ export default function SignIn() {
         )}
       />
       {formError ? <Notice tone="error" message={formError} /> : null}
-      {mfaSetup ? <MfaSetupNotice leftOpen={mfaSetup.leftOpen} /> : null}
+      {mfaSetup ? <MfaSetupNotice leftOpen={mfaSetup.leftOpen} setupUrl={mfaSetup.setupUrl} /> : null}
       <Button label="Sign in" onPress={submit} loading={mutation.isPending} />
       <LinkButton
         label="Forgot your password?"

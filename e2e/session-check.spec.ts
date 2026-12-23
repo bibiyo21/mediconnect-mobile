@@ -103,9 +103,9 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByText('You are signed out of this browser.')).toBeVisible();
     });
 
-    const staff = async (page: Page, logout: () => number) => {
+    const staff = async (page: Page, logout: () => number, setupUrl: string | null = null) => {
       await mockApi(page, { signedIn: false });
-      await page.route('**/api/v1/auth/login', (route) => route.fulfill(json(200, { user: { id: 'u-staff' }, device_id: 'd1', mfa: { setup_required: true } })));
+      await page.route('**/api/v1/auth/login', (route) => route.fulfill(json(200, { user: { id: 'u-staff' }, device_id: 'd1', mfa: { setup_required: true, setup_url: setupUrl } })));
       await page.route('**/api/v1/auth/logout', (route) => route.fulfill(json(logout(), null)));
       await page.goto('/sign-in');
       await page.getByLabel('Email or mobile number', { exact: true }).fill('admin@example.test', { timeout: 45_000 });
@@ -117,9 +117,25 @@ for (const scheme of ['light', 'dark'] as const) {
       let posts = 0;
       await staff(page, () => (posts++, 200));
       await expect(page.getByText(/needs two-step verification set up/)).toBeVisible();
+      await expect(page.getByText(/in the administration console; ask your administrator\./)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Open the administration console' })).toHaveCount(0);
       expect(posts).toBe(1);
       await expect(page.getByRole('button', { name: 'Try signing out again' })).toHaveCount(0);
       expect(await axeViolations(page)).toEqual([]);
+    });
+
+    test('a staff account is told where to set two-step sign-in up', async ({ page }) => {
+      const url = `https://console.example.test/mfa/setup/${'very-long-part-'.repeat(6)}`;
+      await page.context().route('https://console.example.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Console</title>' }));
+      await staff(page, () => 200, url);
+      await expect(page.getByText(url)).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      expect(await axeViolations(page)).toEqual([]);
+      const console_ = page.context().waitForEvent('page');
+      await page.getByRole('button', { name: 'Open the administration console' }).click();
+      const tab = await console_;
+      expect(await tab.evaluate(() => window.opener === null)).toBe(true);
+      await tab.close();
     });
 
     test('a staff account: an unconfirmed end of the session is said and can be retried', async ({ page }) => {

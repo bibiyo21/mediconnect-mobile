@@ -14,13 +14,13 @@ export default function Mfa() {
   const { draft } = useRegistrationDraft();
   const challenge = draft.mfaChallengeId;
   const [formError, setFormError] = useState<string | null>(null);
-  const [mfaSetup, setMfaSetup] = useState<{ leftOpen: boolean } | null>(null);
+  const [mfaSetup, setMfaSetup] = useState<{ leftOpen: boolean; setupUrl: string | null } | null>(null);
   const { control, handleSubmit, setError, formState } = useForm<CodeForm>({ resolver: zodResolver(mfaSchema), defaultValues: { code: '' } });
 
   const mutation = useMutation({
     mutationFn: (values: CodeForm) => completeMfa(challenge ?? '', values.code),
     onSuccess: (result) => {
-      if (result.kind === 'mfaSetupRequired') setMfaSetup({ leftOpen: result.leftOpen });
+      if (result.kind === 'mfaSetupRequired') setMfaSetup({ leftOpen: result.leftOpen, setupUrl: result.setupUrl });
     },
     onError: (error) => setFormError(applyServerErrors(error, setError, { code: 'code' })),
   });
@@ -60,7 +60,7 @@ export default function Mfa() {
         )}
       />
       {formError ? <Notice tone="error" message={formError} /> : null}
-      {mfaSetup ? <MfaSetupNotice leftOpen={mfaSetup.leftOpen} /> : null}
+      {mfaSetup ? <MfaSetupNotice leftOpen={mfaSetup.leftOpen} setupUrl={mfaSetup.setupUrl} /> : null}
       <Button label="Verify" onPress={submit} loading={mutation.isPending} />
     </Screen>
   );

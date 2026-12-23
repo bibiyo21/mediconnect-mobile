@@ -43,9 +43,9 @@ describe('dependents', () => {
 
     await addDependent(dependentToForm(child), 'key-1');
 
-    const [path, init] = jest.mocked(api.POST).mock.calls[0] as unknown as [string, { body: Record<string, unknown>; headers: Record<string, string> }];
+    const [path, init] = jest.mocked(api.POST).mock.calls[0] as unknown as [string, { body: Record<string, unknown>; params: { header: Record<string, string> } }];
     expect(path).toBe('/patients/me/dependents');
-    expect(init.headers).toEqual({ 'Idempotency-Key': 'key-1' });
+    expect(init.params.header).toEqual({ 'Idempotency-Key': 'key-1' });
     expect(init.body).toEqual({
       first_name: 'Lia', middle_name: null, last_name: 'Reyes', date_of_birth: '2018-03-10', sex: 'FEMALE', relationship: 'CHILD',
       guardian_attestation: true, guardian_attestation_version: 'draft-2026-11',

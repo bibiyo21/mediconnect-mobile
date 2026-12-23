@@ -91,7 +91,7 @@ export async function addDependent(form: DependentForm, idempotencyKey: string):
     guardian_attestation: true, // checked above; the server checks again
     guardian_attestation_version: GUARDIAN_ATTESTATION_VERSION as DependentCreate['guardian_attestation_version'],
   };
-  return unwrap(await api.POST('/patients/me/dependents', { body, headers: { 'Idempotency-Key': idempotencyKey } }));
+  return unwrap(await api.POST('/patients/me/dependents', { params: { header: { 'Idempotency-Key': idempotencyKey } }, body }));
 }
 
 export async function updateDependent(id: string, form: DependentForm): Promise<Dependent> {

@@ -18,7 +18,7 @@ export type Device = components['schemas']['DeviceResource'];
 interface SignedIn {
   user: Account;
   device_id: string;
-  mfa: { setup_required: boolean };
+  mfa: { setup_required: boolean; setup_url: string | null };
   /** Native clients only; cookie (web) sign-ins have no tokens. */
   tokens?: { access_token: string | null; refresh_token: string | null };
 }
@@ -27,7 +27,7 @@ export type SignInResult =
   | { kind: 'signedIn'; user: Account }
   | { kind: 'mfaRequired'; challengeId: string }
   /** leftOpen: web build only, the limited session could not be confirmed as ended. */
-  | { kind: 'mfaSetupRequired'; leftOpen: boolean };
+  | { kind: 'mfaSetupRequired'; leftOpen: boolean; setupUrl: string | null };
 
 function device() {
   const info = deviceInfo();
@@ -61,7 +61,7 @@ async function completeSignIn(data: SignedIn): Promise<SignInResult> {
     // The sign-in replaced this browser's session, whoever it was.
     tellOtherTabs('changed');
     // A phone discards the token here, so nothing is left to use.
-    return { kind: 'mfaSetupRequired', leftOpen: !ended && session.mode === 'cookie' };
+    return { kind: 'mfaSetupRequired', leftOpen: !ended && session.mode === 'cookie', setupUrl: data.mfa.setup_url };
   }
   await session.signIn(data.tokens ? { access_token: data.tokens.access_token, refresh_token: data.tokens.refresh_token, device_id: data.device_id } : null);
   session.account = data.user.id;

@@ -17,7 +17,7 @@ const detail = (over: object = {}) => ({
 });
 const payment = (over: object = {}) => ({
   id: 'p1', payable_type: 'APPOINTMENT', payable_id: 'ap1', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PENDING', appointment_status: 'PENDING_PAYMENT',
-  expires_at: later(), paid_at: null, under_review: false, can_start_payment: false, next_action: { type: 'REDIRECT', url: PAY_PAGE }, refund: null, ...over,
+  expires_at: later(), paid_at: null, under_review: false, can_start_payment: false, cancel_requested: false, next_action: { type: 'REDIRECT', url: PAY_PAGE }, refund: null, ...over,
 });
 
 interface State {
@@ -209,12 +209,21 @@ for (const scheme of ['light', 'dark'] as const) {
 
   test(`${scheme}: a cancel with no answer holds back the payment page until the patient goes on`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await mockPay(page, { payment: payment() });
-    await page.route(/\/api\/v1\/payments\/p1\/cancel$/, (route) => route.abort());
+    const state = await mockPay(page, { payment: payment() });
+    await page.route(/\/api\/v1\/payments\/p1\/cancel$/, (route) => {
+      // The server records the request; its answer is lost.
+      state.payment = payment({ cancel_requested: true, next_action: null as never });
+      return route.abort();
+    });
     await open(page);
     await page.getByRole('button', { name: 'Cancel payment to use another method' }).click();
     await page.getByRole('button', { name: 'Yes, cancel the payment' }).click();
     await expect(page.getByText(/money paid for it may be returned/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open payment page' })).toHaveCount(0);
+    await check(page);
+    // A reload keeps nothing in the app: the words come from the server.
+    await page.reload();
+    await expect(page.getByText(/You asked to cancel this payment/)).toBeVisible({ timeout: 45_000 });
     await expect(page.getByRole('button', { name: 'Open payment page' })).toHaveCount(0);
     await check(page);
     await page.getByRole('button', { name: 'Continue with this payment' }).click();
