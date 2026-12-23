@@ -69,7 +69,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
       status = null;
       await showAgain(page);
-      await expect(page.getByText('This browser is still signed in to an account.').filter({ visible: true })).toBeVisible();
+      await expect(page.getByText('This browser is still signed in to the account of Ana Reyes.').filter({ visible: true })).toBeVisible();
       await expect(page.getByText('patient@example.test (verified)')).toHaveCount(0);
 
       const out = page.getByRole('button', { name: 'Sign out of this browser' }).filter({ visible: true });
