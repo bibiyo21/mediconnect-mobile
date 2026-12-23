@@ -59,6 +59,18 @@ test.describe('/search (signed in, mocked API)', () => {
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   });
 
+  test('a search typed offline says so instead of "Searching…"', async ({ page }) => {
+    await openSearch(page);
+    await expect(page.getByText('1 doctor found')).toBeVisible();
+    await page.context().setOffline(true);
+    await searchField(page).fill('reyes');
+    await expect(page.getByText('You are offline. Search results load when you reconnect.')).toBeVisible();
+    await expect(page.getByText('Searching…')).toHaveCount(0);
+    expect(await axeViolations(page)).toEqual([]);
+    await page.context().setOffline(false);
+    await expect(page.getByText('1 doctor found')).toBeVisible();
+  });
+
   test('home search opens results for the typed words, and a result opens the profile', async ({ page }) => {
     await mockApi(page, { signedIn: true });
     const request = page.waitForRequest((r) => r.url().includes('/search/doctors') && r.url().includes('q=pedia'));

@@ -103,6 +103,8 @@ export default function Search() {
   const found = pages[0]?.found ?? 0;
   const degraded = pages.some((p) => p.degraded);
   const stale = results.isPlaceholderData || text.trim() !== q.trim() || city.trim() !== debouncedCity.trim();
+  // Offline, the new search waits for the connection: say so instead of "Searching…".
+  const paused = results.fetchStatus === 'paused' && (results.isPending || results.isPlaceholderData);
 
   return (
     <Screen title="Find a doctor" subtitle="Search by name, specialty, condition or clinic. Every doctor listed had their PRC licence checked by MediConnect.">
@@ -178,9 +180,10 @@ export default function Search() {
       </Card>
 
       {degraded ? <Notice tone="warning" message={DEGRADED_NOTICE} /> : null}
-      {results.isPending ? <StateView state="loading" message="Searching" /> : null}
+      {paused ? <Notice tone="warning" message="You are offline. Search results load when you reconnect." /> : null}
+      {results.isPending && !paused ? <StateView state="loading" message="Searching" /> : null}
       {results.isError && !results.data ? <StateView state="error" message={searchError(results.error)} onRetry={() => results.refetch()} /> : null}
-      {results.data ? (
+      {results.data && !paused ? (
         <Text style={styles.count} accessibilityLiveRegion="polite" role="status">
           {stale ? 'Searching…' : found === 0 ? 'No doctors match. Try a different word, or remove a filter.' : `${found} ${found === 1 ? 'doctor' : 'doctors'} found`}
         </Text>

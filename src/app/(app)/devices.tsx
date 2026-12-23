@@ -43,7 +43,8 @@ export default function Devices() {
               <Button
                 label="Sign out this device"
                 variant="danger"
-                accessibilityHint={`Signs out ${device.device_name ?? 'this device'}`}
+                // One button per device: the name tells them apart for a screen reader.
+                accessibilityLabel={`Sign out this device: ${device.device_name ?? PLATFORM[device.platform] ?? 'Device'}, last active ${formatDate(device.last_seen_at)}`}
                 loading={revoke.isPending && revoke.variables === device.id}
                 onPress={() => revoke.mutate(device.id)}
               />

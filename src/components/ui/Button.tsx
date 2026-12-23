@@ -31,7 +31,7 @@ export function Button({ label, onPress, variant = 'primary', loading = false, d
       style={({ pressed }) => [styles.base, styles[variant], pressed && variant === 'primary' && styles.primaryPressed, inactive && styles.inactive, pressed && variant !== 'primary' && styles.pressed]}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'primary' ? colors.primaryForeground : colors.primary} />
+        <ActivityIndicator accessibilityLabel={accessibilityLabel ?? label} color={variant === 'primary' ? colors.primaryForeground : colors.primary} />
       ) : (
         <Text style={[styles.label, variant === 'primary' ? styles.primaryLabel : variant === 'danger' ? styles.dangerLabel : styles.secondaryLabel]}>{label}</Text>
       )}

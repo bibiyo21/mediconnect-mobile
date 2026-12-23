@@ -14,7 +14,7 @@ export default function Family() {
   const dependents = useQuery({ queryKey: ['dependents'], queryFn: fetchDependents });
 
   return (
-    <Screen title="Family members" subtitle="People whose care you manage, such as your children. You can book for them once booking is available.">
+    <Screen title="Family members" subtitle="People whose care you manage, such as your children. You can book visits for them.">
       {dependents.isPending ? <StateView state="loading" message="Loading family members" /> : null}
       {dependents.isError ? <StateView state="error" message={userMessage(dependents.error)} onRetry={() => dependents.refetch()} /> : null}
       {dependents.data?.length === 0 ? <StateView state="empty" message="You have not added any family members yet." /> : null}
