@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button, Notice } from '@/components/ui';
 import { signOutThisBrowser } from '@/features/auth/api';
 import type { SignOutReason } from '@/lib/session';
+import { useSession } from './useSession';
 
 const UNCONFIRMED = 'We could not confirm that you are signed out. Check your connection and try again.';
 
@@ -12,15 +13,17 @@ const OPEN_SESSION: Partial<Record<NonNullable<SignOutReason>, string>> = {
   refused: 'This account cannot be used in the app right now. You may still be signed in on this browser.',
 };
 
-export function SignOutBrowserButton() {
+/** `onOtherSignedIn`: on the cover, the check finds that the browser's session is no longer the refused one. */
+export function SignOutBrowserButton({ onOtherSignedIn }: { onOtherSignedIn?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const signOut = async () => {
     setBusy(true);
     setFailed(false);
-    const done = await signOutThisBrowser();
+    const left = await signOutThisBrowser();
     setBusy(false);
-    setFailed(!done);
+    setFailed(left === 'failed');
+    if (left === 'otherSignedIn') onOtherSignedIn?.();
   };
   return (
     <>
@@ -32,6 +35,7 @@ export function SignOutBrowserButton() {
 
 /** On the signed-out screens: what a sign-out could not finish, or an earlier account that may still open. */
 export function OpenSessionNotice({ reason }: { reason: SignOutReason }) {
+  const name = useSession().signOutDetail;
   if (reason === 'deletionUnconfirmed') {
     return <Notice tone="warning" message="We could not confirm that your deletion request was received. Check your email or messages before you sign in again: signing in cancels a deletion." />;
   }
@@ -43,7 +47,10 @@ export function OpenSessionNotice({ reason }: { reason: SignOutReason }) {
   if (reason === 'tokenKeptUnconfirmed') {
     return <Notice tone="error" message="This phone could not delete your saved sign-in, and we could not tell our server. The app may open signed in again. If it does, sign out again." />;
   }
-  const message = reason ? OPEN_SESSION[reason] : undefined;
+  if (reason === 'deletionElsewhere') {
+    return <Notice tone="warning" message="An account deletion was asked for in this browser. Check your email or messages before you sign in again: signing in cancels a deletion." />;
+  }
+  const message = reason === 'stillOpen' && name ? `This browser is still signed in to the account of ${name}.` : reason ? OPEN_SESSION[reason] : undefined;
   if (!message) return null;
   return (
     <>

@@ -229,6 +229,7 @@ describe('review-6m10 m-1: the refused cover', () => {
     await refuse();
     await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Sign out of this browser' })); });
     await settle();
+    await answer(waiting(CHECK)[0], 403);
     await cookie();
     expect(waiting('POST /auth/logout')).toHaveLength(1);
     expect(waiting('POST /auth/logout')[0].account).toBeNull();

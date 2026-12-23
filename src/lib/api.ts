@@ -25,13 +25,18 @@ export const api = createApiClient({
 export async function prepareWrites(signal?: AbortSignal): Promise<void> {
   if (session.mode === 'cookie') {
     const asked = session.epoch;
-    await ensureCsrfCookie(API_URL, signal ? (input, init) => fetch(input, { ...init, signal }) : undefined);
-    const confirmed = await session.accountConfirmed();
-    // Signed out, in, or in doubt: the write that follows could be sent as the next person.
-    if (session.epoch !== asked) throw signInChanged();
-    if (!confirmed) {
-      session.refusedWrite = true;
-      throw signInChanged('We could not confirm who is signed in, so nothing was sent.');
+    session.unsent += 1;
+    try {
+      await ensureCsrfCookie(API_URL, signal ? (input, init) => fetch(input, { ...init, signal }) : undefined);
+      const confirmed = await session.accountConfirmed();
+      // Signed out, in, or in doubt: the write that follows could be sent as the next person.
+      if (session.epoch !== asked) throw signInChanged();
+      if (!confirmed) {
+        session.refusedWrite = true;
+        throw signInChanged('We could not confirm who is signed in, so nothing was sent.');
+      }
+    } finally {
+      session.unsent -= 1;
     }
   }
 }

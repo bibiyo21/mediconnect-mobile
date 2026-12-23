@@ -79,7 +79,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (found === 'ended') await session.signOut('expired');
     // Another person's session: start over, so nothing of the previous one stays in memory.
     else if (found === 'otherAccount') {
-      if (session.refusedWrite) markMoved();
+      if (session.refusedWrite || session.unsent > 0) markMoved();
       window.location.reload();
     } else if (found === 'refused') setCover('refused');
     // Without an answer the account is not confirmed: cover, so nothing is read or typed under a doubt.
@@ -99,9 +99,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (state.status !== 'signedOut') return;
       queryClient.clear();
       setCover(null);
+      // The session it was about is over: the next person must not read it (review-6w11 m-3).
+      setMoved(false);
       if (state.signOutReason === 'deletionUnconfirmed') void settleDeletion();
       // Ran out, or found signed out at start-up: the other tabs still show what they read earlier.
-      if (state.signOutReason === 'expired' || state.signOutReason === 'deletionUnconfirmed' || state.signOutReason === null) tellOtherTabs('changed');
+      if (state.signOutReason === 'expired' || state.signOutReason === 'deletionUnconfirmed' || state.signOutReason === 'deletionElsewhere' || state.signOutReason === null) tellOtherTabs('changed');
     });
     // Web build: some request was answered 401. Cover the page and ask (rules in lib/session.ts).
     const unwatch = session.onDoubt(() => void recheck(true));
@@ -134,6 +136,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (online && shownCover.current === 'unavailable') void recheck(true);
     });
     const unlisten = onTabNews((news) => {
+      if (news === 'deleting' || news === 'kept') {
+        session.deletionElsewhere = news === 'deleting';
+        return;
+      }
+      // Somebody may be signing in: a "Sign out of this browser" on its way must not reach their session.
+      if (news === 'changed') session.stopLeaving();
       if (session.getState().status === 'restoring') {
         missed = true;
         return;

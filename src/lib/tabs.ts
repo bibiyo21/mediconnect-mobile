@@ -5,8 +5,8 @@ import { Platform } from 'react-native';
 
 const channel = Platform.OS === 'web' && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('mediconnect.session') : null;
 
-/** 'signedOut': someone signed out here. 'changed': ask the server who is signed in now. */
-export type TabNews = 'signedOut' | 'changed';
+/** 'signedOut': someone signed out here. 'changed': ask the server who is signed in now. 'deleting' / 'kept': a deletion was asked for here, or was refused. */
+export type TabNews = 'signedOut' | 'changed' | 'deleting' | 'kept';
 
 /** False: this browser cannot send its tabs a message, so a tab shown again is covered until the server answered. */
 export const canTellTabs = channel !== null;

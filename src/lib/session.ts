@@ -44,6 +44,8 @@ export type SignOutReason =
   | 'deletionRequested'
   /** A deletion was asked for and no answer arrived: signing in would cancel it, if the server has it. */
   | 'deletionUnconfirmed'
+  /** Web build: another tab asked for a deletion, and this one's session has ended: signing in would cancel it. */
+  | 'deletionElsewhere'
   /** Web build: the person went on without an answer to the session check. */
   | 'unverified'
   /** Web build: the person went on after the server refused this session (403). */
@@ -101,6 +103,14 @@ export class SessionManager {
   deletionReceipt: string | null = null;
   /** Web build: a write of this tab was refused or stopped over who is signed in (review-6m10 m-3). */
   refusedWrite = false;
+  /** Web build: writes still on their way to being sent (review-6w11 m-3). */
+  unsent = 0;
+  /** Web build: another tab of this browser has a deletion request open (review-6w11 m-2). */
+  deletionElsewhere = false;
+  /** Web build: the account a signed-out screen's "still signed in" is about, as far as it is known. */
+  openAccount: { id: string; name: string | null } | null = null;
+  /** "Sign out of this browser" on its way: aborted as soon as somebody may have signed in (review-6w11 m-1). */
+  private leaving: AbortController | null = null;
   private readonly listeners = new Set<Listener>();
 
   constructor(
@@ -118,6 +128,12 @@ export class SessionManager {
   get epoch(): number {
     return this.generation;
   }
+
+  startLeaving(): AbortController {
+    return (this.leaving = new AbortController());
+  }
+
+  stopLeaving = (): void => this.leaving?.abort();
 
   /** Web build: a request was answered 401, or 409 ACCOUNT_CHANGED, while this tab shows someone as signed in. */
   onDoubt = (listener: () => void): (() => void) => {
@@ -197,8 +213,11 @@ export class SessionManager {
 
   /** After login, registration or MFA verification. */
   async signIn(tokens: IssuedTokens | null): Promise<void> {
+    this.stopLeaving();
     this.newEpoch();
     this.deletionReceipt = null;
+    this.deletionElsewhere = false;
+    this.openAccount = null;
     if (this.mode === 'token' && tokens) {
       this.accessToken = tokens.access_token;
       this.stored = tokens.refresh_token ? { refreshToken: tokens.refresh_token, deviceId: tokens.device_id } : null;
@@ -211,6 +230,9 @@ export class SessionManager {
 
   /** Always ends up signed out. Resolves false when the stored token could not be deleted. */
   async signOut(reason: SignOutReason = 'user', detail?: string): Promise<boolean> {
+    // Who the screen that follows is about, before the new epoch forgets who this tab showed.
+    if (reason === 'unverified' || reason === 'refused') this.openAccount = this.account ? { id: this.account, name: null } : null;
+    if (reason === 'stillOpen') detail = this.openAccount?.name ?? undefined;
     this.newEpoch();
     this.accessToken = null;
     this.stored = null;
@@ -222,8 +244,9 @@ export class SessionManager {
         removed = false;
       }
     }
-    const unanswered = this.deletionReceipt !== null && (reason === 'expired' || reason === 'endedHere');
-    this.setState({ status: 'signedOut', signOutReason: unanswered ? 'deletionUnconfirmed' : reason, ...(detail ? { signOutDetail: detail } : {}) });
+    const ended = reason === 'expired' || reason === 'endedHere';
+    const warning = !ended ? null : this.deletionReceipt !== null ? 'deletionUnconfirmed' : this.deletionElsewhere ? 'deletionElsewhere' : null;
+    this.setState({ status: 'signedOut', signOutReason: warning ?? reason, ...(detail ? { signOutDetail: detail } : {}) });
     return removed;
   }
 

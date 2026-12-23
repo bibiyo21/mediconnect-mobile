@@ -5,7 +5,7 @@
 import { ApiError, ensureCsrfCookie, newIdempotencyKey, unwrap, type components } from '@mediconnect/api-client';
 import Constants from 'expo-constants';
 import { api, prepareWrites, session } from '@/lib/api';
-import { API_URL, LEGAL_VERSIONS, timeoutSignal } from '@/lib/config';
+import { API_URL, LEGAL_VERSIONS, REQUEST_TIMEOUT_MS, timeoutSignal } from '@/lib/config';
 import { deviceInfo } from '@/lib/device';
 import { tellOtherTabs } from '@/lib/tabs';
 import { isEmail, normalizeMobile } from '@/lib/validation';
@@ -268,12 +268,16 @@ export async function requestAccountDeletion(currentPassword: string): Promise<s
     /** Nothing was sent with this receipt before, so a refusal of any kind settles it. */
     const first = !session.deletionReceipt;
     const receipt = (session.deletionReceipt ??= newIdempotencyKey());
+    tellOtherTabs('deleting');
     try {
       scheduled = unwrap(await api.POST('/auth/account/deletion-request', { body: { current_password: currentPassword, receipt }, signal })).deletion_scheduled_for;
     } catch (error) {
       if (!noAnswer(error)) {
         // A repeat refused with 401 or 429 says nothing about the request before it; a wrong password (422) does.
-        if (first || (error as ApiError).status === 422) session.deletionReceipt = null;
+        if (first || (error as ApiError).status === 422) {
+          session.deletionReceipt = null;
+          tellOtherTabs('kept');
+        }
         throw error;
       }
       scheduled = await askDeletion(receipt).catch(() => null);
@@ -325,28 +329,74 @@ export async function signOut(): Promise<void> {
   await session.signOutAndRevoke(timeoutSignal());
 }
 
-/** Web build, from a signed-out screen: end whatever session this browser still holds. False when unconfirmed. */
-export async function signOutThisBrowser(): Promise<boolean> {
+/** 'dropped': somebody may have signed in meanwhile. 'otherSignedIn': the browser's session is not the one this screen is about. */
+export type LeftBrowser = 'done' | 'failed' | 'dropped' | 'otherSignedIn';
+
+/** Whose session an /auth/me answer is, and the name to show for it. */
+async function openAccount(response: Response): Promise<{ id: string; name: string | null }> {
+  const account = ((await response.json()) as { data: Account }).data;
+  const name = [account.profile?.first_name, account.profile?.last_name].filter(Boolean).join(' ');
+  return { id: account.id, name: name || account.email || null };
+}
+
+/**
+ * Web build: end the browser's session, from a signed-out screen or the refused cover. The sign-out names
+ * nobody, so it first asks whose session this is (review-6w11 m-1): it goes only while the server still refuses
+ * it, or while it is the same account the signed-out screen is about.
+ */
+export async function signOutThisBrowser(): Promise<LeftBrowser> {
+  const leaving = session.startLeaving();
+  const { signal } = leaving;
+  let late = false;
+  const limit = setTimeout(() => {
+    late = true;
+    leaving.abort();
+  }, REQUEST_TIMEOUT_MS);
+  const stopped = (): LeftBrowser => (late ? 'failed' : 'dropped');
   try {
-    const signal = timeoutSignal();
-    const asked = session.epoch;
-    // Not prepareWrites: an account the server refuses is never confirmed, and this request names none.
-    await ensureCsrfCookie(API_URL, (input, init) => fetch(input, { ...init, signal }));
-    if (session.epoch !== asked) return false;
-    const { response } = await api.POST('/auth/logout', { signal, fetch: session.endAnySession });
-    if (!response.ok && response.status !== 401) return false;
+    const who = await session.whoAmI(signal);
+    if (signal.aborted) return stopped();
+    if (who.ok) {
+      const found = await openAccount(who);
+      if (signal.aborted) return stopped();
+      const signedOut = session.getState().status === 'signedOut';
+      if (!signedOut) return 'otherSignedIn';
+      if (found.id !== session.openAccount?.id) {
+        session.openAccount = found;
+        await session.signOut('stillOpen');
+        return 'otherSignedIn';
+      }
+    } else if (who.status !== 401 && who.status !== 403) return 'failed';
+    // 401: there is no session left to end.
+    if (who.status !== 401) {
+      // Not prepareWrites: an account the server refuses is never confirmed, and this request names none.
+      await ensureCsrfCookie(API_URL, (input, init) => fetch(input, { ...init, signal }));
+      if (signal.aborted) return stopped();
+      const { response } = await api.POST('/auth/logout', { signal, fetch: session.endAnySession });
+      if (signal.aborted) return stopped();
+      if (!response.ok && response.status !== 401) return 'failed';
+    }
   } catch {
-    return false;
+    return signal.aborted ? stopped() : 'failed';
+  } finally {
+    clearTimeout(limit);
   }
   await session.signOut('endedHere');
   tellOtherTabs();
-  return true;
+  return 'done';
 }
 
 /** Web build, after "Sign in instead": what the server says about this browser now. */
 export async function checkOpenSession(): Promise<'open' | 'ended' | 'unanswered'> {
   try {
-    return (await fetchSessionAccountId()) === null ? 'ended' : 'open';
+    const response = await session.whoAmI(timeoutSignal());
+    if (response.status === 401) return 'ended';
+    if (!response.ok) return 'unanswered';
+    const found = await openAccount(response);
+    // Somebody else than before: a sign-out pressed for the earlier one stops here.
+    if (session.openAccount && session.openAccount.id !== found.id) session.stopLeaving();
+    session.openAccount = found;
+    return 'open';
   } catch {
     return 'unanswered';
   }

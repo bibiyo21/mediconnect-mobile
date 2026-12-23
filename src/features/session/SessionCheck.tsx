@@ -26,7 +26,7 @@ export function SessionCheck({ state, onRetry }: Props) {
           {state === 'refused' ? (
             <>
               <Notice tone="error" message="This account cannot be used in the app right now. You are still signed in on this browser." />
-              <SignOutBrowserButton />
+              <SignOutBrowserButton onOtherSignedIn={onRetry} />
             </>
           ) : (
             <Notice tone="error" message="We could not check your sign-in. You may still be signed in." />
