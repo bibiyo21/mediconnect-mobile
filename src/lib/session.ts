@@ -24,10 +24,14 @@
  *     A write waits for the running check (`accountConfirmed`, called by `prepareWrites`) and is stopped unless the
  *     account was confirmed. A check that fails covers the page. A tab shown again or a window focused starts one.
  *     Only the server can stop a write when nothing here started a check (a sign-in on another site address).
- *  7. Every request names the account the tab shows (`X-Account-Id`), except the check itself (GET /auth/me) and while
- *     no account is known. The server refuses another account's with 409 ACCOUNT_CHANGED, before it reads or writes;
+ *  7. Every request names the account the tab shows (`X-Account-Id`), except the check itself (`whoAmI`), "Sign out
+ *     of this browser" (`endAnySession`: it means whatever session the browser holds) and while no account is known. The server refuses another account's with 409 ACCOUNT_CHANGED, before it reads or writes;
  *     that is a doubt like rule 2, and the request is never sent again. Phones send no such header: their own bearer
  *     token names the account, nothing else can change it, and after a restart they do not know the id.
+ *
+ * ACCOUNT DELETION WITHOUT AN ANSWER (review-6m10 m-2, web and phones): signing in cancels a deletion, so while the
+ * receipt of an unanswered request is held here, an ended session never says "please sign in again". It is forgotten
+ * on the next sign-in, on an answer, or on reload. Memory only.
  */
 import { ApiError } from '@mediconnect/api-client';
 import { Platform } from 'react-native';
@@ -38,6 +42,8 @@ export type SignOutReason =
   | 'user'
   | 'expired'
   | 'deletionRequested'
+  /** A deletion was asked for and no answer arrived: signing in would cancel it, if the server has it. */
+  | 'deletionUnconfirmed'
   /** Web build: the person went on without an answer to the session check. */
   | 'unverified'
   /** Web build: the person went on after the server refused this session (403). */
@@ -91,6 +97,10 @@ export class SessionManager {
   private check: { done: Promise<void>; end: () => void } | null = null;
   /** Web build: the id of the account this tab shows, sent as `X-Account-Id` (rule 7). Null when not known. */
   account: string | null = null;
+  /** The receipt of a deletion request that has had no answer yet. */
+  deletionReceipt: string | null = null;
+  /** Web build: a write of this tab was refused or stopped over who is signed in (review-6m10 m-3). */
+  refusedWrite = false;
   private readonly listeners = new Set<Listener>();
 
   constructor(
@@ -141,6 +151,8 @@ export class SessionManager {
 
   /** Waits for a running check. False: who is signed in was not confirmed, so nothing may be written. */
   async accountConfirmed(): Promise<boolean> {
+    // A write held here is lost if the check finds another account, and the page starts over before it hears of it.
+    if (this.check && this.sureNo !== this.doubtNo) this.refusedWrite = true;
     while (this.check && this.sureNo !== this.doubtNo) await this.check.done;
     return this.sureNo === this.doubtNo;
   }
@@ -186,6 +198,7 @@ export class SessionManager {
   /** After login, registration or MFA verification. */
   async signIn(tokens: IssuedTokens | null): Promise<void> {
     this.newEpoch();
+    this.deletionReceipt = null;
     if (this.mode === 'token' && tokens) {
       this.accessToken = tokens.access_token;
       this.stored = tokens.refresh_token ? { refreshToken: tokens.refresh_token, deviceId: tokens.device_id } : null;
@@ -209,7 +222,8 @@ export class SessionManager {
         removed = false;
       }
     }
-    this.setState({ status: 'signedOut', signOutReason: reason, ...(detail ? { signOutDetail: detail } : {}) });
+    const unanswered = this.deletionReceipt !== null && (reason === 'expired' || reason === 'endedHere');
+    this.setState({ status: 'signedOut', signOutReason: unanswered ? 'deletionUnconfirmed' : reason, ...(detail ? { signOutDetail: detail } : {}) });
     return removed;
   }
 
@@ -217,6 +231,7 @@ export class SessionManager {
   private newEpoch(): void {
     this.generation += 1;
     this.account = null;
+    this.refusedWrite = false;
     this.sureNo = this.doubtNo;
     this.endCheck();
   }
@@ -278,13 +293,18 @@ export class SessionManager {
    * fetch for the API client: adds the bearer token, and on a 401 refreshes
    * once (shared by all concurrent callers) and retries the request once.
    */
-  fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => this.send(input, init, true);
+
+  /** Web build, rule 7: the sign-out that ends whatever session this browser holds names no account. */
+  endAnySession = (input: Request): Promise<Response> => this.send(input, undefined, false);
+
+  private send = async (input: RequestInfo | URL, init: RequestInit | undefined, named: boolean): Promise<Response> => {
     const request = input instanceof Request && !init ? input : new Request(input, init);
     if (this.mode === 'cookie') {
       const generation = this.generation;
-      if (this.account && !isSessionCheck(request)) request.headers.set('X-Account-Id', this.account);
+      if (named && this.account) request.headers.set('X-Account-Id', this.account);
       const response = await this.baseFetch(request);
-      if (response.status === 409 || (response.status === 401 && !isAuthEndpoint(request.url) && !isSignOut(request.url))) await this.doubt(response, generation);
+      if (response.status === 409 || (response.status === 401 && !isAuthEndpoint(request.url) && !isSignOut(request.url))) await this.doubt(response, request.method, generation);
       return this.ours(response, request.url, generation);
     }
 
@@ -314,7 +334,7 @@ export class SessionManager {
   }
 
   /** Web build, rules 2 to 4 and 7 above. */
-  private async doubt(response: Response, generation: number): Promise<void> {
+  private async doubt(response: Response, method: string, generation: number): Promise<void> {
     let code: unknown;
     try {
       code = ((await response.clone().json()) as { code?: unknown }).code;
@@ -324,6 +344,7 @@ export class SessionManager {
     // Most 409s are ordinary conflicts.
     if (response.status === 409 && code !== 'ACCOUNT_CHANGED') return;
     if (code === 'STEP_UP_REQUIRED' || generation !== this.generation || this.state.status !== 'signedIn') return;
+    if (response.status === 409 && method !== 'GET') this.refusedWrite = true;
     this.doubts.forEach((ask) => ask());
   }
 
@@ -414,18 +435,13 @@ export class SessionManager {
 }
 
 /** A 401, so reads are not retried. */
-export function signInChanged(): ApiError {
-  return new ApiError(401, { code: 'SIGN_IN_CHANGED', message: 'Who is signed in changed, so this was stopped.' });
+export function signInChanged(message = 'Who is signed in changed, so this was stopped.'): ApiError {
+  return new ApiError(401, { code: 'SIGN_IN_CHANGED', message });
 }
 
 /** Nothing of these is stored, and their callers act on them even when another 401 ended the session first. */
 function keepsItsAnswer(url: string): boolean {
   return /\/auth\/(logout|account\/deletion-request|account\/deletion-status)$/.test(new URL(url).pathname);
-}
-
-/** Protected like any other, so naming an account would stop it from ever learning who is signed in now. */
-function isSessionCheck(request: Request): boolean {
-  return request.method === 'GET' && new URL(request.url).pathname.endsWith('/auth/me');
 }
 
 /** A 401 to a sign-out means there is nothing left to end; the caller says so itself. */

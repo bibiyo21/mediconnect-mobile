@@ -28,6 +28,10 @@ export async function prepareWrites(signal?: AbortSignal): Promise<void> {
     await ensureCsrfCookie(API_URL, signal ? (input, init) => fetch(input, { ...init, signal }) : undefined);
     const confirmed = await session.accountConfirmed();
     // Signed out, in, or in doubt: the write that follows could be sent as the next person.
-    if (!confirmed || session.epoch !== asked) throw signInChanged();
+    if (session.epoch !== asked) throw signInChanged();
+    if (!confirmed) {
+      session.refusedWrite = true;
+      throw signInChanged('We could not confirm who is signed in, so nothing was sent.');
+    }
   }
 }

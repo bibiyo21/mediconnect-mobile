@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { StyleSheet, Text } from 'react-native';
 import { z } from 'zod';
@@ -27,10 +27,10 @@ export default function DeleteAccount() {
   const [formError, setFormError] = useState<string | null>(null);
   const { control, handleSubmit, setError, formState } = useForm<Form>({ resolver: zodResolver(schema), defaultValues: { understood: false, current_password: '' } });
 
-  const pending = useRef<{ receipt?: string }>({});
-
   const request = useMutation({
-    mutationFn: (values: Form) => requestAccountDeletion(values.current_password, pending.current),
+    mutationFn: (values: Form) => requestAccountDeletion(values.current_password),
+    // The request, password included, is dropped from memory when the screen is left.
+    gcTime: 0,
     // On success the session ends and the welcome screen shows the deletion date.
     onError: (error) =>
       setFormError(error instanceof DeletionUnconfirmed ? UNCONFIRMED : applyServerErrors(error, setError, { current_password: 'current_password', account: 'understood' })),

@@ -1,11 +1,15 @@
 import { onlineManager } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Modal, Platform, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Button, Notice } from '@/components/ui';
 import { session } from '@/lib/api';
+import { MOVED_ACCOUNT, markMoved, takeMoved } from '@/lib/movedFlag';
 import { queryClient } from '@/lib/queryClient';
 import { canTellTabs, onTabNews, tellOtherTabs } from '@/lib/tabs';
+import { size, space } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
-import { checkOpenSession, hasCookieSession, recheckCookieSession } from '@/features/auth/api';
+import { checkOpenSession, hasCookieSession, recheckCookieSession, settleDeletion } from '@/features/auth/api';
 import { SessionCheck } from './SessionCheck';
 import { useSession } from './useSession';
 
@@ -21,6 +25,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // A browser that cannot send its tabs a message hides the page while it asks who is signed in.
   const [cover, setCover] = useState<'loading' | 'unavailable' | 'refused' | null>(null);
   const { colors } = useTheme();
+  /** Said once, after the page started over for another account. */
+  const [moved, setMoved] = useState(() => Platform.OS === 'web' && takeMoved());
   /** The check on its way, if any (rule 5). `again`: something was doubted after it was sent. */
   const running = useRef<{ again: boolean; hide: boolean } | null>(null);
   const shownCover = useRef(cover);
@@ -72,10 +78,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     if (found === 'ended') await session.signOut('expired');
     // Another person's session: start over, so nothing of the previous one stays in memory.
-    else if (found === 'otherAccount') window.location.reload();
-    else if (found === 'refused') setCover('refused');
+    else if (found === 'otherAccount') {
+      if (session.refusedWrite) markMoved();
+      window.location.reload();
+    } else if (found === 'refused') setCover('refused');
     // Without an answer the account is not confirmed: cover, so nothing is read or typed under a doubt.
-    else setCover(found === 'unanswered' ? 'unavailable' : null);
+    else {
+      // The same person after all: no action of theirs was lost to another account.
+      if (found === 'unchanged') session.refusedWrite = false;
+      setCover(found === 'unanswered' ? 'unavailable' : null);
+    }
     // After the sign-out or reload above, so a waiting write sees it.
     session.endCheck();
   };
@@ -87,8 +99,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (state.status !== 'signedOut') return;
       queryClient.clear();
       setCover(null);
+      if (state.signOutReason === 'deletionUnconfirmed') void settleDeletion();
       // Ran out, or found signed out at start-up: the other tabs still show what they read earlier.
-      if (state.signOutReason === 'expired' || state.signOutReason === null) tellOtherTabs('changed');
+      if (state.signOutReason === 'expired' || state.signOutReason === 'deletionUnconfirmed' || state.signOutReason === null) tellOtherTabs('changed');
     });
     // Web build: some request was answered 401. Cover the page and ask (rules in lib/session.ts).
     const unwatch = session.onDoubt(() => void recheck(true));
@@ -148,6 +161,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <>
+      {moved ? (
+        <SafeAreaView edges={['top']} style={{ backgroundColor: colors.background }}>
+          <View style={{ width: '100%', maxWidth: size.contentMax, alignSelf: 'center', gap: space[2], padding: space[4] }}>
+            <Notice tone="error" message={MOVED_ACCOUNT} />
+            <Button label="Dismiss" variant="secondary" onPress={() => setMoved(false)} />
+          </View>
+        </SafeAreaView>
+      ) : null}
       {children}
       {cover ? (
         <Modal visible transparent>

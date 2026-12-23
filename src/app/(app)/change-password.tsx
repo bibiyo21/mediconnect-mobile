@@ -1,10 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Controller, useForm } from 'react-hook-form';
+import { View } from 'react-native';
 import { Button, Notice, Screen, TextField } from '@/components/ui';
 import { changePassword, noAnswer } from '@/features/auth/api';
+import { focusElement } from '@/features/hmo/focus';
 import { useOffline } from '@/features/presence/hooks';
 import { applyServerErrors } from '@/lib/forms';
 import { changePasswordSchema, type ChangePasswordForm } from '@/lib/validation';
@@ -26,6 +28,11 @@ export default function ChangePassword() {
   const offline = useOffline();
   const [formError, setFormError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const resultRef = useRef<ComponentRef<typeof View>>(null);
+  // The form that had focus is gone: move it to what happened.
+  useEffect(() => {
+    if (done) focusElement(resultRef.current);
+  }, [done]);
   const { control, handleSubmit, setError, reset, formState } = useForm<ChangePasswordForm>({ resolver: zodResolver(changePasswordSchema), defaultValues: EMPTY });
 
   const change = useMutation({
@@ -55,7 +62,9 @@ export default function ChangePassword() {
   if (done) {
     return (
       <Screen title="Change password">
-        <Notice tone="success" message="Your password was changed. Your other devices were signed out." />
+        <View ref={resultRef} role="alert" accessible tabIndex={-1}>
+          <Notice tone="success" message="Your password was changed. Your other devices were signed out." />
+        </View>
         <Button label="Back to account" onPress={back} />
       </Screen>
     );

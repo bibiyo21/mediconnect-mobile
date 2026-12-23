@@ -2,13 +2,12 @@
  * Auth calls, all against endpoints that exist in the backend contract
  * (openapi/openapi.json). Nothing here invents an endpoint.
  */
-import { ApiError, ensureCsrfCookie, unwrap, type components } from '@mediconnect/api-client';
+import { ApiError, ensureCsrfCookie, newIdempotencyKey, unwrap, type components } from '@mediconnect/api-client';
 import Constants from 'expo-constants';
 import { api, prepareWrites, session } from '@/lib/api';
 import { API_URL, LEGAL_VERSIONS, timeoutSignal } from '@/lib/config';
 import { deviceInfo } from '@/lib/device';
 import { tellOtherTabs } from '@/lib/tabs';
-import { newUuid } from '@/lib/uuid';
 import { isEmail, normalizeMobile } from '@/lib/validation';
 
 export type Account = components['schemas']['AccountResource'];
@@ -52,8 +51,6 @@ export async function endLimitedSession(accessToken: string | null = null): Prom
     return false;
   }
 }
-
-/** Web build: whose cookie session this tab is showing. */
 
 async function completeSignIn(data: SignedIn): Promise<SignInResult> {
   if (data.mfa.setup_required) {
@@ -232,8 +229,15 @@ export function noAnswer(error: unknown): boolean {
 
 /** Signed-in change of password. Other devices are signed out; this one stays. */
 export async function changePassword(body: components['schemas']['ChangePasswordRequest']): Promise<void> {
-  await prepareWrites();
-  unwrap(await api.POST('/auth/change-password', { body }));
+  const signal = timeoutSignal();
+  try {
+    await prepareWrites(signal);
+  } catch (error) {
+    // Nothing has left yet, so this is not "may or may not have changed".
+    if (error instanceof ApiError && error.status < 500) throw error;
+    throw new ApiError(0, { code: 'NOT_SENT', message: 'We could not reach MediConnect, so nothing was sent. Check your connection and try again.' });
+  }
+  unwrap(await api.POST('/auth/change-password', { body, signal }));
 }
 
 /** Neither the deletion request nor the question about it got a usable answer. */
@@ -251,34 +255,54 @@ async function askDeletion(receipt: string): Promise<string | null> {
 /**
  * Requests account deletion (D-38). The server signs out every device at
  * once; locally the session ends with the deletion date to show on sign-in.
- * `pending` keeps the receipt of a request that got no answer (memory only, gone with the screen): the server is asked
+ * The session module keeps the receipt of a request that got no answer: the server is asked
  * about it, because signing in to look would cancel the deletion.
  */
-export async function requestAccountDeletion(currentPassword: string, pending: { receipt?: string } = {}): Promise<string> {
+export async function requestAccountDeletion(currentPassword: string): Promise<string> {
   let asked = session.epoch;
-  let scheduled = pending.receipt ? await askDeletion(pending.receipt).catch(() => null) : null;
+  let scheduled = session.deletionReceipt ? await askDeletion(session.deletionReceipt).catch(() => null) : null;
   if (!scheduled) {
-    await prepareWrites();
+    const signal = timeoutSignal();
+    await prepareWrites(signal);
     asked = session.epoch;
-    const receipt = (pending.receipt ??= newUuid());
+    /** Nothing was sent with this receipt before, so a refusal of any kind settles it. */
+    const first = !session.deletionReceipt;
+    const receipt = (session.deletionReceipt ??= newIdempotencyKey());
     try {
-      scheduled = unwrap(await api.POST('/auth/account/deletion-request', { body: { current_password: currentPassword, receipt } })).deletion_scheduled_for;
+      scheduled = unwrap(await api.POST('/auth/account/deletion-request', { body: { current_password: currentPassword, receipt }, signal })).deletion_scheduled_for;
     } catch (error) {
       if (!noAnswer(error)) {
-        pending.receipt = undefined;
+        // A repeat refused with 401 or 429 says nothing about the request before it; a wrong password (422) does.
+        if (first || (error as ApiError).status === 422) session.deletionReceipt = null;
         throw error;
       }
       scheduled = await askDeletion(receipt).catch(() => null);
       if (!scheduled) throw new DeletionUnconfirmed();
     }
   }
-  pending.receipt = undefined;
+  session.deletionReceipt = null;
   // Someone else signed in meanwhile: this answer must not end their session.
   if (session.epoch !== asked && session.getState().status === 'signedIn') return scheduled;
   await session.signOut('deletionRequested', scheduled);
   // Not "signed out": if the answer is late, the browser's cookie may be someone else's by now. They ask the server.
   tellOtherTabs('changed');
   return scheduled;
+}
+
+/** The session ended with a deletion unanswered: ask once. Without an answer the warning stays. */
+export async function settleDeletion(): Promise<void> {
+  const receipt = session.deletionReceipt;
+  if (!receipt) return;
+  const asked = session.epoch;
+  let scheduled: string | null;
+  try {
+    scheduled = await askDeletion(receipt);
+  } catch {
+    return;
+  }
+  if (session.deletionReceipt !== receipt || session.epoch !== asked) return;
+  session.deletionReceipt = null;
+  if (scheduled) await session.signOut('deletionRequested', scheduled);
 }
 
 /**
@@ -303,7 +327,17 @@ export async function signOut(): Promise<void> {
 
 /** Web build, from a signed-out screen: end whatever session this browser still holds. False when unconfirmed. */
 export async function signOutThisBrowser(): Promise<boolean> {
-  if (!(await endLimitedSession())) return false;
+  try {
+    const signal = timeoutSignal();
+    const asked = session.epoch;
+    // Not prepareWrites: an account the server refuses is never confirmed, and this request names none.
+    await ensureCsrfCookie(API_URL, (input, init) => fetch(input, { ...init, signal }));
+    if (session.epoch !== asked) return false;
+    const { response } = await api.POST('/auth/logout', { signal, fetch: session.endAnySession });
+    if (!response.ok && response.status !== 401) return false;
+  } catch {
+    return false;
+  }
   await session.signOut('endedHere');
   tellOtherTabs();
   return true;

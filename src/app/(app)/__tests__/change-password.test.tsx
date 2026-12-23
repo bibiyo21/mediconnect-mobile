@@ -1,8 +1,8 @@
 /** Signed-in change of password. Synthetic data only. */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
-import { View } from 'react-native';
-import { api } from '@/lib/api';
+import { AccessibilityInfo, View } from 'react-native';
+import { api, prepareWrites } from '@/lib/api';
 import ChangePassword from '../change-password';
 
 let mockOffline = false;
@@ -30,7 +30,8 @@ const fill = async (current = 'old-password-1', next = 'new-password-2') => {
   await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Change password' })); });
 };
 
-const open = async () => { await render(<QueryClientProvider client={new QueryClient()}><View><ChangePassword /></View></QueryClientProvider>); };
+let client: QueryClient;
+const open = async () => { client = new QueryClient(); await render(<QueryClientProvider client={client}><View><ChangePassword /></View></QueryClientProvider>); };
 
 beforeEach(async () => {
   jest.clearAllMocks();
@@ -43,7 +44,7 @@ it('sends the three fields and says other devices were signed out', async () => 
   post.mockResolvedValue(respond(200));
   await fill();
   expect(await screen.findByText('Your password was changed. Your other devices were signed out.')).toBeTruthy();
-  expect(post.mock.calls[0]).toEqual(['/auth/change-password', { body: { current_password: 'old-password-1', password: 'new-password-2', password_confirmation: 'new-password-2' } }]);
+  expect(post.mock.calls[0]).toEqual(['/auth/change-password', { body: { current_password: 'old-password-1', password: 'new-password-2', password_confirmation: 'new-password-2' }, signal: expect.any(AbortSignal) }]);
 });
 
 it('refuses the password in use before sending', async () => {
@@ -76,4 +77,32 @@ it('offline: says so and sends nothing', async () => {
   await fill();
   expect(screen.getByText(/You are offline/)).toBeTruthy();
   expect(post).not.toHaveBeenCalled();
+});
+
+it('review-6m10 n-2: when the CSRF cookie cannot be fetched, it says nothing was sent', async () => {
+  jest.mocked(prepareWrites).mockRejectedValueOnce(new TypeError('offline'));
+  await fill();
+  expect(await screen.findByText(/nothing was sent/)).toBeTruthy();
+  expect(screen.queryByText(/may or may not have changed/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('review-6m10 n-4: the result is an alert and takes the focus', async () => {
+  const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
+  post.mockResolvedValue(respond(200));
+  await fill();
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(focus).toHaveBeenCalledTimes(1);
+  focus.mockRestore();
+});
+
+it('review-6m10 m-4: the passwords leave memory with the screen, and the device list is read again', async () => {
+  const invalidate = jest.spyOn(client, 'invalidateQueries');
+  post.mockResolvedValue(respond(200));
+  await fill();
+  await screen.findByText(/Your password was changed/);
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['devices'] });
+  await cleanup();
+  await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(client.getMutationCache().getAll()).toEqual([]);
 });

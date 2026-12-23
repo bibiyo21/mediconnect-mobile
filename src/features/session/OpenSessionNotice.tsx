@@ -32,6 +32,9 @@ export function SignOutBrowserButton() {
 
 /** On the signed-out screens: what a sign-out could not finish, or an earlier account that may still open. */
 export function OpenSessionNotice({ reason }: { reason: SignOutReason }) {
+  if (reason === 'deletionUnconfirmed') {
+    return <Notice tone="warning" message="We could not confirm that your deletion request was received. Check your email or messages before you sign in again: signing in cancels a deletion." />;
+  }
   if (reason === 'endedHere') return <Notice tone="success" message="You are signed out of this browser." />;
   if (reason === 'unconfirmed') {
     return <Notice tone="warning" message="You are signed out on this phone. We could not tell our server. You can end this device under Signed-in devices the next time you sign in." />;

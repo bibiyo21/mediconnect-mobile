@@ -482,3 +482,15 @@ it('6M-8 m-4: cancel is disabled offline and hidden beside another open action',
   await show(visit(), { blocked: true });
   expect(screen.queryByRole('button', { name: CANCEL })).toBeNull();
 });
+
+it('review-6m10 m-4: a dead payment does not settle a lost start', async () => {
+  await show();
+  mocked.startPayment.mockImplementation(async () => {
+    // The read after it still shows an earlier, failed attempt.
+    mocked.fetchPayment.mockResolvedValue(payment({ status: 'FAILED', next_action: null }));
+    throw new TypeError('network');
+  });
+  await press('GCash', 'radio');
+  await press(PAY);
+  expect(screen.getByText(PAY_UNKNOWN)).toBeTruthy();
+});
