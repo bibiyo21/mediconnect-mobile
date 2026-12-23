@@ -51,6 +51,20 @@ test.describe('doctor profile entry', () => {
     await expect(page.getByRole('button', JOIN_BUTTON)).toHaveCount(0);
   });
 
+  test('asks no join preview for an appointment-only service', async ({ page }) => {
+    const fx = await mockPatientWalkIn(page);
+    await page.route(/\/api\/v1\/doctors\/[^/]+\/services$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, meta: {}, message: null, data: [
+      { id: 'ps1', name: 'Consultation', consultation_type: 'IN_PERSON', clinic_location_id: 'loc1', location_name: 'Makati branch', clinic_service_id: null, is_follow_up: false, duration_minutes: 20, buffer_minutes: 5, fee: { amount: 65000, currency: 'PHP', formatted: '₱650.00' }, is_hmo_eligible: false, status: 'ACTIVE', accepts_walk_ins: false, effective_from: '2026-11-19T02:00:00Z', effective_until: null },
+    ] }) }));
+    await page.goto(DOCTOR_PAGE);
+    await expect(page.getByRole('button', { name: 'Book a visit' })).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText('Consultation · 20 min')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('button', JOIN_BUTTON)).toHaveCount(0);
+    expect(count(fx, 'GET /walk-ins/join-preview')).toBe(0);
+    await clean(page);
+  });
+
   test('opens the join screen', async ({ page }) => {
     await mockPatientWalkIn(page);
     await page.goto(DOCTOR_PAGE);

@@ -47,7 +47,7 @@ export default function DirectoryDoctor() {
         <Card key={l.clinic_location_id} title={l.clinic_name}>
           <Text style={styles.meta}>{l.location_name}, {l.city}</Text>
           <Services items={all.filter((s) => s.clinic_location_id === l.clinic_location_id)} />
-          {all.filter((s) => s.clinic_location_id === l.clinic_location_id && s.consultation_type === 'IN_PERSON').map((s) => <JoinWalkIn key={s.id} service={s} />)}
+          {all.filter((s) => s.clinic_location_id === l.clinic_location_id && s.consultation_type === 'IN_PERSON' && s.accepts_walk_ins).map((s) => <JoinWalkIn key={s.id} service={s} />)}
           <LinkButton label={`About ${l.clinic_name}`} onPress={() => router.push(`/directory/clinic/${l.clinic_id}`)} />
         </Card>
       ))}
@@ -126,7 +126,7 @@ function OpenTimes({ doctorId, places }: { doctorId: string; places: { key: stri
 }
 
 /**
- * A "Join walk-in queue" entry for one in-person service, shown only when the server says the app may register for it
+ * A "Join walk-in queue" entry for one walk-in service (the list's `accepts_walk_ins`; no preview is asked for the others), shown only when the server says the app may register for it
  * now. Any other answer (not a walk-in service, closed, not started) shows nothing here: the join screen explains a
  * refusal if the patient reaches it by a link.
  */

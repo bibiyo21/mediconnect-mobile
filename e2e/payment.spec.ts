@@ -17,7 +17,7 @@ const detail = (over: object = {}) => ({
 });
 const payment = (over: object = {}) => ({
   id: 'p1', payable_type: 'APPOINTMENT', payable_id: 'ap1', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PENDING', appointment_status: 'PENDING_PAYMENT',
-  expires_at: later(), paid_at: null, under_review: false, next_action: { type: 'REDIRECT', url: PAY_PAGE }, refund: null, ...over,
+  expires_at: later(), paid_at: null, under_review: false, can_start_payment: false, next_action: { type: 'REDIRECT', url: PAY_PAGE }, refund: null, ...over,
 });
 
 interface State {
@@ -109,7 +109,7 @@ test('an unanswered start is retried with the same key, then a failed payment ca
   state.start = (route) => {
     calls++;
     if (calls === 1) return route.abort();
-    state.payment = calls === 2 ? payment({ status: 'FAILED', next_action: null as never }) : payment();
+    state.payment = calls === 2 ? payment({ status: 'FAILED', next_action: null as never, can_start_payment: true }) : payment();
     return route.fulfill(reply(state.payment, 201));
   };
   await open(page);
@@ -134,7 +134,7 @@ for (const scheme of ['light', 'dark'] as const) {
     const cancels: (string | undefined)[] = [];
     await page.route(/\/api\/v1\/payments\/p1\/cancel$/, (route) => {
       cancels.push(route.request().headers()['idempotency-key']);
-      state.payment = payment({ status: 'CANCELLED', next_action: null as never });
+      state.payment = payment({ status: 'CANCELLED', next_action: null as never, can_start_payment: true });
       return route.fulfill(reply(state.payment));
     });
     await open(page);
@@ -193,6 +193,32 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto('/payments/return');
     await expect(page.getByText(/Do not pay again until you can see your payment/)).toBeVisible({ timeout: 45_000 });
     await expect(page.getByText(/We found no payment/)).toHaveCount(0);
+    await check(page);
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`${scheme}: after cancelled money was returned, a new payment is offered when the server allows it`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await mockPay(page, { payment: payment({ status: 'REFUNDED', next_action: null as never, can_start_payment: true, refund: { status: 'SUCCEEDED', reason_code: 'PAYMENT_CANCELLED_BY_PAYER', amount: { amount: 65000, currency: 'PHP' } } as never }) });
+    await open(page);
+    await expect(page.getByText(/It was returned in full.*Your visit is not confirmed\./)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue to pay ₱650.00' })).toBeVisible();
+    await check(page);
+  });
+
+  test(`${scheme}: a cancel with no answer holds back the payment page until the patient goes on`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await mockPay(page, { payment: payment() });
+    await page.route(/\/api\/v1\/payments\/p1\/cancel$/, (route) => route.abort());
+    await open(page);
+    await page.getByRole('button', { name: 'Cancel payment to use another method' }).click();
+    await page.getByRole('button', { name: 'Yes, cancel the payment' }).click();
+    await expect(page.getByText(/money paid for it may be returned/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open payment page' })).toHaveCount(0);
+    await check(page);
+    await page.getByRole('button', { name: 'Continue with this payment' }).click();
+    await expect(page.getByRole('button', { name: 'Open payment page' })).toBeVisible();
     await check(page);
   });
 }

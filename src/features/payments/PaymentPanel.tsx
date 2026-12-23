@@ -20,7 +20,7 @@ import { userMessage } from '@/lib/errors';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 import { cancelPayment, fetchPayment, startPayment, type Payment, type PaymentMethod } from './api';
-import { CANCEL_REFUSALS, CANCEL_UNKNOWN, isDead, isOpen, METHODS, outcome, PAY_REFUSALS, PAY_UNAVAILABLE, PAY_UNKNOWN, safeLink } from './copy';
+import { CANCEL_PENDING, CANCEL_REFUSALS, CANCEL_UNKNOWN, GIVEN_UP, goingBack, isDead, isOpen, METHODS, outcome, PAY_REFUSALS, PAY_UNAVAILABLE, PAY_UNKNOWN, safeLink } from './copy';
 
 /** The server asks the provider again at most every 10 seconds. After about 10 minutes (failed reads count) the patient checks by hand. */
 export const POLL_MS = 12_000;
@@ -60,6 +60,10 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
   const [started, setStarted] = useState(0);
   // The payment the patient asked to cancel; cancelling takes a second press.
   const [cancelling, setCancelling] = useState<string | null>(null);
+  // A cancel that got no answer still counts on the server until the payment is gone on with (POST /payments).
+  const [cancelUnsure, setCancelUnsure] = useState<string | null>(null);
+  // The server accepted this visit's cancel: late money for it goes back, whatever status the payment closed with.
+  const [gaveUp, setGaveUp] = useState<string | null>(null);
   const confirmRef = useRef<ComponentRef<typeof View>>(null);
   const cancelRef = useRef<ComponentRef<typeof View>>(null);
   // "Keep the payment" removes itself: focus returns to the button that opened the question.
@@ -75,7 +79,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
       if (found) keys.current = new IntentKeys();
       if (found) {
         // Open, paid or under review settles a start that went unanswered; a dead payment may be the earlier one.
-        const startSettled = !isDead(found) || found.under_review;
+        const startSettled = !(isDead(found) || goingBack(found)) || found.under_review;
         if (startSettled) setUnknown(false);
         setNote((n) => ((startSettled && n?.text === PAY_UNKNOWN) || (!isOpen(found) && n?.text === CANCEL_UNKNOWN) ? null : n));
       }
@@ -156,6 +160,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
       const made = await startPayment(visit.id, chosen, keys.current.keyFor(intent));
       keys.current.settle(intent, false);
       setUnknown(false);
+      setCancelUnsure(null);
       // An older read on the way must not overwrite this answer.
       await queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData(queryKey, made);
@@ -202,6 +207,8 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
       // A new payment needs a new choice and a new press.
       setMethod(null);
       setUnknown(false);
+      setCancelUnsure(null);
+      setGaveUp(target.id);
       await queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData(queryKey, done);
       setStarted((n) => n + 1);
@@ -213,6 +220,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
       else if (code && CANCEL_REFUSALS[code]) say('error', CANCEL_REFUSALS[code]);
       else if (inDoubt(error)) say('error', CANCEL_UNKNOWN);
       else say('error', userMessage(error));
+      if (inDoubt(error)) setCancelUnsure(target.id);
       void refetch();
       await reload();
     } finally {
@@ -253,19 +261,22 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
     );
   }
 
-  const link = payment && open && unpaid && canPay ? safeLink(payment.next_action) : null;
+  const unsure = open && payment?.id === cancelUnsure;
+  const link = payment && open && !unsure && unpaid && canPay ? safeLink(payment.next_action) : null;
   // The server gave a link we will not open: asking again returns the same one.
-  const refused = open && unpaid && canPay && !link && !!payment?.next_action?.url && payment.next_action.type !== 'NONE';
-  const startable = payment === null || (isDead(payment) && !payment.under_review);
-  const canStart = unpaid && canPay && startable;
-  const deadline = !unpaid ? null : payment && open ? payment.expires_at : startable ? visit.hold_expires_at : null;
+  const refused = !unsure && open && unpaid && canPay && !link && !!payment?.next_action?.url && payment.next_action.type !== 'NONE';
+  // Nothing is open or kept: no payment, or one that ended without money or whose money is going back.
+  const ended = payment === null || ((isDead(payment) || goingBack(payment)) && !payment.under_review);
+  // Whether a new payment can follow this one is the server's answer (can_start_payment), never worked out from its status.
+  const canStart = unpaid && canPay && (payment === null || payment.can_start_payment === true);
+  const deadline = !unpaid ? null : payment && open ? payment.expires_at : ended ? visit.hold_expires_at : null;
   // The server's clock where its `Date` header can be read; the web build across origins cannot.
   const skew = payment?.skew ?? visit.skew ?? 0;
   // The clock only words this; the server's `pay` action is what allows or refuses a payment.
   const holdPassed = visit.hold_expires_at !== null && Date.parse(visit.hold_expires_at) <= now + skew;
-  const bookAgain = startable && !canPay && (visit.status === 'EXPIRED' || (unpaid && holdPassed));
-  const unavailable = unpaid && !canPay && !open && startable && !holdPassed;
-  const amount = fee(payment && !isDead(payment) ? payment.amount : visit.fee);
+  const bookAgain = ended && !canPay && (visit.status === 'EXPIRED' || (unpaid && holdPassed));
+  const unavailable = unpaid && !canPay && !open && ended && !holdPassed;
+  const amount = fee(payment && !ended ? payment.amount : visit.fee);
 
   return (
     <Card title="Payment">
@@ -276,11 +287,13 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
         </View>
       ) : null}
       {deadline ? <TimeLeft until={deadline} skew={skew} onPassed={() => { setNow(Date.now()); void refetch(); void reload(); }} /> : null}
+      {payment && !open && payment.id === gaveUp && !payment.refund ? <Notice tone="info" message={GIVEN_UP} /> : null}
       {unavailable ? <Notice tone="warning" message={PAY_UNAVAILABLE} /> : null}
 
       {open && payment ? (
         <>
           {link ? <Text style={styles.body}>{`Pay on the payment provider's page, then come back to the app. Opening or closing that page does not confirm anything. If you closed it without paying, you can open it again until the payment ends.${Platform.OS === 'web' ? ' If nothing opens, allow pop-ups.' : ''}`}</Text> : null}
+          {unsure ? <Notice tone="warning" message={CANCEL_PENDING} /> : null}
           {refused ? <Notice tone="warning" message="We cannot open this payment link here. Contact the clinic." /> : null}
           {unpaid && !canPay ? <Notice tone="warning" message="We cannot offer a payment page for this visit right now. Contact the clinic." /> : null}
           {!unpaid ? <Notice tone="warning" message="This visit is no longer waiting for payment. Do not pay on the provider's page. If you already paid, contact the clinic." /> : null}
@@ -317,7 +330,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
       ) : null}
       {link && !blocked && cancelling !== payment?.id ? <Button label="Open payment page" disabled={offline} onPress={() => void openPage(link)} /> : null}
       {open && payment && !link && !refused && unpaid && canPay && !blocked ? (
-        <Button label="Get the payment link again" variant="secondary" loading={busy} disabled={offline} onPress={() => void start(payment.method)} />
+        <Button label={unsure ? 'Continue with this payment' : 'Get the payment link again'} variant="secondary" loading={busy} disabled={offline} onPress={() => void start(payment.method)} />
       ) : null}
       {open || payment?.refund || payment?.under_review ? <Button label="Check payment status" variant="secondary" loading={read.isRefetching} disabled={offline} onPress={check} /> : null}
       {open && payment && !blocked ? (

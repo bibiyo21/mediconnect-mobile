@@ -14,6 +14,12 @@ export const isOpen = (p: Payment) => ['INITIATED', 'PENDING', 'AUTHORIZED'].inc
 /** Ended without money: another try may be made. */
 export const isDead = (p: Payment) => ['FAILED', 'EXPIRED', 'CANCELLED'].includes(p.status);
 
+/** Money that was received and is not kept for the visit: the server ranks such a payment below an open one. */
+export const goingBack = (p: Payment) => !!p.refund && !['PATIENT_CANCELLATION', 'DOCTOR_CANCELLATION'].includes(p.refund.reason_code);
+
+export const GIVEN_UP = 'If money for the payment you cancelled still arrives, it is returned in full.';
+export const CANCEL_PENDING = 'You asked to cancel this payment, so money paid for it may be returned. To go on with it, press "Continue with this payment" first.';
+
 export const PAY_UNKNOWN = 'We do not know whether the payment was started. Press "Try again"; it will not start it twice.';
 export const PAY_UNAVAILABLE = 'Online payment is not available right now. Your visit is not confirmed. Try again later, or contact the clinic.';
 export const PAY_REFUSALS: Record<string, string> = {

@@ -18,7 +18,7 @@ const soon = () => new Date(Date.now() + 600_000).toISOString();
 const visit = (over: object = {}) =>
   ({ id: 'ap1', status: 'PENDING_PAYMENT', payer_type: 'SELF_PAY', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: soon(), allowed_actions: ['pay', 'cancel'], doctor: { id: 'd1' }, ...over }) as unknown as AppointmentDetail;
 const payment = (over: object = {}) =>
-  ({ under_review: false, id: 'p1', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PENDING', appointment_status: 'PENDING_PAYMENT', expires_at: soon(), next_action: { type: 'REDIRECT', url: 'https://fake-gateway.invalid/checkout/x' }, refund: null, ...over }) as unknown as api.Payment;
+  ({ under_review: false, can_start_payment: false, id: 'p1', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PENDING', appointment_status: 'PENDING_PAYMENT', expires_at: soon(), next_action: { type: 'REDIRECT', url: 'https://fake-gateway.invalid/checkout/x' }, refund: null, ...over }) as unknown as api.Payment;
 
 let client: QueryClient;
 const reload = jest.fn();
@@ -100,8 +100,8 @@ it('retries an unanswered start with the same key, and a new try after a failure
   expect(second[2]).toBe(first[2]);
 
   mocked.startPayment.mockImplementation(async () => {
-    mocked.fetchPayment.mockResolvedValue(payment({ method: 'MAYA', status: 'FAILED', next_action: null }));
-    return payment({ method: 'MAYA', status: 'FAILED', next_action: null });
+    mocked.fetchPayment.mockResolvedValue(payment({ method: 'MAYA', status: 'FAILED', next_action: null, can_start_payment: true }));
+    return payment({ method: 'MAYA', status: 'FAILED', next_action: null, can_start_payment: true });
   });
   await press('Try again');
   await act(() => client.refetchQueries());
@@ -308,8 +308,8 @@ it('6P-1: cancels only on the second press, then needs a new choice and a new pr
   await press('Keep the payment');
   await press(CANCEL);
   mocked.cancelPayment.mockImplementation(async () => {
-    mocked.fetchPayment.mockResolvedValue(payment({ status: 'CANCELLED', next_action: null }));
-    return payment({ status: 'CANCELLED', next_action: null });
+    mocked.fetchPayment.mockResolvedValue(payment({ status: 'CANCELLED', next_action: null, can_start_payment: true }));
+    return payment({ status: 'CANCELLED', next_action: null, can_start_payment: true });
   });
   await press(YES);
   expect(mocked.cancelPayment).toHaveBeenCalledWith('p1', expect.any(String));
@@ -352,7 +352,7 @@ it('6P-1: a payment under review is said so, and no payment button is offered', 
   expect(screen.getByRole('button', { name: 'Check payment status' })).toBeTruthy();
 });
 
-const cancelled = () => payment({ status: 'CANCELLED', next_action: null });
+const cancelled = () => payment({ status: 'CANCELLED', next_action: null, can_start_payment: true });
 const lostCancel = async () => {
   mocked.fetchPayment.mockResolvedValue(payment());
   await show();
@@ -493,4 +493,46 @@ it('review-6m10 m-4: a dead payment does not settle a lost start', async () => {
   await press('GCash', 'radio');
   await press(PAY);
   expect(screen.getByText(PAY_UNKNOWN)).toBeTruthy();
+});
+
+const returned = { status: 'REFUNDED', next_action: null, refund: { status: 'SUCCEEDED', reason_code: 'PAYMENT_CANCELLED_BY_PAYER', amount: { amount: 65000, currency: 'PHP' } } };
+
+it('6P-4: offers a new payment after the cancelled money was returned, when the server says one can start', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment({ ...returned, can_start_payment: true }));
+  await show();
+  expect(screen.getByText(/It was returned in full/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: PAY })).toBeTruthy();
+});
+
+it.each([['REFUNDED', returned], ['FAILED', { status: 'FAILED', next_action: null }]])('6P-4: offers none after a %s payment when the server does not', async (_, over) => {
+  mocked.fetchPayment.mockResolvedValue(payment(over));
+  await show();
+  expect(screen.queryByRole('button', { name: PAY })).toBeNull();
+});
+
+it('6P-4: holds back the link after an unanswered cancel until the patient goes on with the payment', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  mocked.cancelPayment.mockRejectedValue(new TypeError('offline'));
+  await press(CANCEL);
+  await press(YES);
+  expect(screen.getByText(/money paid for it may be returned/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Open payment page' })).toBeNull();
+  mocked.startPayment.mockResolvedValue(payment());
+  await press('Continue with this payment');
+  expect(mocked.startPayment).toHaveBeenCalledWith('ap1', 'GCASH', expect.any(String));
+  expect(screen.getByRole('button', { name: 'Open payment page' })).toBeTruthy();
+});
+
+it('6P-4: says late money is returned after a cancel the server accepted, whatever it closed as', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  const closed = payment({ status: 'EXPIRED', next_action: null, can_start_payment: true });
+  mocked.cancelPayment.mockImplementation(async () => {
+    mocked.fetchPayment.mockResolvedValue(closed);
+    return closed;
+  });
+  await press(CANCEL);
+  await press(YES);
+  expect(screen.getByText(/still arrives, it is returned in full/)).toBeTruthy();
 });

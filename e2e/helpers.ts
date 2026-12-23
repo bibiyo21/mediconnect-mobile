@@ -133,7 +133,7 @@ export async function mockApi(page: Page, { signedIn, doctor = null }: { signedI
   await page.route(/\/api\/v1\/doctors\/01a1ed01-0000-7000-8000-00000000d001$/, (route) => route.fulfill(ok(publicDoctor)));
   await page.route(/\/api\/v1\/doctors\/[^/]+\/accepted-hmos$/, (route) => route.fulfill(ok([])));
   await page.route(/\/api\/v1\/doctors\/01a1ed01-0000-7000-8000-00000000d001\/services$/, (route) => route.fulfill(ok([
-    { id: 'ps1', name: 'Consultation', consultation_type: 'IN_PERSON', clinic_location_id: 'loc1', location_name: 'Makati branch', clinic_service_id: null, is_follow_up: false, duration_minutes: 20, buffer_minutes: 5, fee: { amount: 65000, currency: 'PHP', formatted: '₱650.00' }, is_hmo_eligible: false, status: 'ACTIVE', effective_from: '2026-11-19T02:00:00Z', effective_until: null },
+    { id: 'ps1', name: 'Consultation', consultation_type: 'IN_PERSON', clinic_location_id: 'loc1', location_name: 'Makati branch', clinic_service_id: null, is_follow_up: false, duration_minutes: 20, buffer_minutes: 5, fee: { amount: 65000, currency: 'PHP', formatted: '₱650.00' }, is_hmo_eligible: false, status: 'ACTIVE', accepts_walk_ins: true, effective_from: '2026-11-19T02:00:00Z', effective_until: null },
   ])));
   await page.route(/\/api\/v1\/clinics\/01a1ec01-0000-7000-8000-00000000c001$/, (route) => route.fulfill(ok(publicClinic)));
   await page.route(/\/api\/v1\/clinics\/01a1ec01-0000-7000-8000-00000000c001\/doctors$/, (route) => route.fulfill(ok([{ id: publicDoctor.id, display_name: 'Dr. Ana Reyes', professional_title: 'MD', primary_specialty: 'Pediatrics', location_ids: ['loc1'] }])));

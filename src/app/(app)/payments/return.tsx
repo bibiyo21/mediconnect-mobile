@@ -80,6 +80,7 @@ function Latest({ payment }: { payment: Payment }) {
       {visit.isError ? <Text style={styles.meta}>We could not load the visit details just now.</Text> : null}
       <Notice tone={tone} message={isOpen(payment) && !payment.under_review ? `${text} If you have paid, do not pay again.` : text} />
       <Text style={styles.meta}>{`Visit: ${STATUS_LABELS[payment.appointment_status]}`}</Text>
+      {payment.can_start_payment ? <Text style={styles.body}>You can start a new payment from this visit, while the time is still reserved.</Text> : null}
       <Button label="Open this visit" variant="secondary" onPress={() => router.push({ pathname: '/appointments/[id]', params: { id } })} />
     </Card>
   );
