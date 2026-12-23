@@ -162,15 +162,38 @@ for (const scheme of ['light', 'dark'] as const) {
     await check(page);
   });
 
-  test(`${scheme}: the page the provider returns to claims nothing and leads to the visits`, async ({ page }) => {
+  test(`${scheme}: the page the provider returns to shows the latest payment and claims nothing more`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await mockPay(page);
+    const state = await mockPay(page, { payment: payment() });
+    await page.route(/\/api\/v1\/payments\/latest$/, (route) => route.fulfill(state.payment ? reply(state.payment) : refuse(404, 'NOT_FOUND')));
     await page.route(/\/api\/v1\/appointments(\?.*)?$/, (route) => route.fulfill(reply([])));
-    await page.goto('/payments/return');
+    await page.goto('/payments/return?status=paid');
     await expect(page.getByText(/does not confirm a payment/)).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText('Your GCash payment of ₱650.00 is not confirmed yet. If you have paid, do not pay again.')).toBeVisible();
+    await expect(page.getByText('Dr. Ana Reyes · Consultation')).toBeVisible();
+    await check(page);
+
+    state.payment = payment({ status: 'PAID', next_action: null as never, refund: { status: 'PROCESSING', reason_code: 'PAYMENT_CANCELLED_BY_PAYER', amount: { amount: 65000, currency: 'PHP' } } as never });
+    await page.getByRole('button', { name: 'Check payment status' }).click();
+    await expect(page.getByText(/This payment had been cancelled\. It is being returned in full\. Your visit is not confirmed\./)).toBeVisible();
+    await check(page);
+
+    state.payment = null;
+    await page.getByRole('button', { name: 'Check payment status' }).click();
+    await expect(page.getByText(/We found no payment\./)).toBeVisible();
     await check(page);
     await page.getByRole('button', { name: 'See my visits' }).click();
     await expect(page).toHaveURL(/\/appointments$/);
+  });
+
+  test(`${scheme}: the return page says when it cannot load`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await mockPay(page);
+    await page.route(/\/api\/v1\/payments\/latest$/, (route) => route.fulfill(refuse(500, 'SERVER_ERROR')));
+    await page.goto('/payments/return');
+    await expect(page.getByText(/Do not pay again until you can see your payment/)).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText(/We found no payment/)).toHaveCount(0);
+    await check(page);
   });
 }
 

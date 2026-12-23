@@ -27,3 +27,10 @@ it('never calls money returned before the server does', () => {
   expect(text('REQUESTED')).toContain('No money has been returned yet.');
   for (const status of ['APPROVED', 'PROCESSING', 'FAILED', 'REJECTED'] as const) expect(text(status)).not.toContain('was refunded');
 });
+
+it('money on a cancelled payment is being returned, and confirms nothing', () => {
+  const refund = { status: 'PROCESSING' as const, reason_code: 'PAYMENT_CANCELLED_BY_PAYER', amount: { amount: 65000, currency: 'PHP' } };
+  expect(outcome(payment({ appointment_status: 'PENDING_PAYMENT', refund })).text).toBe('We received your GCash payment of ₱650.00. This payment had been cancelled. It is being returned in full. Your visit is not confirmed.');
+  expect(outcome(payment({ status: 'REFUNDED', appointment_status: 'CANCELLED', refund: { ...refund, status: 'SUCCEEDED' } })).text).toContain('₱650.00 was refunded. Your visit is not confirmed.');
+  expect(outcome(payment({ refund: { ...refund, status: 'FAILED' } })).text).toBe('We received your GCash payment of ₱650.00. This payment had been cancelled. Returning ₱650.00 did not go through. Contact the clinic.');
+});

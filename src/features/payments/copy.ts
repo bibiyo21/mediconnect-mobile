@@ -45,6 +45,18 @@ export function refundText({ status, amount }: NonNullable<Payment['refund']>): 
   return `A refund of ${money} is approved but not completed yet.`;
 }
 
+/** A visit in one of these was confirmed by some other means, so "not confirmed" would be false. */
+const CONFIRMED_VISIT: Payment['appointment_status'][] = ['CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS', 'COMPLETED'];
+
+/** Money that arrived for a payment that had been cancelled: it goes back in full and confirms nothing (D-10c). */
+function returnedText({ status, amount }: NonNullable<Payment['refund']>, visit: Payment['appointment_status']): string {
+  const money = fee(amount);
+  const back = status === 'SUCCEEDED' ? `It was returned in full: ${money} was refunded.`
+    : status === 'FAILED' || status === 'REJECTED' ? `Returning ${money} did not go through. Contact the clinic.`
+      : 'It is being returned in full.';
+  return `This payment had been cancelled. ${back}${CONFIRMED_VISIT.includes(visit) ? '' : ' Your visit is not confirmed.'}`;
+}
+
 export function outcome(p: Payment): { tone: 'error' | 'success' | 'info'; text: string } {
   const unpaid = p.appointment_status === 'PENDING_PAYMENT';
   const tail = unpaid ? ' Your visit is not confirmed.' : '';
@@ -55,6 +67,7 @@ export function outcome(p: Payment): { tone: 'error' | 'success' | 'info'; text:
   if (p.status === 'EXPIRED') return { tone: 'error', text: `The payment expired before it was completed.${tail}` };
   if (p.status === 'CANCELLED') return { tone: 'error', text: `The payment was cancelled.${tail}` };
   const received = `We received your ${methodName(p.method)} payment of ${fee(p.amount)}.`;
+  if (p.refund?.reason_code === 'PAYMENT_CANCELLED_BY_PAYER') return { tone: 'info', text: `${received} ${returnedText(p.refund, p.appointment_status)}` };
   if (p.refund) return { tone: 'info', text: `${received} ${refundText(p.refund)}` };
   if (p.appointment_status === 'CONFIRMED') return { tone: 'success', text: `${received} Your visit is confirmed.` };
   if (p.appointment_status === 'CANCELLED') return { tone: 'info', text: `${received} The visit is cancelled. Contact the clinic about a refund.` };

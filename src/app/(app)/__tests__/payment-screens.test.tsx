@@ -7,7 +7,7 @@ import type { ReactElement } from 'react';
 import { Platform, View } from 'react-native';
 import { fetchVisit } from '@/features/appointments/api';
 import { fetchEarnings, fetchPayouts } from '@/features/earnings/api';
-import { fetchPayment } from '@/features/payments/api';
+import { fetchLatestPayment, fetchPayment } from '@/features/payments/api';
 import Visit from '../appointments/[id]';
 import DoctorEarnings from '../doctor/earnings';
 import PaymentReturn from '../payments/return';
@@ -24,13 +24,14 @@ jest.mock('@/components/ui/Screen', () => {
 });
 jest.mock('@/features/realtime/useRefetchOnFocus', () => ({ useRefetchOnFocus: () => undefined }));
 jest.mock('@/features/realtime/RealtimeProvider', () => ({ useRealtimeStatus: () => ({ refetchInterval: false }) }));
-jest.mock('@/features/presence/hooks', () => ({ useOffline: () => false }));
+let mockOffline = false;
+jest.mock('@/features/presence/hooks', () => ({ useOffline: () => mockOffline }));
 jest.mock('@/features/appointments/CheckInCard', () => ({ CheckInCard: () => null }));
 jest.mock('@/features/appointments/MovePanel', () => ({ MovePanel: () => null }));
 jest.mock('@/features/appointments/CancelPanel', () => ({ CancelPanel: () => null }));
 jest.mock('@/features/appointments/ProposalPanel', () => ({ ProposalPanel: () => null }));
 jest.mock('@/features/appointments/api', () => ({ fetchVisit: jest.fn(), visitKeys: { one: (id: string) => ['visit', id] } }));
-jest.mock('@/features/payments/api', () => ({ fetchPayment: jest.fn(), startPayment: jest.fn(), cancelPayment: jest.fn() }));
+jest.mock('@/features/payments/api', () => ({ fetchPayment: jest.fn(), fetchLatestPayment: jest.fn(), startPayment: jest.fn(), cancelPayment: jest.fn() }));
 jest.mock('@/features/earnings/api', () => ({ ...jest.requireActual('@/features/earnings/api'), fetchEarnings: jest.fn(), fetchPayouts: jest.fn() }));
 
 let client: QueryClient;
@@ -77,9 +78,59 @@ it.each([[0, 0], [5000, 2]])('m-4: the held amounts of %d centavos show %d lines
 
 it('m-4, n-3: the return screen closes the iOS browser and goes back to the page behind it', async () => {
   const platform = jest.replaceProperty(Platform, 'OS', 'ios');
+  jest.mocked(fetchLatestPayment).mockResolvedValue(null);
   await show(<PaymentReturn />);
   expect(WebBrowser.dismissBrowser).toHaveBeenCalled();
   await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Go back' })); });
   expect(router.back).toHaveBeenCalled();
   platform.restore();
+});
+
+const latest = (extra: object = {}) => ({ id: 'p1', payable_id: 'ap1', under_review: false, status: 'PENDING', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, appointment_status: 'PENDING_PAYMENT', next_action: null, refund: null, ...extra });
+
+describe('the return screen asks for the latest payment', () => {
+  beforeEach(() => {
+    mockOffline = false;
+    jest.mocked(fetchVisit).mockReset().mockResolvedValue(visit([]) as never);
+    jest.mocked(fetchLatestPayment).mockReset();
+  });
+
+  it('shows it with the visit, and never says paid before the server does', async () => {
+    jest.mocked(fetchLatestPayment).mockResolvedValue(latest() as never);
+    await show(<PaymentReturn />);
+    expect(await screen.findByText(/payment of .*650.00 is not confirmed yet. If you have paid, do not pay again./)).toBeTruthy();
+    expect(await screen.findByText(/Dr. Synthetic/)).toBeTruthy();
+    expect(screen.queryByText(/We received/)).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Open this visit' })); });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/appointments/[id]', params: { id: 'ap1' } });
+  });
+
+  it('says that no payment was found', async () => {
+    jest.mocked(fetchLatestPayment).mockResolvedValue(null);
+    await show(<PaymentReturn />);
+    expect(await screen.findByText(/We found no payment./)).toBeTruthy();
+    expect(fetchVisit).not.toHaveBeenCalled();
+  });
+
+  it('a failed read is not "no payment"', async () => {
+    jest.mocked(fetchLatestPayment).mockRejectedValue(new Error('down'));
+    await show(<PaymentReturn />);
+    expect(await screen.findByText(/Do not pay again until you can see your payment./)).toBeTruthy();
+    expect(screen.queryByText(/We found no payment/)).toBeNull();
+  });
+
+  it('keeps the payment when the visit cannot be read, and says when offline', async () => {
+    mockOffline = true;
+    jest.mocked(fetchLatestPayment).mockResolvedValue(latest() as never);
+    jest.mocked(fetchVisit).mockRejectedValue(new Error('down'));
+    await show(<PaymentReturn />);
+    expect(await screen.findByText('We could not load the visit details just now.')).toBeTruthy();
+    expect(screen.getByText('You are offline. This may be out of date.')).toBeTruthy();
+  });
+
+  it('a cancelled payment whose money came late is being returned, and the visit is not confirmed', async () => {
+    jest.mocked(fetchLatestPayment).mockResolvedValue(latest({ status: 'PAID', refund: { status: 'PROCESSING', reason_code: 'PAYMENT_CANCELLED_BY_PAYER', amount: { amount: 65000, currency: 'PHP' } } }) as never);
+    await show(<PaymentReturn />);
+    expect(await screen.findByText(/This payment had been cancelled. It is being returned in full. Your visit is not confirmed./)).toBeTruthy();
+  });
 });

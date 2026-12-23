@@ -18,6 +18,13 @@ export async function fetchPayment(appointmentId: string): Promise<Payment | nul
   return { ...take<Payment>(result), skew: clockSkew(result.response.headers?.get('date'), Date.now()) };
 }
 
+/** The payment started last for this person's visits or their dependants' (the return page, when the app lost track of it); null when none. */
+export async function fetchLatestPayment(): Promise<Payment | null> {
+  const result = await api.GET('/payments/latest');
+  if (result.response.status === 404) return null;
+  return take<Payment>(result);
+}
+
 export async function startPayment(appointmentId: string, method: PaymentMethod, idempotencyKey: string): Promise<Payment> {
   await prepareWrites();
   return take<Payment>(await api.POST('/payments', { body: { payable_type: 'APPOINTMENT', payable_id: appointmentId, method, client: Platform.OS === 'web' ? 'WEB' : 'APP' }, params: { header: { 'Idempotency-Key': idempotencyKey } } }));
