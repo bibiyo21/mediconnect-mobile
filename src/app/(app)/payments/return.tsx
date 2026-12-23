@@ -22,7 +22,7 @@ export default function PaymentReturn() {
   return (
     <Screen title="Back from the payment page">
       <Text style={styles.body}>Coming back here does not confirm a payment. Your visit shows what we have received.</Text>
-      <Button label={back ? 'Back to my visit' : 'See my visits'} onPress={() => (back ? router.back() : router.replace('/appointments'))} />
+      <Button label={back ? 'Go back' : 'See my visits'} onPress={() => (back ? router.back() : router.replace('/appointments'))} />
     </Screen>
   );
 }

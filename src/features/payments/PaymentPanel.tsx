@@ -32,9 +32,11 @@ interface Props {
   reload: () => Promise<unknown>;
   /** Another action is open on the visit: offer no payment button next to it. */
   blocked: boolean;
+  /** Tells the screen that finance is checking this payment, so nothing there asks to pay. */
+  onReview?: (underReview: boolean) => void;
 }
 
-export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
+export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Props) {
   const styles = useThemedStyles(createStyles);
   const queryClient = useQueryClient();
   const queryKey = [...visitKeys.one(visit.id), 'payment'];
@@ -59,6 +61,9 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
   // The payment the patient asked to cancel; cancelling takes a second press.
   const [cancelling, setCancelling] = useState<string | null>(null);
   const confirmRef = useRef<ComponentRef<typeof View>>(null);
+  const cancelRef = useRef<ComponentRef<typeof View>>(null);
+  // "Keep the payment" removes itself: focus returns to the button that opened the question.
+  const [kept, setKept] = useState(0);
   // Read when a hold runs out, so the wording can follow.
   const [now, setNow] = useState(() => Date.now());
 
@@ -68,9 +73,11 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
       const found = await fetchPayment(visit.id);
       // A server state ends the earlier request: a kept key would replay its old answer, and its old link.
       if (found) keys.current = new IntentKeys();
-      if (found && isOpen(found)) {
-        setUnknown(false);
-        setNote((n) => (n?.text === PAY_UNKNOWN ? null : n));
+      if (found) {
+        // Open, paid or under review settles a start that went unanswered; a dead payment may be the earlier one.
+        const startSettled = !isDead(found) || found.under_review;
+        if (startSettled) setUnknown(false);
+        setNote((n) => ((startSettled && n?.text === PAY_UNKNOWN) || (!isOpen(found) && n?.text === CANCEL_UNKNOWN) ? null : n));
       }
       return found;
     },
@@ -116,6 +123,15 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
     });
     return () => sub?.remove();
   }, [refetch]);
+
+  useEffect(() => {
+    if (kept) focusElement(cancelRef.current);
+  }, [kept]);
+
+  const underReview = !!payment?.under_review;
+  useEffect(() => {
+    onReview?.(underReview);
+  }, [underReview, onReview]);
 
   const status = payment ? outcome(payment) : null;
   const text = status?.text;
@@ -273,6 +289,7 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
       ) : null}
       {read.isError ? <Notice tone="warning" message="We could not check the payment just now." /> : null}
       <Outcome note={note} />
+      {payment?.under_review && visit.status === 'EXPIRED' ? <Text style={styles.body}>Contact the clinic about it. You can book another visit from the doctor directory.</Text> : null}
 
       {canStart && !blocked ? (
         <>
@@ -310,10 +327,10 @@ export function PaymentPanel({ visit, offline, reload, blocked }: Props) {
               <Notice tone="warning" message={`Cancel this payment? Do not cancel if you already approved it on the provider's page.${unpaid ? ' The time held for your visit does not change.' : ''}`} />
             </View>
             <Button label="Yes, cancel the payment" variant="danger" loading={busy} disabled={offline} onPress={() => void cancel(payment)} />
-            <Button label="Keep the payment" variant="secondary" disabled={busy} onPress={() => setCancelling(null)} />
+            <Button label="Keep the payment" variant="secondary" disabled={busy} onPress={() => { setCancelling(null); setKept((n) => n + 1); }} />
           </>
         ) : (
-          <Button label={unpaid && canPay ? 'Cancel payment to use another method' : 'Cancel this payment'} variant="secondary" disabled={offline || busy} onPress={() => setCancelling(payment.id)} />
+          <Button ref={cancelRef} label={unpaid && canPay ? 'Cancel payment to use another method' : 'Cancel this payment'} variant="secondary" disabled={offline || busy} onPress={() => setCancelling(payment.id)} />
         )
       ) : null}
       {bookAgain ? (

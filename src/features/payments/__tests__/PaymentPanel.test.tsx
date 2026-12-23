@@ -2,7 +2,7 @@
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AccessibilityInfo, AppState, type AppStateStatus } from 'react-native';
 import type { AppointmentDetail } from '@/features/appointments/api';
 import { WalkInError } from '@/features/walkins/api';
 import * as api from '../api';
@@ -350,4 +350,135 @@ it('6P-1: a payment under review is said so, and no payment button is offered', 
   expect(screen.queryByRole('button', { name: PAY })).toBeNull();
   expect(screen.queryByText('Book a new time')).toBeNull();
   expect(screen.getByRole('button', { name: 'Check payment status' })).toBeTruthy();
+});
+
+const cancelled = () => payment({ status: 'CANCELLED', next_action: null });
+const lostCancel = async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  mocked.cancelPayment.mockRejectedValue(new TypeError('offline'));
+  await press(CANCEL);
+  await press(YES);
+};
+
+it('6M-8 n-1: a read that shows the lost cancel as done takes the doubt away', async () => {
+  await lostCancel();
+  mocked.fetchPayment.mockResolvedValue(cancelled());
+  await press('Check payment status');
+  expect(screen.getByText(/The payment was cancelled/)).toBeTruthy();
+  expect(screen.queryByText(/We do not know whether/)).toBeNull();
+});
+
+it('6M-8 n-1: a read that shows the lost start as paid drops "Try again"', async () => {
+  await show();
+  mocked.startPayment.mockImplementation(async () => {
+    mocked.fetchPayment.mockResolvedValue(payment({ status: 'PAID', appointment_status: 'CONFIRMED', next_action: null }));
+    throw new TypeError('network');
+  });
+  await press('GCash', 'radio');
+  await press(PAY);
+  expect(screen.getByText(/Your visit is confirmed/)).toBeTruthy();
+  expect(screen.queryByText(PAY_UNKNOWN)).toBeNull();
+});
+
+it('6M-8 n-2: "Keep the payment" returns focus to the cancel button', async () => {
+  const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  await press(CANCEL);
+  focus.mockClear();
+  await press('Keep the payment');
+  expect(focus).toHaveBeenCalledTimes(1);
+  focus.mockRestore();
+});
+
+it('6M-8 n-5: under review after the time ran out, it says whom to ask and where to book', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment({ status: 'FAILED', appointment_status: 'EXPIRED', under_review: true, next_action: null }));
+  await show(visit({ status: 'EXPIRED', allowed_actions: [], hold_expires_at: '2020-01-01T00:00:00Z' }));
+  expect(screen.getByText(/Contact the clinic about it. You can book another visit/)).toBeTruthy();
+  // 6M-8 m-4: the time has passed, and still no booking button while the money is being checked.
+  expect(screen.queryByRole('button', { name: 'Book a new time' })).toBeNull();
+});
+
+it('6M-8 m-4: a double press cancels once', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  mocked.cancelPayment.mockImplementation(() => new Promise(() => undefined));
+  await press(CANCEL);
+  const yes = screen.getByRole('button', { name: YES });
+  await act(async () => {
+    fireEvent.press(yes);
+    fireEvent.press(yes);
+  });
+  expect(mocked.cancelPayment).toHaveBeenCalledTimes(1);
+});
+
+it('6M-8 m-4: a repeated cancel keeps its key', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  // No read gets through either: a server state would end the earlier request and its key.
+  mocked.fetchPayment.mockRejectedValue(new TypeError('offline'));
+  mocked.cancelPayment.mockRejectedValue(new TypeError('offline'));
+  await press(CANCEL);
+  await press(YES);
+  await press(CANCEL);
+  await press(YES);
+  const [first, second] = mocked.cancelPayment.mock.calls;
+  expect(second[1]).toBe(first[1]);
+});
+
+it('6M-8 m-4: the method chosen before a cancel is cleared by it', async () => {
+  await show();
+  mocked.startPayment.mockImplementation(async () => {
+    mocked.fetchPayment.mockResolvedValue(payment());
+    return payment();
+  });
+  await press('GCash', 'radio');
+  await press(PAY);
+  mocked.cancelPayment.mockImplementation(async () => {
+    mocked.fetchPayment.mockResolvedValue(cancelled());
+    return cancelled();
+  });
+  await press(CANCEL);
+  await press(YES);
+  await press(PAY);
+  expect(screen.getByText('Choose how to pay.')).toBeTruthy();
+  expect(mocked.startPayment).toHaveBeenCalledTimes(1);
+});
+
+it('6M-8 m-4: an older read cannot overwrite the cancel answer', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  let late: (p: api.Payment) => void = () => undefined;
+  mocked.fetchPayment.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+  await press('Check payment status');
+  mocked.cancelPayment.mockResolvedValue(cancelled());
+  await press(CANCEL);
+  await press(YES);
+  await act(async () => late(payment()));
+  await settle();
+  expect(screen.getByText(/The payment was cancelled/)).toBeTruthy();
+});
+
+it('6M-8 m-4: after a refused cancel, the payment and the visit are read again', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show();
+  mocked.cancelPayment.mockRejectedValue(new WalkInError(503, { code: 'DEPENDENCY_UNAVAILABLE', message: 'x' }));
+  const reads = mocked.fetchPayment.mock.calls.length;
+  reload.mockClear();
+  await press(CANCEL);
+  await press(YES);
+  expect(screen.getByText('The payment could not be cancelled yet. Check its status and try again.')).toBeTruthy();
+  expect(mocked.fetchPayment.mock.calls.length).toBeGreaterThan(reads);
+  expect(reload).toHaveBeenCalled();
+});
+
+it('6M-8 m-4: cancel is disabled offline and hidden beside another open action', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment());
+  await show(visit(), { offline: true });
+  expect(screen.getByRole('button', { name: CANCEL }).props.accessibilityState.disabled).toBe(true);
+  await cleanup();
+  client.clear();
+  await show(visit(), { blocked: true });
+  expect(screen.queryByRole('button', { name: CANCEL })).toBeNull();
 });

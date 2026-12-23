@@ -157,6 +157,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await mockPay(page, { visit: detail({ allowed_actions: [] }), payment: payment({ status: 'FAILED', under_review: true, next_action: null as never }) });
     await open(page);
     await expect(page.getByText(/our finance team has to check/)).toBeVisible();
+    await expect(page.getByText(/until it is paid|Pay below/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Continue to pay/ })).toHaveCount(0);
     await check(page);
   });

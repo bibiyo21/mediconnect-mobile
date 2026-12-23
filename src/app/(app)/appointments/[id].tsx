@@ -36,6 +36,7 @@ export default function Visit() {
   const [note, setNote] = useState<Note | null>(null);
   // One action at a time: cancel, move, or the answer to one proposal.
   const [active, setActive] = useState<string | null>(null);
+  const [underReview, setUnderReview] = useState(false);
   const { refetch } = visit;
   useRefetchOnFocus(refetch);
   const queryClient = useQueryClient();
@@ -108,8 +109,8 @@ export default function Visit() {
           <Button label="Update now" variant="secondary" onPress={() => refetch()} />
         </>
       ) : null}
-      {v.status === 'PENDING_PAYMENT' ? (
-        <Notice tone="warning" message={`This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '', serverNow(v.skew))} Pay below, or contact the clinic.`} />
+      {v.status === 'PENDING_PAYMENT' && !underReview ? (
+        <Notice tone="warning" message={`This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '', serverNow(v.skew))} ${v.allowed_actions.includes('pay') ? 'Pay below, or contact the clinic.' : 'Contact the clinic.'}`} />
       ) : null}
       {v.needs_rescheduling ? (
         <Notice tone="warning" message={`The clinic changed its schedule and this visit needs a new time. ${v.reschedule_proposal ? 'See the proposed time below.' : v.allowed_actions.includes('reschedule') ? 'Move it below, or contact the clinic.' : 'Contact the clinic.'}`} />
@@ -126,7 +127,7 @@ export default function Visit() {
         <Fact label="Payment" value={payerName(v)} />
         <Fact label="Fee" value={fee(v.fee)} />
       </Card>
-      {v.payer_type === 'SELF_PAY' && v.fee.amount > 0 ? <PaymentPanel key={v.id} visit={v} offline={offline} reload={reload} blocked={active !== null} /> : null}
+      {v.payer_type === 'SELF_PAY' && v.fee.amount > 0 ? <PaymentPanel key={v.id} visit={v} offline={offline} reload={reload} blocked={active !== null} onReview={setUnderReview} /> : null}
       <CheckInCard visit={v} offline={offline} onRefresh={reload} />
       {v.coverage ? <CoveragePanel key={`${v.coverage.id}:${v.starts_at}`} visit={v} coverage={v.coverage} offline={offline} onChanged={reload} /> : null}
       <MovePanel {...panel('move')} />
