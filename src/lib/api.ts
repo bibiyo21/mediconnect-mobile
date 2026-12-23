@@ -21,12 +21,13 @@ export const api = createApiClient({
   credentials: session.mode === 'cookie' ? 'include' : 'omit',
 });
 
-/** Web build only: Sanctum's CSRF cookie before the first write. */
+/** Web build only, before every write: Sanctum's CSRF cookie, then a confirmed account (lib/session.ts, rules 3 and 6). */
 export async function prepareWrites(signal?: AbortSignal): Promise<void> {
   if (session.mode === 'cookie') {
     const asked = session.epoch;
     await ensureCsrfCookie(API_URL, signal ? (input, init) => fetch(input, { ...init, signal }) : undefined);
-    // Signed out or in while waiting: the write that follows would be sent as the next person.
-    if (session.epoch !== asked) throw signInChanged();
+    const confirmed = await session.accountConfirmed();
+    // Signed out, in, or in doubt: the write that follows could be sent as the next person.
+    if (!confirmed || session.epoch !== asked) throw signInChanged();
   }
 }

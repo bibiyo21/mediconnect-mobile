@@ -40,6 +40,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (status !== 'signedIn') return setCover(null);
+    session.doubtAccount();
     if (hide) setCover('loading');
     if (running.current) {
       running.current.again = true;
@@ -65,13 +66,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     running.current = null;
     if (refusedOnce && (found === 'unanswered' || found === 'refused')) found = 'ended';
     // Signed out meanwhile: nothing is left to cover, whatever the check says.
-    if (session.getState().status !== 'signedIn') return setCover(null);
+    if (session.getState().status !== 'signedIn') {
+      session.endCheck();
+      return setCover(null);
+    }
     if (found === 'ended') await session.signOut('expired');
     // Another person's session: start over, so nothing of the previous one stays in memory.
     else if (found === 'otherAccount') window.location.reload();
     else if (found === 'refused') setCover('refused');
-    // Without an answer, a page that was covered stays covered.
-    else setCover((shown) => (found === 'unanswered' && (check.hide || shown) ? 'unavailable' : null));
+    // Without an answer the account is not confirmed: cover, so nothing is read or typed under a doubt.
+    else setCover(found === 'unanswered' ? 'unavailable' : null);
+    // After the sign-out or reload above, so a waiting write sees it.
+    session.endCheck();
   };
 
   useEffect(() => {
@@ -125,7 +131,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (status === 'signedIn' || status === 'unavailable') void session.signOut('user');
     });
     document.addEventListener('visibilitychange', onVisible);
+    // Windows side by side never hide: a window come back to asks too (as the public website does).
+    const onFocus = () => {
+      if (!running.current) void recheck();
+    };
+    window.addEventListener?.('focus', onFocus);
     return () => {
+      window.removeEventListener?.('focus', onFocus);
       unwatch();
       unsubscribe();
       unlisten();

@@ -53,7 +53,6 @@ export async function endLimitedSession(accessToken: string | null = null): Prom
 }
 
 /** Web build: whose cookie session this tab is showing. */
-let accountId: string | null = null;
 
 async function completeSignIn(data: SignedIn): Promise<SignInResult> {
   if (data.mfa.setup_required) {
@@ -67,7 +66,7 @@ async function completeSignIn(data: SignedIn): Promise<SignInResult> {
     return { kind: 'mfaSetupRequired', leftOpen: !ended && session.mode === 'cookie' };
   }
   await session.signIn(data.tokens ? { access_token: data.tokens.access_token, refresh_token: data.tokens.refresh_token, device_id: data.device_id } : null);
-  accountId = data.user.id;
+  session.account = data.user.id;
   tellOtherTabs('changed');
   return { kind: 'signedIn', user: data.user };
 }
@@ -236,7 +235,8 @@ export async function requestAccountDeletion(currentPassword: string): Promise<s
   // Someone else signed in meanwhile: this answer must not end their session.
   if (session.epoch !== asked && session.getState().status === 'signedIn') return data.deletion_scheduled_for;
   await session.signOut('deletionRequested', data.deletion_scheduled_for);
-  tellOtherTabs();
+  // Not "signed out": if the answer is late, the browser's cookie may be someone else's by now. They ask the server.
+  tellOtherTabs('changed');
   return data.deletion_scheduled_for;
 }
 
@@ -283,7 +283,7 @@ export async function checkOpenSession(): Promise<'open' | 'ended' | 'unanswered
  */
 export async function hasCookieSession(): Promise<boolean> {
   const id = await fetchSessionAccountId();
-  accountId = id;
+  session.account = id;
   return id !== null;
 }
 
@@ -299,8 +299,9 @@ async function fetchSessionAccountId(): Promise<string | null> {
  * No answer ends nothing, and nor does a refusal (403).
  */
 export async function recheckCookieSession(): Promise<'unchanged' | 'unanswered' | 'refused' | 'ended' | 'otherAccount'> {
-  const shown = accountId;
+  const shown = session.account;
   const asked = session.epoch;
+  const doubt = session.doubtNumber;
   let now: string | null;
   try {
     now = await fetchSessionAccountId();
@@ -312,5 +313,7 @@ export async function recheckCookieSession(): Promise<'unchanged' | 'unanswered'
   // Signed out or in here meanwhile: the answer is about an earlier session.
   if (session.epoch !== asked || session.getState().status !== 'signedIn') return 'unchanged';
   if (now === null) return 'ended';
-  return shown !== null && now !== shown ? 'otherAccount' : 'unchanged';
+  if (shown !== null && now !== shown) return 'otherAccount';
+  session.confirmAccount(doubt);
+  return 'unchanged';
 }

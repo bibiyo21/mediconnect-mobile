@@ -273,7 +273,7 @@ for (const scheme of ['light', 'dark'] as const) {
         document.dispatchEvent(new Event('visibilitychange'));
       }, hidden);
 
-    test('a tab hidden for long is covered when the server does not answer; a short absence is not (review-6m5d s-2)', async ({ page }) => {
+    test('a tab shown again is covered when the server does not answer, after a short absence too (review-6m8 M-1)', async ({ page }) => {
       await page.clock.install();
       await mockApi(page, { signedIn: true });
       let down = false;
@@ -287,7 +287,11 @@ for (const scheme of ['light', 'dark'] as const) {
       const checked = page.waitForResponse('**/api/v1/auth/me');
       await setHidden(page, false);
       await checked;
+      await expect(page.getByRole('dialog')).toBeVisible();
+      down = false;
+      await page.getByRole('button', { name: 'Try again' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
+      down = true;
 
       await setHidden(page, true);
       await page.clock.fastForward('16:00');
@@ -366,6 +370,55 @@ for (const scheme of ['light', 'dark'] as const) {
       await asked;
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(page.getByLabel('First name', { exact: true })).toHaveValue('Lia');
+    });
+
+    /** A family member's form, filled in, with the CSRF cookie of its save held back. */
+    const pressSave = async (page: Page) => {
+      await mockApi(page, { signedIn: true });
+      let posts = 0;
+      await page.route('**/api/v1/patients/me/dependents', (route) => {
+        if (route.request().method() === 'POST') posts += 1;
+        return route.fallback();
+      });
+      await page.goto('/family/new');
+      await page.getByLabel('First name', { exact: true }).fill('Lia', { timeout: 45_000 });
+      await page.getByLabel('Last name', { exact: true }).fill('Sample');
+      await page.getByLabel('Date of birth', { exact: true }).fill('20180310');
+      await page.getByRole('radio', { name: 'Child', exact: true }).click();
+      await page.getByRole('checkbox').click();
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let asked = false;
+      await page.route('**/sanctum/csrf-cookie', async (route) => {
+        asked = true;
+        await held;
+        await route.fulfill({ status: 204 });
+      });
+      await page.getByRole('button', { name: 'Add family member' }).click();
+      await expect.poll(() => asked).toBe(true);
+      return { release, posts: () => posts };
+    };
+    const news = (page: Page) => page.evaluate(() => new BroadcastChannel('mediconnect.session').postMessage('changed'));
+
+    test('a save already pressed is not sent once another window says the account changed (review-6m8 M-1)', async ({ page }) => {
+      const save = await pressSave(page);
+      await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(500, null)));
+      await news(page);
+      await expect(page.getByText('We could not check your sign-in. You may still be signed in.')).toBeVisible();
+      save.release();
+      await page.waitForTimeout(500);
+      expect(save.posts()).toBe(0);
+      await expectNoHorizontalScroll(page);
+      expect(await axeViolations(page)).toEqual([]);
+    });
+
+    test('a save pressed as the same person is sent once the check has answered (review-6m8 M-1)', async ({ page }) => {
+      const save = await pressSave(page);
+      const checked = page.waitForResponse('**/api/v1/auth/me');
+      await news(page);
+      await checked;
+      save.release();
+      await expect.poll(save.posts).toBe(1);
     });
 
     test('a tab that starts signed out tells the others to ask who is signed in (review-6m5d n-5)', async ({ page, context }) => {

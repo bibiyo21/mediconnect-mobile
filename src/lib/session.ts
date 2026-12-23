@@ -19,6 +19,11 @@
  *  4. Not doubts: sign-in requests and sign-out (the caller's own answer), and STEP_UP_REQUIRED.
  *  5. One check at a time. A doubt during a check asks once more after it, never alongside it. A check that said 401
  *     is taken back only by a later success.
+ *  6. No write while the account is in doubt (review-6m8 M-1). Every check started, and so every "changed" message,
+ *     raises a second number (`doubtAccount`); only an answer "same account" to a check sent after it clears that.
+ *     A write waits for the running check (`accountConfirmed`, called by `prepareWrites`) and is stopped unless the
+ *     account was confirmed. A check that fails covers the page. A tab shown again or a window focused starts one.
+ *     Only the server can stop a write when nothing here started a check (a sign-in on another site address).
  */
 import { ApiError } from '@mediconnect/api-client';
 import { Platform } from 'react-native';
@@ -76,6 +81,12 @@ export class SessionManager {
   /** Bumped on every sign-in and sign-out; a refresh that started before one is discarded. */
   private generation = 0;
   private readonly doubts = new Set<() => void>();
+  /** Web build, rule 6: raised by every doubt; `sureNo` is the newest one a check has cleared. */
+  private doubtNo = 0;
+  private sureNo = 0;
+  private check: { done: Promise<void>; end: () => void } | null = null;
+  /** Web build: the id of the account this tab shows. A per-write header naming it belongs in `fetch` below. */
+  account: string | null = null;
   private readonly listeners = new Set<Listener>();
 
   constructor(
@@ -99,6 +110,36 @@ export class SessionManager {
     this.doubts.add(listener);
     return () => this.doubts.delete(listener);
   };
+
+  /** Web build, rule 6: a check is about to be sent or asked for again. Returns the number its answer may clear. */
+  doubtAccount(): number {
+    if (!this.check) {
+      let end!: () => void;
+      this.check = { done: new Promise<void>((resolve) => (end = resolve)), end };
+    }
+    return ++this.doubtNo;
+  }
+
+  get doubtNumber(): number {
+    return this.doubtNo;
+  }
+
+  /** The check answered "same account" to a request sent at `asked`. A later doubt keeps the account in doubt. */
+  confirmAccount(asked: number): void {
+    if (asked === this.doubtNo) this.sureNo = asked;
+  }
+
+  /** The check run is over, whatever it found: waiting writes look at the result. */
+  endCheck(): void {
+    this.check?.end();
+    this.check = null;
+  }
+
+  /** Waits for a running check. False: who is signed in was not confirmed, so nothing may be written. */
+  async accountConfirmed(): Promise<boolean> {
+    while (this.check && this.sureNo !== this.doubtNo) await this.check.done;
+    return this.sureNo === this.doubtNo;
+  }
 
   /** Web build: the session check itself. It bypasses `fetch`, so its own 401 starts no further check. */
   whoAmI(signal: AbortSignal): Promise<Response> {
@@ -140,7 +181,7 @@ export class SessionManager {
 
   /** After login, registration or MFA verification. */
   async signIn(tokens: IssuedTokens | null): Promise<void> {
-    this.generation += 1;
+    this.newEpoch();
     if (this.mode === 'token' && tokens) {
       this.accessToken = tokens.access_token;
       this.stored = tokens.refresh_token ? { refreshToken: tokens.refresh_token, deviceId: tokens.device_id } : null;
@@ -153,7 +194,7 @@ export class SessionManager {
 
   /** Always ends up signed out. Resolves false when the stored token could not be deleted. */
   async signOut(reason: SignOutReason = 'user', detail?: string): Promise<boolean> {
-    this.generation += 1;
+    this.newEpoch();
     this.accessToken = null;
     this.stored = null;
     let removed = true;
@@ -166,6 +207,13 @@ export class SessionManager {
     }
     this.setState({ status: 'signedOut', signOutReason: reason, ...(detail ? { signOutDetail: detail } : {}) });
     return removed;
+  }
+
+  /** A new sign-in or sign-out: nothing is in doubt any more, and what waited is stopped by its `epoch`. */
+  private newEpoch(): void {
+    this.generation += 1;
+    this.sureNo = this.doubtNo;
+    this.endCheck();
   }
 
   /**
@@ -359,7 +407,7 @@ export class SessionManager {
 
 /** A 401, so reads are not retried. */
 export function signInChanged(): ApiError {
-  return new ApiError(401, { code: 'SIGN_IN_CHANGED', message: 'Your sign-in changed. Try again.' });
+  return new ApiError(401, { code: 'SIGN_IN_CHANGED', message: 'Who is signed in changed, so this was stopped.' });
 }
 
 /** Nothing of these is stored, and their callers act on them even when another 401 ended the session first. */
