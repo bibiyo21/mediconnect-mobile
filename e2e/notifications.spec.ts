@@ -15,6 +15,7 @@ async function mockInbox(page: Page, items: Note[] = [note('1'), note('2', { rea
     if (cursor) return route.fulfill(ok([note('old', { read_at: '2026-12-01T00:00:00Z' })], { next_cursor: null, unread_count: unread() }));
     return route.fulfill(ok(inbox.items, { next_cursor: inbox.items.length ? 'c2' : null, unread_count: unread() }));
   });
+  await page.route('**/api/v1/notifications/unread-count', (route) => route.fulfill(ok({ unread_count: unread() })));
   await page.route(/\/api\/v1\/notifications\/[^/]+\/read(-all)?$|\/api\/v1\/notifications\/read-all$/, (route) => {
     const path = new URL(route.request().url()).pathname;
     inbox.reads.push(path);

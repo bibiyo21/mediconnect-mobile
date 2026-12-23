@@ -16,5 +16,5 @@ it.each([['ios', 'APP'], ['android', 'APP'], ['web', 'WEB']] as const)('%s asks 
 
 it('a cancel carries its Idempotency-Key', async () => {
   await cancelPayment('p1', 'key-2');
-  expect(jest.mocked(api.POST)).toHaveBeenLastCalledWith('/payments/{id}/cancel', { params: { path: { id: 'p1' } }, headers: { 'Idempotency-Key': 'key-2' } });
+  expect(jest.mocked(api.POST)).toHaveBeenLastCalledWith('/payments/{id}/cancel', { params: { path: { id: 'p1' }, header: { 'Idempotency-Key': 'key-2' } } });
 });

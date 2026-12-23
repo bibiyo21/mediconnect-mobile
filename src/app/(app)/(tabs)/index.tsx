@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BrandIcon, Button, Card, Notice, Screen, TextField, type BrandIconName } from '@/components/ui';
 import { fetchMe } from '@/features/auth/api';
-import { fetchNotifications, notificationKeys } from '@/features/notifications/api';
+import { fetchUnreadCount, notificationKeys } from '@/features/notifications/api';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import { LIVE_STATUSES } from '@/features/walkins/patientApi';
 import { useMyEntries } from '@/features/walkins/patientHooks';
@@ -29,8 +29,8 @@ export default function Home() {
   const live = (mine.data ?? []).filter((e) => LIVE_STATUSES.includes(e.status));
   const { refetchInterval } = useRealtimeStatus();
   // The count only; the hint for a new notification refetches it.
-  const notices = useQuery({ queryKey: notificationKeys.unread, queryFn: () => fetchNotifications(null), refetchInterval });
-  const unread = notices.data ? notices.data.unread : notices.isError ? null : 0;
+  const notices = useQuery({ queryKey: notificationKeys.unread, queryFn: fetchUnreadCount, refetchInterval });
+  const unread = notices.data !== undefined ? notices.data : notices.isError ? null : 0;
   const [query, setQuery] = useState('');
   const search = () => router.push(query.trim() ? { pathname: '/search', params: { q: query.trim() } } : '/search');
 

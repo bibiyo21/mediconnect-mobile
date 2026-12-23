@@ -2,12 +2,13 @@
  * Auth calls, all against endpoints that exist in the backend contract
  * (openapi/openapi.json). Nothing here invents an endpoint.
  */
-import { ApiError, unwrap, type components } from '@mediconnect/api-client';
+import { ApiError, ensureCsrfCookie, unwrap, type components } from '@mediconnect/api-client';
 import Constants from 'expo-constants';
 import { api, prepareWrites, session } from '@/lib/api';
-import { LEGAL_VERSIONS, timeoutSignal } from '@/lib/config';
+import { API_URL, LEGAL_VERSIONS, timeoutSignal } from '@/lib/config';
 import { deviceInfo } from '@/lib/device';
 import { tellOtherTabs } from '@/lib/tabs';
+import { newUuid } from '@/lib/uuid';
 import { isEmail, normalizeMobile } from '@/lib/validation';
 
 export type Account = components['schemas']['AccountResource'];
@@ -224,20 +225,60 @@ export async function signOutDevice(deviceId: string): Promise<void> {
   unwrap(await api.DELETE('/auth/devices/{deviceId}', { params: { path: { deviceId } } }));
 }
 
+/** No answer, or a server error: the write may or may not have happened. */
+export function noAnswer(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status >= 500;
+}
+
+/** Signed-in change of password. Other devices are signed out; this one stays. */
+export async function changePassword(body: components['schemas']['ChangePasswordRequest']): Promise<void> {
+  await prepareWrites();
+  unwrap(await api.POST('/auth/change-password', { body }));
+}
+
+/** Neither the deletion request nor the question about it got a usable answer. */
+export class DeletionUnconfirmed extends Error {}
+
+/** The date of a deletion the server holds under this receipt, or null when it says it has none. */
+async function askDeletion(receipt: string): Promise<string | null> {
+  const signal = timeoutSignal();
+  // Not prepareWrites: the account may already be signed out. A fresh CSRF cookie, because deletion ends the old session.
+  if (session.mode === 'cookie') await ensureCsrfCookie(API_URL, (input, init) => fetch(input, { ...init, signal }));
+  const data = unwrap(await api.POST('/auth/account/deletion-status', { body: { receipt }, signal }));
+  return data.received ? data.deletion_scheduled_for : null;
+}
+
 /**
  * Requests account deletion (D-38). The server signs out every device at
  * once; locally the session ends with the deletion date to show on sign-in.
+ * `pending` keeps the receipt of a request that got no answer (memory only, gone with the screen): the server is asked
+ * about it, because signing in to look would cancel the deletion.
  */
-export async function requestAccountDeletion(currentPassword: string): Promise<string> {
-  await prepareWrites();
-  const asked = session.epoch;
-  const data = unwrap(await api.POST('/auth/account/deletion-request', { body: { current_password: currentPassword } }));
+export async function requestAccountDeletion(currentPassword: string, pending: { receipt?: string } = {}): Promise<string> {
+  let asked = session.epoch;
+  let scheduled = pending.receipt ? await askDeletion(pending.receipt).catch(() => null) : null;
+  if (!scheduled) {
+    await prepareWrites();
+    asked = session.epoch;
+    const receipt = (pending.receipt ??= newUuid());
+    try {
+      scheduled = unwrap(await api.POST('/auth/account/deletion-request', { body: { current_password: currentPassword, receipt } })).deletion_scheduled_for;
+    } catch (error) {
+      if (!noAnswer(error)) {
+        pending.receipt = undefined;
+        throw error;
+      }
+      scheduled = await askDeletion(receipt).catch(() => null);
+      if (!scheduled) throw new DeletionUnconfirmed();
+    }
+  }
+  pending.receipt = undefined;
   // Someone else signed in meanwhile: this answer must not end their session.
-  if (session.epoch !== asked && session.getState().status === 'signedIn') return data.deletion_scheduled_for;
-  await session.signOut('deletionRequested', data.deletion_scheduled_for);
+  if (session.epoch !== asked && session.getState().status === 'signedIn') return scheduled;
+  await session.signOut('deletionRequested', scheduled);
   // Not "signed out": if the answer is late, the browser's cookie may be someone else's by now. They ask the server.
   tellOtherTabs('changed');
-  return data.deletion_scheduled_for;
+  return scheduled;
 }
 
 /**
@@ -282,8 +323,10 @@ export async function checkOpenSession(): Promise<'open' | 'ended' | 'unanswered
  * without a success (429, 5xx, no network, no answer in time) throws.
  */
 export async function hasCookieSession(): Promise<boolean> {
+  const asked = session.epoch;
   const id = await fetchSessionAccountId();
-  session.account = id;
+  // A sign-in meanwhile named its own account.
+  if (session.epoch === asked) session.account = id;
   return id !== null;
 }
 

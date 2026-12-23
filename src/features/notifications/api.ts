@@ -23,6 +23,11 @@ export async function fetchNotifications(cursor: string | null): Promise<Notific
   return { items, next: known?.next_cursor ?? null, unread: known?.unread_count ?? null };
 }
 
+/** The badge. Null: the server did not say, which is not the same as none. */
+export async function fetchUnreadCount(): Promise<number | null> {
+  return unwrap(await api.GET('/notifications/unread-count'))?.unread_count ?? null;
+}
+
 export async function markRead(id: string): Promise<void> {
   await prepareWrites();
   unwrap(await api.POST('/notifications/{notificationId}/read', { params: { path: { notificationId: id } } }));

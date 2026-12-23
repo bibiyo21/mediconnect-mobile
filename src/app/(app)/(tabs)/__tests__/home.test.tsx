@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react-native';
 import { View } from 'react-native';
-import { fetchNotifications } from '@/features/notifications/api';
+import { fetchUnreadCount } from '@/features/notifications/api';
 import Home from '../index';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
@@ -13,7 +13,7 @@ jest.mock('@/components/ui/Screen', () => {
 jest.mock('@/features/realtime/RealtimeProvider', () => ({ useRealtimeStatus: () => ({ refetchInterval: false }) }));
 jest.mock('@/features/auth/api', () => ({ fetchMe: jest.fn(async () => ({ roles: ['PATIENT'] })) }));
 jest.mock('@/features/walkins/patientHooks', () => ({ useMyEntries: () => ({ data: [] }) }));
-jest.mock('@/features/notifications/api', () => ({ ...jest.requireActual('@/features/notifications/api'), fetchNotifications: jest.fn() }));
+jest.mock('@/features/notifications/api', () => ({ ...jest.requireActual('@/features/notifications/api'), fetchUnreadCount: jest.fn() }));
 
 afterEach(async () => { await cleanup(); });
 
@@ -22,10 +22,11 @@ const renderHome = async () =>
 
 it.each([
   ['fails', () => Promise.reject(new TypeError('x')), 'Notifications, unread count not available'],
-  ['has no count', () => Promise.resolve({ items: [], next: null, unread: null }), 'Notifications, unread count not available'],
-  ['says none', () => Promise.resolve({ items: [], next: null, unread: 0 }), 'Notifications'],
+  ['is missing', () => Promise.resolve(null), 'Notifications, unread count not available'],
+  ['says none', () => Promise.resolve(0), 'Notifications'],
+  ['says three', () => Promise.resolve(3), 'Notifications, 3 unread'],
 ])('when the count %s the button says so', async (_name, answer, label) => {
-  jest.mocked(fetchNotifications).mockImplementation(answer);
+  jest.mocked(fetchUnreadCount).mockImplementation(answer);
   await renderHome();
   expect(await screen.findByRole('button', { name: label })).toBeTruthy();
 });

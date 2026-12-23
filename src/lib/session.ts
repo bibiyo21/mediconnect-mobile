@@ -24,6 +24,10 @@
  *     A write waits for the running check (`accountConfirmed`, called by `prepareWrites`) and is stopped unless the
  *     account was confirmed. A check that fails covers the page. A tab shown again or a window focused starts one.
  *     Only the server can stop a write when nothing here started a check (a sign-in on another site address).
+ *  7. Every request names the account the tab shows (`X-Account-Id`), except the check itself (GET /auth/me) and while
+ *     no account is known. The server refuses another account's with 409 ACCOUNT_CHANGED, before it reads or writes;
+ *     that is a doubt like rule 2, and the request is never sent again. Phones send no such header: their own bearer
+ *     token names the account, nothing else can change it, and after a restart they do not know the id.
  */
 import { ApiError } from '@mediconnect/api-client';
 import { Platform } from 'react-native';
@@ -85,7 +89,7 @@ export class SessionManager {
   private doubtNo = 0;
   private sureNo = 0;
   private check: { done: Promise<void>; end: () => void } | null = null;
-  /** Web build: the id of the account this tab shows. A per-write header naming it belongs in `fetch` below. */
+  /** Web build: the id of the account this tab shows, sent as `X-Account-Id` (rule 7). Null when not known. */
   account: string | null = null;
   private readonly listeners = new Set<Listener>();
 
@@ -105,7 +109,7 @@ export class SessionManager {
     return this.generation;
   }
 
-  /** Web build: a request was answered 401 while this tab shows someone as signed in. */
+  /** Web build: a request was answered 401, or 409 ACCOUNT_CHANGED, while this tab shows someone as signed in. */
   onDoubt = (listener: () => void): (() => void) => {
     this.doubts.add(listener);
     return () => this.doubts.delete(listener);
@@ -212,6 +216,7 @@ export class SessionManager {
   /** A new sign-in or sign-out: nothing is in doubt any more, and what waited is stopped by its `epoch`. */
   private newEpoch(): void {
     this.generation += 1;
+    this.account = null;
     this.sureNo = this.doubtNo;
     this.endCheck();
   }
@@ -277,8 +282,9 @@ export class SessionManager {
     const request = input instanceof Request && !init ? input : new Request(input, init);
     if (this.mode === 'cookie') {
       const generation = this.generation;
+      if (this.account && !isSessionCheck(request)) request.headers.set('X-Account-Id', this.account);
       const response = await this.baseFetch(request);
-      if (response.status === 401 && !isAuthEndpoint(request.url) && !isSignOut(request.url)) await this.doubt(response, generation);
+      if (response.status === 409 || (response.status === 401 && !isAuthEndpoint(request.url) && !isSignOut(request.url))) await this.doubt(response, generation);
       return this.ours(response, request.url, generation);
     }
 
@@ -307,14 +313,16 @@ export class SessionManager {
     return response;
   }
 
-  /** Web build, rules 2 to 4 above. */
+  /** Web build, rules 2 to 4 and 7 above. */
   private async doubt(response: Response, generation: number): Promise<void> {
     let code: unknown;
     try {
       code = ((await response.clone().json()) as { code?: unknown }).code;
     } catch {
-      // Unreadable: still a doubt.
+      // Unreadable: a 401 is still a doubt.
     }
+    // Most 409s are ordinary conflicts.
+    if (response.status === 409 && code !== 'ACCOUNT_CHANGED') return;
     if (code === 'STEP_UP_REQUIRED' || generation !== this.generation || this.state.status !== 'signedIn') return;
     this.doubts.forEach((ask) => ask());
   }
@@ -412,7 +420,12 @@ export function signInChanged(): ApiError {
 
 /** Nothing of these is stored, and their callers act on them even when another 401 ended the session first. */
 function keepsItsAnswer(url: string): boolean {
-  return /\/auth\/(logout|account\/deletion-request)$/.test(new URL(url).pathname);
+  return /\/auth\/(logout|account\/deletion-request|account\/deletion-status)$/.test(new URL(url).pathname);
+}
+
+/** Protected like any other, so naming an account would stop it from ever learning who is signed in now. */
+function isSessionCheck(request: Request): boolean {
+  return request.method === 'GET' && new URL(request.url).pathname.endsWith('/auth/me');
 }
 
 /** A 401 to a sign-out means there is nothing left to end; the caller says so itself. */

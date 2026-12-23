@@ -62,6 +62,17 @@ export const newPasswordSchema = z
   })
   .refine((v) => v.password === v.password_confirmation, { path: ['password_confirmation'], message: 'The passwords do not match.' });
 
+/** Mirrors ChangePasswordRequest. */
+export const changePasswordSchema = z
+  .object({
+    current_password: z.string().min(1, 'Enter your current password.').max(128),
+    password: passwordRule,
+    password_confirmation: z.string(),
+  })
+  .refine((v) => v.password !== v.current_password, { path: ['password'], message: 'Choose a password you are not using now.' })
+  .refine((v) => v.password === v.password_confirmation, { path: ['password_confirmation'], message: 'The passwords do not match.' });
+export type ChangePasswordForm = z.infer<typeof changePasswordSchema>;
+
 /** Minimum age to hold an account (D-37); mirrors config/mediconnect.php. */
 export const MINIMUM_ACCOUNT_AGE = 18;
 

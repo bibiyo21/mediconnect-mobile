@@ -178,7 +178,7 @@ describe('account deletion', () => {
     jest.mocked(api.POST).mockResolvedValue({ data: { success: true, data: { deletion_scheduled_for: '2026-12-18T03:00:00Z' } }, response: new Response(null, { status: 202 }) } as never);
 
     await expect(requestAccountDeletion('my-password-1')).resolves.toBe('2026-12-18T03:00:00Z');
-    expect(jest.mocked(api.POST).mock.calls[0]).toEqual(['/auth/account/deletion-request', { body: { current_password: 'my-password-1' } }]);
+    expect(jest.mocked(api.POST).mock.calls[0]).toEqual(['/auth/account/deletion-request', { body: { current_password: 'my-password-1', receipt: expect.any(String) } }]);
     expect(session.signOut).toHaveBeenCalledWith('deletionRequested', '2026-12-18T03:00:00Z');
   });
 

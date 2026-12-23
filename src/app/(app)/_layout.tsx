@@ -30,6 +30,7 @@ export default function AppLayout() {
         <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
         <Stack.Screen name="devices" options={{ title: 'Signed-in devices' }} />
         <Stack.Screen name="profile" options={{ title: 'Your profile' }} />
+        <Stack.Screen name="change-password" options={{ title: 'Change password' }} />
         <Stack.Screen name="contact" options={{ title: 'Contact details' }} />
         <Stack.Screen name="family/index" options={{ title: 'Family members' }} />
         <Stack.Screen name="family/new" options={{ title: 'Add a family member' }} />

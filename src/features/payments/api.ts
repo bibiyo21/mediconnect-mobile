@@ -26,5 +26,5 @@ export async function startPayment(appointmentId: string, method: PaymentMethod,
 /** Gives up an open payment. It is cancelled only when the server says so (the provider may already have taken the money). */
 export async function cancelPayment(paymentId: string, idempotencyKey: string): Promise<Payment> {
   await prepareWrites();
-  return take<Payment>(await api.POST('/payments/{id}/cancel', { params: { path: { id: paymentId } }, headers: { 'Idempotency-Key': idempotencyKey } }));
+  return take<Payment>(await api.POST('/payments/{id}/cancel', { params: { path: { id: paymentId }, header: { 'Idempotency-Key': idempotencyKey } } }));
 }

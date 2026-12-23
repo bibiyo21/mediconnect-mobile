@@ -57,6 +57,7 @@ export default function Account() {
         <Button label="HMO cards" variant="secondary" onPress={() => router.push('/hmo-cards')} />
       </Card>
       <Card title="Security">
+        <Button label="Change password" variant="secondary" onPress={() => router.push('/change-password')} />
         <Button label="Signed-in devices" variant="secondary" onPress={() => router.push('/devices')} />
         <LinkButton label="Delete my account" onPress={() => router.push('/delete-account')} />
       </Card>

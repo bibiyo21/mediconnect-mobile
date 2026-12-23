@@ -1,11 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { StyleSheet, Text } from 'react-native';
 import { z } from 'zod';
 import { Button, Card, Checkbox, Notice, Screen, TextField } from '@/components/ui';
-import { requestAccountDeletion } from '@/features/auth/api';
+import { DeletionUnconfirmed, requestAccountDeletion } from '@/features/auth/api';
 import { applyServerErrors } from '@/lib/forms';
 import { space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
@@ -16,6 +16,8 @@ const schema = z.object({
 });
 type Form = z.infer<typeof schema>;
 
+const UNCONFIRMED = 'We did not get an answer, so we cannot say that your request was received. Check your email or messages before you sign in again: signing in cancels a deletion.';
+
 /**
  * Delete account (D-38; App Store guideline 5.1.1(v)). The request signs out
  * every device; signing in within 30 days cancels it.
@@ -25,10 +27,13 @@ export default function DeleteAccount() {
   const [formError, setFormError] = useState<string | null>(null);
   const { control, handleSubmit, setError, formState } = useForm<Form>({ resolver: zodResolver(schema), defaultValues: { understood: false, current_password: '' } });
 
+  const pending = useRef<{ receipt?: string }>({});
+
   const request = useMutation({
-    mutationFn: (values: Form) => requestAccountDeletion(values.current_password),
+    mutationFn: (values: Form) => requestAccountDeletion(values.current_password, pending.current),
     // On success the session ends and the welcome screen shows the deletion date.
-    onError: (error) => setFormError(applyServerErrors(error, setError, { current_password: 'current_password', account: 'understood' })),
+    onError: (error) =>
+      setFormError(error instanceof DeletionUnconfirmed ? UNCONFIRMED : applyServerErrors(error, setError, { current_password: 'current_password', account: 'understood' })),
   });
 
   const submit = handleSubmit((values) => {
