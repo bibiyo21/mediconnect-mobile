@@ -224,3 +224,14 @@ describe('sign out', () => {
     expect(api.POST).not.toHaveBeenCalled();
   });
 });
+
+it('review-6m7 M-1: a deletion answered after someone else signed in does not end their session', async () => {
+  jest.clearAllMocks();
+  Object.assign(session, { epoch: 1, getState: () => ({ status: 'signedIn' }) });
+  jest.mocked(api.POST).mockImplementation((async () => {
+    Object.assign(session, { epoch: 2 });
+    return { data: { success: true, data: { deletion_scheduled_for: '2026-12-18T03:00:00Z' } }, response: new Response(null, { status: 202 }) };
+  }) as never);
+  await requestAccountDeletion('my-password-1');
+  expect(session.signOut).not.toHaveBeenCalled();
+});

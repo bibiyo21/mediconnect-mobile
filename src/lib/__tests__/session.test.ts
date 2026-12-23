@@ -400,3 +400,36 @@ it('a phone does not send a request again with the next person’s token (review
   await expect(pending).resolves.toMatchObject({ status: 401 });
   expect(sent).toEqual(['Bearer first']);
 });
+
+describe('nothing answered or waiting under an earlier sign-in gets through, on phones (review-6m7 M-1, m-1)', () => {
+  const tokens = (n: string) => ({ access_token: n, refresh_token: `r-${n}`, device_id: 'd' });
+
+  it('a late success after the next person signed in is thrown away', async () => {
+    let answer!: (r: Response) => void;
+    const session = new SessionManager(API, () => new Promise<Response>((resolve) => (answer = resolve)), memoryStore(), 'token');
+    await session.signIn(tokens('first'));
+    const pending = session.fetch(new Request(`${API}/patients/me`, { method: 'PATCH' }));
+    const failed = expect(pending).rejects.toMatchObject({ status: 401, code: 'SIGN_IN_CHANGED' });
+    await session.signOut('user');
+    await session.signIn(tokens('second'));
+    answer(json(200, {}));
+    await failed;
+  });
+
+  it('a request waiting for a token renewal is never sent with the next person’s token', async () => {
+    const sent: string[] = [];
+    let renewal!: (r: Response) => void;
+    const session = new SessionManager(API, (req) => {
+      sent.push(`${new URL(req.url).pathname} ${req.headers.get('Authorization') ?? '-'}`);
+      return new Promise<Response>((resolve) => (renewal = resolve));
+    }, memoryStore(), 'token');
+    await session.signIn({ access_token: null, refresh_token: 'r1', device_id: 'd' });
+    const pending = session.fetch(new Request(`${API}/patients/me`, { method: 'PATCH' }));
+    const failed = expect(pending).rejects.toMatchObject({ code: 'SIGN_IN_CHANGED' });
+    await session.signOut('user');
+    await session.signIn(tokens('second'));
+    renewal(json(503, {}));
+    await failed;
+    expect(sent).toEqual(['/api/v1/auth/refresh -']);
+  });
+});

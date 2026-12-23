@@ -4,6 +4,9 @@ import { ApiError } from '@mediconnect/api-client';
 export function userMessage(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
+      // Web build: shown after the session check found the person still signed in.
+      case 'UNAUTHENTICATED':
+        return 'That did not load. Try again.';
       case 'RATE_LIMITED':
         return 'Too many attempts. Please wait a few minutes and try again.';
       case 'DEPENDENCY_UNAVAILABLE':

@@ -2,7 +2,7 @@ import { createApiClient, ensureCsrfCookie, setIdempotencyKeyMaker } from '@medi
 import { uuid } from 'expo';
 import { Platform } from 'react-native';
 import { API_URL } from './config';
-import { SessionManager } from './session';
+import { SessionManager, signInChanged } from './session';
 
 // Phones have no Web Crypto (Hermes): Idempotency-Keys come from the native UUID generator.
 // The web build keeps crypto.randomUUID, the shared default.
@@ -24,6 +24,9 @@ export const api = createApiClient({
 /** Web build only: Sanctum's CSRF cookie before the first write. */
 export async function prepareWrites(signal?: AbortSignal): Promise<void> {
   if (session.mode === 'cookie') {
+    const asked = session.epoch;
     await ensureCsrfCookie(API_URL, signal ? (input, init) => fetch(input, { ...init, signal }) : undefined);
+    // Signed out or in while waiting: the write that follows would be sent as the next person.
+    if (session.epoch !== asked) throw signInChanged();
   }
 }

@@ -13,11 +13,13 @@
  *  2. A 401 is a doubt, not a verdict: `fetch` announces it (`onDoubt`) and SessionProvider covers the tab and asks
  *     GET /auth/me (`whoAmI`). 401 there ends the session; 200 uncovers. No success elsewhere ever cancels a doubt:
  *     public endpoints answer 200 without a session.
- *  3. A check's answer counts only for the sign-in it was asked about (`epoch`), and only the newest check's does.
- *     The same holds for the 401 of a request sent before a later sign-in or sign-out.
+ *  3. Nothing sent or answered under an earlier sign-in (`epoch`) reaches the app, on the web and on phones: a success
+ *     is thrown away, a 401 is no doubt, a check's answer does not count, and a request still waiting for a token
+ *     renewal or a CSRF cookie is not sent. Sign-in requests, logout and the deletion request keep their answers.
  *  4. Not doubts: sign-in requests and sign-out (the caller's own answer), and STEP_UP_REQUIRED.
- *     MFA_REQUIRED ends the session at once: this app cannot set MFA up, and /auth/me would not say so.
+ *  5. One check at a time. A doubt during a check asks once more after it, never alongside it.
  */
+import { ApiError } from '@mediconnect/api-client';
 import { Platform } from 'react-native';
 import { tokenStore, type StoredSession } from './tokenStore';
 
@@ -228,25 +230,33 @@ export class SessionManager {
       const generation = this.generation;
       const response = await this.baseFetch(request);
       if (response.status === 401 && !isAuthEndpoint(request.url) && !isSignOut(request.url)) await this.doubt(response, generation);
-      return response;
+      return this.ours(response, request.url, generation);
     }
 
+    // Taken before any wait: a request is sent only by the sign-in that made it.
+    const generation = this.generation;
     if (!this.accessToken && this.stored) {
       await this.refresh();
+      if (generation !== this.generation) throw signInChanged();
     }
 
-    const generation = this.generation;
     const retry = request.clone();
     const response = await this.baseFetch(this.withToken(request));
 
     if (response.status !== 401 || !this.stored || isAuthEndpoint(request.url)) {
-      return response;
+      return this.ours(response, request.url, generation);
     }
 
     // Someone signed in or out meanwhile: this request is never sent again with their token.
     if (generation !== this.generation || !(await this.refresh()) || generation !== this.generation) return response;
-    return this.baseFetch(this.withToken(retry));
+    return this.ours(await this.baseFetch(this.withToken(retry)), request.url, generation);
   };
+
+  /** Rule 3: a late success would be stored as if it were about whoever is signed in now. */
+  private ours(response: Response, url: string, generation: number): Response {
+    if (response.ok && generation !== this.generation && !isAuthEndpoint(url) && !keepsItsAnswer(url)) throw signInChanged();
+    return response;
+  }
 
   /** Web build, rules 2 to 4 above. */
   private async doubt(response: Response, generation: number): Promise<void> {
@@ -257,8 +267,7 @@ export class SessionManager {
       // Unreadable: still a doubt.
     }
     if (code === 'STEP_UP_REQUIRED' || generation !== this.generation || this.state.status !== 'signedIn') return;
-    if (code === 'MFA_REQUIRED') await this.signOut('expired');
-    else this.doubts.forEach((ask) => ask());
+    this.doubts.forEach((ask) => ask());
   }
 
   /**
@@ -345,6 +354,16 @@ export class SessionManager {
     this.state = next;
     this.listeners.forEach((listener) => listener(next));
   }
+}
+
+/** A 401, so reads are not retried. */
+export function signInChanged(): ApiError {
+  return new ApiError(401, { code: 'SIGN_IN_CHANGED', message: 'Your sign-in changed. Try again.' });
+}
+
+/** Nothing of these is stored, and their callers act on them even when another 401 ended the session first. */
+function keepsItsAnswer(url: string): boolean {
+  return /\/auth\/(logout|account\/deletion-request)$/.test(new URL(url).pathname);
 }
 
 /** A 401 to a sign-out means there is nothing left to end; the caller says so itself. */

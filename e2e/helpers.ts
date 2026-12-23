@@ -51,7 +51,7 @@ const ok = (data: unknown) => ({ status: 200, contentType: 'application/json', b
 export async function mockApi(page: Page, { signedIn, doctor = null }: { signedIn: boolean; doctor?: 'REGISTERED' | 'REJECTED' | 'VERIFIED' | null }): Promise<void> {
   const me = doctor ? { ...account, roles: ['PATIENT', 'DOCTOR'] } : account;
   // Anything a spec did not mock fails as it would with no backend: a real server on the machine would answer 401,
-  // which ends the session. A context route, so every page route wins over it.
+  // which the app checks against /auth/me. A context route, so every page route wins over it.
   await page.context().route('**/api/v1/**', (route) => {
     // Said out loud, so a spec cannot pass without anyone noticing the call it forgot.
     console.warn(`unmocked API call: ${route.request().method()} ${route.request().url()}`);
@@ -65,7 +65,7 @@ export async function mockApi(page: Page, { signedIn, doctor = null }: { signedI
   await page.route('**/api/v1/walk-ins/queue', (route) => route.fulfill(ok([])));
   // The home tab reads the unread count (6M-6); an empty inbox by default.
   await page.route(/\/api\/v1\/notifications(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: [], meta: { next_cursor: null, unread_count: 0 }, message: null }) }));
-  // Saved HMO cards are read when "I have an HMO" is chosen; none by default, so no spec reaches a real server (whose 401 ends the session).
+  // Saved HMO cards are read when "I have an HMO" is chosen; none by default, so no spec reaches a real server (whose 401 starts a session check).
   await page.route(/\/api\/v1\/patients\/me\/hmo-memberships(\?.*)?$/, (route) => route.fulfill(ok([])));
   await page.route('**/api/v1/auth/devices', (route) =>
     route.fulfill(ok([{ id: 'd1', platform: 'WEB', device_name: null, app_version: null, last_seen_at: '2026-11-18T00:15:00Z', created_at: '2026-11-18T00:14:00Z', current: true }])),

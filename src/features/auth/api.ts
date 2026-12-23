@@ -231,7 +231,10 @@ export async function signOutDevice(deviceId: string): Promise<void> {
  */
 export async function requestAccountDeletion(currentPassword: string): Promise<string> {
   await prepareWrites();
+  const asked = session.epoch;
   const data = unwrap(await api.POST('/auth/account/deletion-request', { body: { current_password: currentPassword } }));
+  // Someone else signed in meanwhile: this answer must not end their session.
+  if (session.epoch !== asked && session.getState().status === 'signedIn') return data.deletion_scheduled_for;
   await session.signOut('deletionRequested', data.deletion_scheduled_for);
   tellOtherTabs();
   return data.deletion_scheduled_for;

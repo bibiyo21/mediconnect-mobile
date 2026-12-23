@@ -32,3 +32,7 @@ describe('applyServerErrors', () => {
     expect(setError).not.toHaveBeenCalled();
   });
 });
+
+it('a read that failed with a 401 the session survived does not tell a signed-in person to sign in (review-6m7 n-3)', () => {
+  expect(userMessage(new ApiError(401, { code: 'UNAUTHENTICATED', message: 'Authentication is required.' }))).toBe('That did not load. Try again.');
+});

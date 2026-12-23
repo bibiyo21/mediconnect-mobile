@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Modal, Platform, View } from 'react-native';
 import { session } from '@/lib/api';
@@ -20,8 +21,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // A browser that cannot send its tabs a message hides the page while it asks who is signed in.
   const [cover, setCover] = useState<'loading' | 'unavailable' | 'refused' | null>(null);
   const { colors } = useTheme();
-  /** Only the newest check may uncover the page: an older answer can predate the change. */
-  const latest = useRef(0);
+  /** The check on its way, if any (rule 5). `again`: something was doubted after it was sent. */
+  const running = useRef<{ again: boolean; hide: boolean } | null>(null);
+  const shownCover = useRef(cover);
+  useEffect(() => {
+    shownCover.current = cover;
+  }, [cover]);
 
   const recheck = async (hide = !canTellTabs) => {
     const { status, signOutReason } = session.getState();
@@ -35,11 +40,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (status !== 'signedIn') return setCover(null);
-    const check = ++latest.current;
     if (hide) setCover('loading');
-    const found = await recheckCookieSession();
-    // A newer check is running: this answer may predate the change it is asking about.
-    if (check !== latest.current) return;
+    if (running.current) {
+      running.current.again = true;
+      running.current.hide ||= hide;
+      return;
+    }
+    const check = (running.current = { again: false, hide });
+    let found: Awaited<ReturnType<typeof recheckCookieSession>>;
+    do {
+      check.again = false;
+      found = await recheckCookieSession();
+      // "Ended" and "someone else" are final. Any other answer may predate what was doubted meanwhile.
+    } while (check.again && found !== 'ended' && found !== 'otherAccount' && session.getState().status === 'signedIn');
+    running.current = null;
     // Signed out meanwhile: nothing is left to cover, whatever the check says.
     if (session.getState().status !== 'signedIn') return setCover(null);
     if (found === 'ended') await session.signOut('expired');
@@ -47,7 +61,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     else if (found === 'otherAccount') window.location.reload();
     else if (found === 'refused') setCover('refused');
     // Without an answer, a page that was covered stays covered.
-    else setCover((shown) => (found === 'unanswered' && (hide || shown) ? 'unavailable' : null));
+    else setCover((shown) => (found === 'unanswered' && (check.hide || shown) ? 'unavailable' : null));
   };
 
   useEffect(() => {
@@ -62,8 +76,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
     // Web build: some request was answered 401. Cover the page and ask (rules in lib/session.ts).
     const unwatch = session.onDoubt(() => void recheck(true));
+    // Another tab spoke while this one was starting up: its news may be newer than the start-up answer.
+    let missed = false;
     // Only a phone can get here by throwing (secure storage); the web check reports "unavailable".
-    checkSession().catch(() => session.signOut(null));
+    checkSession()
+      .then(() => {
+        if (missed) void recheck(true);
+      })
+      .catch(() => session.signOut(null));
     if (Platform.OS !== 'web') {
       return () => {
         unwatch();
@@ -80,7 +100,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       hiddenSince = null;
       void recheck(long || !canTellTabs);
     };
+    // "We could not check" asks again by itself when the connection returns.
+    const unnet = onlineManager.subscribe((online) => {
+      if (online && shownCover.current === 'unavailable') void recheck(true);
+    });
     const unlisten = onTabNews((news) => {
+      if (session.getState().status === 'restoring') {
+        missed = true;
+        return;
+      }
       // Ran out, or someone signed in: cover the page and ask who it is, in every browser.
       if (news === 'changed') return void recheck(true);
       const { status } = session.getState();
@@ -91,6 +119,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       unwatch();
       unsubscribe();
       unlisten();
+      unnet();
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);

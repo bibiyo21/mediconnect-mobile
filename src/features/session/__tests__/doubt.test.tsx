@@ -4,8 +4,10 @@
  */
 import { act, cleanup, render, screen } from '@testing-library/react-native';
 import { Platform, Text } from 'react-native';
+import { onlineManager } from '@tanstack/react-query';
 import { recheckCookieSession } from '@/features/auth/api';
 import { api, session } from '@/lib/api';
+import { queryClient } from '@/lib/queryClient';
 import { SessionProvider } from '../SessionProvider';
 
 interface Sent {
@@ -14,6 +16,16 @@ interface Sent {
   fail: () => void;
 }
 const mockSent: Sent[] = [];
+let mockNews: (news: 'changed' | 'signedOut') => void = () => {};
+jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove: () => {} }) }));
+jest.mock('@/lib/tabs', () => ({
+  canTellTabs: true,
+  tellOtherTabs: () => {},
+  onTabNews: (listener: typeof mockNews) => {
+    mockNews = listener;
+    return () => {};
+  },
+}));
 jest.mock('@/lib/api', () => {
   const { SessionManager } = jest.requireActual('@/lib/session');
   const { createApiClient } = jest.requireActual('@mediconnect/api-client');
@@ -95,14 +107,87 @@ it('a 401 that cannot be checked stays covered, not signed out and not ignored',
   expect(screen.getByText(/We could not check your sign-in/)).toBeTruthy();
 });
 
-it('a second 401 during a check asks again, and only the newer answer counts', async () => {
+it('a second 401 during a check asks again after the first answer, never alongside it', async () => {
   await answer(await send('/a'), 401);
   await answer(await send('/b'), 401);
-  const [first, second] = waiting('/auth/me');
-  await answer(first, 200, me);
+  expect(waiting('/auth/me')).toHaveLength(1);
+  await answer(waiting('/auth/me')[0], 200, me);
   expect(covered()).toBeTruthy();
-  await answer(second, 401);
+  await answer(waiting('/auth/me')[1], 401);
   expect(status()).toBe('signedOut');
+});
+
+it('6M-7 m-2: eight 401s together are one check and at most one more', async () => {
+  const reads = [];
+  for (let i = 0; i < 8; i += 1) reads.push(await send(`/r${i}`));
+  for (const read of reads) await answer(read, 401);
+  await answer(waiting('/auth/me')[0], 200, me);
+  await answer(waiting('/auth/me')[1], 200, me);
+  expect(waiting('/auth/me')).toHaveLength(2);
+  expect(covered()).toBeNull();
+});
+
+it('6M-7 m-2: a 401 from the check is final: a later failure cannot leave the tab signed in', async () => {
+  await answer(await send('/a'), 401);
+  await answer(await send('/b'), 401);
+  await answer(waiting('/auth/me')[0], 401);
+  expect(status()).toBe('signedOut');
+  expect(waiting('/auth/me')).toHaveLength(1);
+});
+
+it('6M-7 M-1: a save answered after someone else signed in is thrown away; nothing of the first person is stored', async () => {
+  const save = api.PATCH('/patients/me', { body: {} }).then(({ data }) => queryClient.setQueryData(['patient-profile'], data));
+  const failed = expect(save).rejects.toMatchObject({ status: 401, code: 'SIGN_IN_CHANGED' });
+  await settle();
+  const held = waiting('/patients/me')[0];
+  await act(async () => { await session.signOut('user'); await session.signIn(null); });
+  await answer(held, 200, { data: { first_name: 'Ana' } });
+  await failed;
+  expect(queryClient.getQueryData(['patient-profile'])).toBeUndefined();
+});
+
+it.each(['/auth/logout', '/auth/account/deletion-request', '/auth/login'])('6M-7 M-1: %s keeps its answer when the session ended first', async (path) => {
+  const pending = session.fetch(new Request(`http://api.test/api/v1${path}`, { method: 'POST' }));
+  await settle();
+  await act(async () => { await session.signOut('expired'); });
+  await answer(waiting(path)[0], 200);
+  await expect(pending).resolves.toMatchObject({ status: 200 });
+});
+
+it('6M-7 m-3: a failed check of an earlier sign-in covers nothing for the next person', async () => {
+  const found = recheckCookieSession();
+  await settle();
+  await act(async () => { await session.signOut('user'); await session.signIn(null); });
+  waiting('/auth/me')[0].fail();
+  await expect(found).resolves.toBe('unchanged');
+});
+
+it('6M-7 m-3: signing out empties the cache', async () => {
+  queryClient.setQueryData(['patient-profile'], { first_name: 'Synthetic' });
+  await act(async () => { await session.signOut('user'); });
+  expect(queryClient.getQueryData(['patient-profile'])).toBeUndefined();
+});
+
+it('6M-7 n-2: news from another tab during start-up is checked once start-up is done', async () => {
+  await cleanup();
+  mockSent.length = 0;
+  await act(async () => { await session.signOut('user'); });
+  await render(<SessionProvider><Text>page</Text></SessionProvider>);
+  await settle();
+  await act(async () => { mockNews('signedOut'); });
+  await answer(waiting('/auth/me')[0], 200, me);
+  await answer(waiting('/auth/me')[1], 401);
+  expect(status()).toBe('signedOut');
+});
+
+it('6M-7 n-4: the "could not check" cover asks again when the connection returns', async () => {
+  await answer(await send('/a'), 401);
+  waiting('/auth/me')[0].fail();
+  await settle();
+  await act(async () => { onlineManager.setOnline(false); onlineManager.setOnline(true); });
+  await settle();
+  await answer(waiting('/auth/me')[1], 200, me);
+  expect(covered()).toBeNull();
 });
 
 it('m-1: a late 401 to an /auth/me sent before a new sign-in ends nothing and asks nothing', async () => {
@@ -143,8 +228,10 @@ it('m-3: a 401 with no readable body is checked like any other', async () => {
   expect(status()).toBe('signedOut');
 });
 
-it('m-3: MFA_REQUIRED ends the session at once', async () => {
+it('6M-7 n-1: MFA_REQUIRED is checked like any 401: /auth/me answers it too', async () => {
   await answer(await send('/a'), 401, { code: 'MFA_REQUIRED' });
+  expect(status()).toBe('signedIn');
+  await answer(waiting('/auth/me')[0], 401, { code: 'MFA_REQUIRED' });
   expect(status()).toBe('signedOut');
 });
 
@@ -163,11 +250,11 @@ it('the client’s own reads are covered by the same rule', async () => {
   expect(status()).toBe('signedOut');
 });
 
-it('rule 1: no screen or feature signs out as "expired" by itself', () => {
+it('rule 1: only these files sign out, and no screen or feature does it as "expired"', () => {
   const files = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === '__tests__' ? [] : files(`${dir}/${e.name}`)) : [`${dir}/${e.name}`]));
-  const offenders = files(`${__dirname}/../../..`)
-    .filter((f) => !/lib\/session\.ts$|SessionProvider\.tsx$/.test(f))
-    .filter((f) => readFileSync(f, 'utf8').includes("signOut('expired')"));
-  expect(offenders).toEqual([]);
+  const root = `${__dirname}/../../..`;
+  const signing = files(root).filter((f) => /session\??\.signOut/.test(readFileSync(f, 'utf8')));
+  expect(signing.map((f) => f.slice(root.length + 1)).sort()).toEqual(['features/auth/api.ts', 'features/session/SessionCheck.tsx', 'features/session/SessionProvider.tsx']);
+  for (const file of signing.filter((f) => !f.endsWith('SessionProvider.tsx'))) expect(readFileSync(file, 'utf8')).not.toContain("'expired'");
 });
