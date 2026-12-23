@@ -1,5 +1,5 @@
 import type { Payment } from '../api';
-import { outcome, refundText, safeLink } from '../copy';
+import { goingBack, outcome, refundText, safeLink } from '../copy';
 
 const payment = (over: Partial<Payment> = {}) => ({ method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PAID', appointment_status: 'CONFIRMED', refund: null, ...over }) as Payment;
 
@@ -33,4 +33,11 @@ it('money on a cancelled payment is being returned, and confirms nothing', () =>
   expect(outcome(payment({ appointment_status: 'PENDING_PAYMENT', refund })).text).toBe('We received your GCash payment of ₱650.00. This payment had been cancelled. It is being returned in full. Your visit is not confirmed.');
   expect(outcome(payment({ status: 'REFUNDED', appointment_status: 'CANCELLED', refund: { ...refund, status: 'SUCCEEDED' } })).text).toContain('₱650.00 was refunded. Your visit is not confirmed.');
   expect(outcome(payment({ refund: { ...refund, status: 'FAILED' } })).text).toBe('We received your GCash payment of ₱650.00. This payment had been cancelled. Returning ₱650.00 did not go through. Contact the clinic.');
+});
+
+it('a refund closed with no money is treated as none (D-10e)', () => {
+  const closed = payment({ refund: { status: 'CLOSED', reason_code: 'SERVICE_ISSUE', amount: { amount: 0, currency: 'PHP' } } });
+  expect(goingBack(closed)).toBe(false);
+  expect(outcome(closed).text).toBe(outcome(payment()).text);
+  expect(outcome({ ...closed, status: 'FAILED', appointment_status: 'PENDING_PAYMENT' }).text).toBe('The payment did not go through. Your visit is not confirmed.');
 });

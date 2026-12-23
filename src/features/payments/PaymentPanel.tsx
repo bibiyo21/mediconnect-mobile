@@ -20,7 +20,7 @@ import { userMessage } from '@/lib/errors';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 import { cancelPayment, fetchPayment, startPayment, type Payment, type PaymentMethod } from './api';
-import { CANCEL_PENDING, CANCEL_REFUSALS, CANCEL_UNKNOWN, GIVEN_UP, goingBack, isDead, isOpen, METHODS, outcome, PAY_REFUSALS, PAY_UNAVAILABLE, PAY_UNKNOWN, safeLink } from './copy';
+import { CANCEL_PENDING, CANCEL_REFUSALS, CANCEL_UNKNOWN, GIVEN_UP, goingBack, isDead, isOpen, METHODS, moneyRefund, outcome, PAY_REFUSALS, PAY_UNAVAILABLE, PAY_UNKNOWN, safeLink } from './copy';
 
 /** The server asks the provider again at most every 10 seconds. After about 10 minutes (failed reads count) the patient checks by hand. */
 export const POLL_MS = 12_000;
@@ -287,7 +287,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
         </View>
       ) : null}
       {deadline ? <TimeLeft until={deadline} skew={skew} onPassed={() => { setNow(Date.now()); void refetch(); void reload(); }} /> : null}
-      {payment && !open && payment.id === gaveUp && !payment.refund ? <Notice tone="info" message={GIVEN_UP} /> : null}
+      {payment && !open && payment.id === gaveUp && !moneyRefund(payment) ? <Notice tone="info" message={GIVEN_UP} /> : null}
       {unavailable ? <Notice tone="warning" message={PAY_UNAVAILABLE} /> : null}
 
       {open && payment ? (

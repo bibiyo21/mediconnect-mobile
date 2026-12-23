@@ -5,6 +5,7 @@ const at = (type: string, data: Record<string, string>) => notificationTarget({ 
 it('opens the screen the identifiers name', () => {
   expect(at('appointments.cancelled', { appointment_id: 'ap1' })).toEqual({ screen: 'visit', id: 'ap1' });
   expect(at('payments.failed', { appointment_id: 'ap1', payment_id: 'p1' })).toEqual({ screen: 'visit', id: 'ap1' });
+  expect(at('payments.check_completed', { appointment_id: 'ap1', payment_id: 'p1' })).toEqual({ screen: 'visit', id: 'ap1' });
   expect(at('walkins.called', { entry_id: 'e1' })).toEqual({ screen: 'walkin', id: 'e1' });
   expect(at('appointments.needs_attention', { walkin_entry_id: 'e2' })).toEqual({ screen: 'walkin', id: 'e2' });
   expect(at('payouts.account_changed', { payout_account_id: 'pa1' })).toEqual({ screen: 'earnings' });

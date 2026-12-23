@@ -14,8 +14,11 @@ export const isOpen = (p: Payment) => ['INITIATED', 'PENDING', 'AUTHORIZED'].inc
 /** Ended without money: another try may be made. */
 export const isDead = (p: Payment) => ['FAILED', 'EXPIRED', 'CANCELLED'].includes(p.status);
 
+/** A refund that ended with no money (D-10e, `CLOSED`) is treated as none. */
+export const moneyRefund = (p: Payment) => (p.refund && p.refund.status !== 'CLOSED' ? p.refund : null);
+
 /** Money that was received and is not kept for the visit: the server ranks such a payment below an open one. */
-export const goingBack = (p: Payment) => !!p.refund && !['PATIENT_CANCELLATION', 'DOCTOR_CANCELLATION'].includes(p.refund.reason_code);
+export const goingBack = (p: Payment) => !['PATIENT_CANCELLATION', 'DOCTOR_CANCELLATION', undefined].includes(moneyRefund(p)?.reason_code);
 
 export const GIVEN_UP = 'If money for the payment you cancelled still arrives, it is returned in full.';
 export const CANCEL_PENDING = 'You asked to cancel this payment, so money paid for it may be returned. To go on with it, press "Continue with this payment" first.';
@@ -73,8 +76,9 @@ export function outcome(p: Payment): { tone: 'error' | 'success' | 'info'; text:
   if (p.status === 'EXPIRED') return { tone: 'error', text: `The payment expired before it was completed.${tail}` };
   if (p.status === 'CANCELLED') return { tone: 'error', text: `The payment was cancelled.${tail}` };
   const received = `We received your ${methodName(p.method)} payment of ${fee(p.amount)}.`;
-  if (p.refund?.reason_code === 'PAYMENT_CANCELLED_BY_PAYER') return { tone: 'info', text: `${received} ${returnedText(p.refund, p.appointment_status)}` };
-  if (p.refund) return { tone: 'info', text: `${received} ${refundText(p.refund)}` };
+  const refund = moneyRefund(p);
+  if (refund?.reason_code === 'PAYMENT_CANCELLED_BY_PAYER') return { tone: 'info', text: `${received} ${returnedText(refund, p.appointment_status)}` };
+  if (refund) return { tone: 'info', text: `${received} ${refundText(refund)}` };
   if (p.appointment_status === 'CONFIRMED') return { tone: 'success', text: `${received} Your visit is confirmed.` };
   if (p.appointment_status === 'CANCELLED') return { tone: 'info', text: `${received} The visit is cancelled. Contact the clinic about a refund.` };
   if (unpaid || p.appointment_status === 'EXPIRED') return { tone: 'error', text: `${received} The visit is not confirmed. Contact the clinic.` };
