@@ -197,7 +197,11 @@ export default function DoctorQueue() {
       if (error instanceof WalkInError && error.code === 'APPOINTMENT_WINDOW_PROTECTED' && job.overrideTarget && job.overrideTarget.priority_level !== 'NORMAL') {
         setOverride({ entry: job.overrideTarget, windowText: protectedWindowText(error) });
       }
-      if (error instanceof ApiError && REFRESH_CODES.has(error.code)) void refetchBoard();
+      if (error instanceof ApiError && REFRESH_CODES.has(error.code)) {
+        void refetchBoard();
+        // Interrupt and resume leave the board as it was: the status decides which of them is offered.
+        if (job.consultationId) void queryClient.invalidateQueries({ queryKey: walkinKeys.consultation(job.consultationId) });
+      }
     },
   });
 

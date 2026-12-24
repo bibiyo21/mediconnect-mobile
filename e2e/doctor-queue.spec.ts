@@ -182,6 +182,44 @@ test.describe('walk-in queue (mocked API)', () => {
     await expect(page.getByRole('button', { name: 'Resume consultation with A-101', exact: true })).toBeVisible();
   });
 
+  test('interrupt and resume: the consultation id and a key are sent; a lost answer and a 409 are explained (T4)', async ({ page }) => {
+    const fx = await mockDoctorDay(page, {
+      presence: 'IN',
+      consultation: { id: 'cons1', status: 'IN_PROGRESS', walkin_queue_entry_id: 'e1' },
+      board: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [{ ...mixedQueue(), entries: mixedQueue().entries.map((e) => (e.id === 'e1' ? { ...e, status: 'IN_CONSULTATION', consultation_id: 'cons1' } : e)) }] },
+    });
+    const sent: { path: string; key: string | undefined }[] = [];
+    let lose = true;
+    await page.route(/\/api\/v1\/consultations\/[^/]+\/(interrupt|resume)$/, (route) => {
+      sent.push({ path: new URL(route.request().url()).pathname, key: route.request().headers()['idempotency-key'] });
+      if (!lose) return route.fallback();
+      lose = false;
+      return route.abort();
+    });
+    await openQueue(page);
+    const interrupt = page.getByRole('button', { name: 'Interrupt consultation with A-101', exact: true });
+    const resume = page.getByRole('button', { name: 'Resume consultation with A-101', exact: true });
+    await interrupt.click();
+    await expect(page.getByText('We could not reach MediConnect. Check your connection and try again.')).toBeVisible();
+    await expect(resume).toHaveCount(0);
+    expect(await axeViolations(page)).toEqual([]);
+    await interrupt.click();
+    await expect(resume).toBeVisible();
+    expect(sent.map((s) => s.path)).toEqual(['/api/v1/consultations/cons1/interrupt', '/api/v1/consultations/cons1/interrupt']);
+    expect(sent[0].key).toBeTruthy();
+    expect(sent[1].key).toBe(sent[0].key);
+
+    // Resumed elsewhere before this press: the refusal is explained and the offer follows the server.
+    fx.consultation.status = 'IN_PROGRESS';
+    failNext(fx, 'POST /consultations/:id/resume', { status: 409, code: 'INVALID_STATE_TRANSITION' });
+    await resume.click();
+    await expect(page.getByText('That action no longer applies. The list has been refreshed.')).toBeVisible();
+    await expect(interrupt).toBeVisible();
+    await expect(resume).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+    expect(await axeViolations(page)).toEqual([]);
+  });
+
   test('loading and error states: a failed board read shows the error with a retry', async ({ page }) => {
     const fx = await mockDoctorDay(page, { presence: 'IN' });
     fx.failAlways['GET /walk-ins/queue'] = { status: 500, code: 'SERVER_ERROR', message: 'Server error.' };

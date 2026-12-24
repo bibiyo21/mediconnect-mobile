@@ -475,3 +475,64 @@ describe('a lost answer and the next press (review-6m5d m-1)', () => {
     expect(mocked.callNext.mock.calls[1][1]).toBe(mocked.callNext.mock.calls[0][1]);
   });
 });
+
+describe.each([
+  { verb: 'Interrupt', send: 'interruptConsultation', from: 'IN_PROGRESS', to: 'INTERRUPTED', after: 'Resume' },
+  { verb: 'Resume', send: 'resumeConsultation', from: 'INTERRUPTED', to: 'IN_PROGRESS', after: 'Interrupt' },
+] as const)('$verb (T4)', ({ verb, send, from, to, after }) => {
+  const press = `${verb} consultation with A-09`;
+  const next = `${after} consultation with A-09`;
+  let status: 'IN_PROGRESS' | 'INTERRUPTED';
+  const lost = () => new WalkInError(504, { code: 'SERVER_ERROR', message: 'x' } as never);
+
+  beforeEach(() => {
+    status = from;
+    mocked.fetchBoard.mockResolvedValue(board([entry({ id: 'e9', label: 'A-09', status: 'IN_CONSULTATION', consultation_id: 'c9' })]));
+    mocked.fetchConsultation.mockImplementation(async () => ({ id: 'c9', status, walkin_queue_entry_id: 'e9' }));
+  });
+
+  it('sends the consultation id (not the queue entry) with an Idempotency-Key, then shows the server state', async () => {
+    mocked[send].mockImplementationOnce(async () => {
+      status = to;
+    });
+    await renderScreen();
+    await tap(await screen.findByRole('button', { name: press }));
+    expect(await screen.findByRole('button', { name: next })).toBeTruthy();
+    expect(mocked[send].mock.calls).toEqual([['c9', expect.stringMatching(/\S{8,}/)]]);
+  });
+
+  it('a 409 is explained, the status is read again, and the next action is new', async () => {
+    mocked[send].mockImplementationOnce(async () => {
+      status = to; // changed elsewhere before this press arrived
+      throw new WalkInError(409, { code: 'INVALID_STATE_TRANSITION', message: 'x' } as never);
+    });
+    await renderScreen();
+    await tap(await screen.findByRole('button', { name: press }));
+    expect(await screen.findByText('That action no longer applies. The list has been refreshed.')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: next })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: press })).toBeNull();
+    expect(mocked[send]).toHaveBeenCalledTimes(1);
+  });
+
+  it('a lost answer with nothing changed is explained, and the retry replays the same key', async () => {
+    mocked[send].mockRejectedValueOnce(lost()).mockResolvedValueOnce({});
+    await renderScreen();
+    await tap(await screen.findByRole('button', { name: press }));
+    expect(await screen.findByText('Something went wrong on our side. Please try again.')).toBeTruthy();
+    await tap(screen.getByRole('button', { name: press }));
+    await waitFor(() => expect(mocked[send]).toHaveBeenCalledTimes(2));
+    expect(mocked[send].mock.calls[1]).toEqual(mocked[send].mock.calls[0]);
+  });
+
+  it('a lost answer after the server did it says so and sends nothing again', async () => {
+    mocked[send].mockImplementationOnce(async () => {
+      status = to;
+      throw lost();
+    });
+    await renderScreen();
+    await tap(await screen.findByRole('button', { name: press }));
+    expect(await screen.findByText(LANDED)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: next })).toBeTruthy();
+    expect(mocked[send]).toHaveBeenCalledTimes(1);
+  });
+});
