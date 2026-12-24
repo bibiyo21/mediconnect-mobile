@@ -66,7 +66,7 @@ Only public values go in `EXPO_PUBLIC_*`. They are compiled into the bundle and 
   - On a cold start, the stored refresh token restores the session behind the splash screen. The first request then refreshes the access token.
 - **Refresh is single-flight.** Every refresh token works once, and the server treats reuse as theft. So when several requests get a 401 at the same time, they all wait for one refresh, then each retries once (`src/lib/session.ts`).
 - **Refresh failure:**
-  - Only a rejection ends the session: a 401 (expired, revoked or reused token) or a 422 (a stored token the server can't accept). The token is cleared and the user is signed out with the reason `expired`. The welcome screen then shows "Your session ended".
+  - Only a rejection ends the session: a 401 (expired, revoked or reused token) or a 422 (a stored token the server can't accept). The token is cleared and the user is signed out with the reason `expired`. The welcome screen then shows "Your session ended". A 200 without a refresh token ends it the same way, unless it says `mfa.setup_required` (see MFA below).
   - A rate limit (429), a server error (5xx), a response that isn't the API's JSON, or no connection keeps the session and the stored token. The next request tries again.
   - A refresh that finishes after the user signed out (or in again) is discarded and never written back to SecureStore.
 - **Auth endpoints never retry:** a 401 from login, register, refresh or MFA verify does not trigger refresh-and-retry.
@@ -83,7 +83,7 @@ Only public values go in `EXPO_PUBLIC_*`. They are compiled into the bundle and 
 - **Idempotency-Keys:** phones have no Web Crypto, so `src/lib/api.ts` gives the shared client `uuid.v4()` from `expo`. Never `Math.random`.
 - **Sign-out** (by the user or on expiry) clears the React Query cache, so no account data outlives the session.
 - **In-memory only:** registration drafts, verification tokens and MFA challenge ids are held in memory (`RegistrationDraft` context). They are never put in route params, which would show in web URLs, and never persisted.
-- **MFA:** an account that must still set up MFA (a privileged role) is not signed in. The app ends the limited session the server opened, says so if that is not confirmed, and has no MFA setup flow. A signed-in account the server then answers `MFA_REQUIRED` (a new clinic manager, at a token renewal) sees the two-step notice with Sign out in place of every signed-in screen, so nothing more is asked (rule 8 in `src/lib/session.ts`).
+- **MFA:** an account that must still set up MFA (a privileged role) is not signed in. The app ends the limited session the server opened, says so if that is not confirmed, and has no MFA setup flow. On a phone, a token renewal limits a new clinic manager (200, `mfa.setup_required`, no refresh token): the app keeps the limited access token in memory, deletes the stored refresh token and shows the two-step notice with Sign out in place of every signed-in screen. The limited token cannot be renewed: when it runs out, or after a restart, the app is signed out; after setting two-step sign-in up the person signs out and in again. On the web `/auth/me` has the same check, so a limited session is ended; a session already signed in in full keeps that sign-in (rule 8 in `src/lib/session.ts`).
 
 ## Routes
 
