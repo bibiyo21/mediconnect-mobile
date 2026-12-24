@@ -83,7 +83,7 @@ Only public values go in `EXPO_PUBLIC_*`. They are compiled into the bundle and 
 - **Idempotency-Keys:** phones have no Web Crypto, so `src/lib/api.ts` gives the shared client `uuid.v4()` from `expo`. Never `Math.random`.
 - **Sign-out** (by the user or on expiry) clears the React Query cache, so no account data outlives the session.
 - **In-memory only:** registration drafts, verification tokens and MFA challenge ids are held in memory (`RegistrationDraft` context). They are never put in route params, which would show in web URLs, and never persisted.
-- **MFA:** an account that must still set up MFA (a privileged role) is not signed in. The app ends the limited session the server opened, says so if that is not confirmed, and has no MFA setup flow.
+- **MFA:** an account that must still set up MFA (a privileged role) is not signed in. The app ends the limited session the server opened, says so if that is not confirmed, and has no MFA setup flow. A signed-in account the server then answers `MFA_REQUIRED` (a new clinic manager, at a token renewal) sees the two-step notice with Sign out in place of every signed-in screen, so nothing more is asked (rule 8 in `src/lib/session.ts`).
 
 ## Routes
 
@@ -104,7 +104,7 @@ src/app/
   (app)/hmo-cards/new.tsx     add a card: listed HMO (GET /search/hmos, /hmos/{id}/plans) or "not listed" (POST /hmos/match, then /hmos/submissions)
   (app)/hmo-cards/[id].tsx    edit a card; only changed fields are sent (PATCH). The route holds the card id only
   (app)/notifications.tsx     the user's inbox: newest first, "Show more", unread count, mark one or all read, open the visit, walk-in place or clinic day; home's badge reads GET /notifications/unread-count (GET /notifications, POST /notifications/{id}/read, /read-all up to the newest notice on screen)
-  (app)/clinic-invitations.tsx  invitations to a clinic's team, for patients and doctors, also from the clinics.member_invited notice: clinic, location, role in plain words, end date; accept, or decline after a second press (GET /me/clinic-invitations, POST …/{id}/accept|decline). A manager without two-step sign-in is refused by the server soon after accepting and is told to set it up in the clinic console
+  (app)/clinic-invitations.tsx  invitations to a clinic's team, for patients and doctors, also from the clinics.member_invited notice: clinic, location, role in plain words, end date; accept, or decline after a second press (GET /me/clinic-invitations, POST …/{id}/accept|decline). A manager without two-step sign-in is refused by the server soon after accepting; the signed-in layout then says to set it up in the clinic console
   (app)/change-password.tsx   signed-in change of password (POST /auth/change-password); other devices are signed out
   (app)/devices.tsx           signed-in devices (GET /auth/devices, DELETE /auth/devices/{id})
   (app)/directory/book/[doctorId].tsx  book an in-person visit: time, patient, hold with countdown (POST /availability/holds), self-pay or HMO card, confirm (POST /appointments)

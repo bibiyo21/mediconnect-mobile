@@ -30,8 +30,6 @@ export const TWO_STEP =
 /** Said again after a manager accepts: the card with the warning above is gone by then. */
 export const TWO_STEP_NOW = 'If this account does not have two-step sign-in yet, set it up there now. Until you do, MediConnect will soon refuse this account.';
 
-export const needsTwoStep = (error: unknown) => error instanceof ApiError && error.code === 'MFA_REQUIRED';
-
 /** What to say when an answer was refused or got no reply. `gone`: the server says it can no longer be answered. */
 export function failure(error: unknown, clinic: string, accept: boolean): { message: string; gone: boolean } {
   if (error instanceof ApiError && error.code === 'INVALID_STATE_TRANSITION') return { message: `The invitation from ${clinic} is no longer open. If you accepted it earlier, you are already on the team.`, gone: true };

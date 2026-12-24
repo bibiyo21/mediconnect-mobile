@@ -1,7 +1,9 @@
 import { router, Stack, type Href } from 'expo-router';
 import { useEffect } from 'react';
+import { TwoStepRequired } from '@/features/auth/TwoStepRequired';
 import { registerForPush } from '@/features/notifications/push';
 import { RealtimeProvider } from '@/features/realtime/RealtimeProvider';
+import { useSession } from '@/features/session/useSession';
 import { takePendingVisit } from '@/lib/pendingLink';
 import { useNavigationTheme, useTheme } from '@/theme/useTheme';
 
@@ -22,6 +24,9 @@ export default function AppLayout() {
 
   const { colors } = useTheme();
   const nav = useNavigationTheme(colors);
+  const { mfaOwed } = useSession();
+  // The server refuses this account everywhere: no screen, no socket and no polling until it signs out.
+  if (mfaOwed) return <TwoStepRequired setupUrl={mfaOwed.setupUrl} />;
   return (
     <RealtimeProvider>
       <Stack screenOptions={{ ...nav.stack, headerBackButtonDisplayMode: 'minimal' }}>

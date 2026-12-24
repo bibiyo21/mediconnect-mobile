@@ -3,10 +3,9 @@ import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
-import { MfaSetupNotice } from '@/features/auth/MfaSetupNotice';
-import { fetchMe, signOut } from '@/features/auth/api';
+import { fetchMe } from '@/features/auth/api';
 import { acceptInvitation, declineInvitation, fetchInvitations, invitationsKey, type Invitation, type InvitationPage } from '@/features/invitations/api';
-import { failure, needsTwoStep, roleOf, TWO_STEP, TWO_STEP_NOW, WORK_PLACE } from '@/features/invitations/copy';
+import { failure, roleOf, TWO_STEP, TWO_STEP_NOW, WORK_PLACE } from '@/features/invitations/copy';
 import { useOffline } from '@/features/presence/hooks';
 import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 import { formatManilaDate } from '@/lib/dates';
@@ -28,9 +27,9 @@ export default function ClinicInvitations() {
     getNextPageParam: (page) => page.next,
   });
   useRefetchOnFocus(list.refetch);
-  // Read again after an answer: the account's roles, and whether the server now asks for two-step sign-in.
-  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe });
-  const logout = useMutation({ mutationFn: signOut });
+  // Read again after an answer: the account's roles may have changed. A server that now asks for two-step
+  // sign-in is handled by the signed-in layout.
+  useQuery({ queryKey: ['me'], queryFn: fetchMe });
 
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [declining, setDeclining] = useState<string | null>(null);
@@ -73,19 +72,9 @@ export default function ClinicInvitations() {
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const pending = (id: string, accept: boolean) => answer.isPending && answer.variables.invitation.id === id && answer.variables.accept === accept;
   const blocked = offline || answer.isPending;
-  // A new manager without two-step sign-in: the server now refuses this account.
-  const twoStep = needsTwoStep(me.error) || needsTwoStep(list.error);
-
   return (
     <Screen title="Clinic invitations" subtitle="A clinic can invite you to join its team. Nothing changes until you accept.">
       {message ? <Notice tone={message.tone} message={message.text} /> : null}
-      {twoStep ? (
-        <>
-          <MfaSetupNotice leftOpen={false} setupUrl={null} />
-          <Button label="Sign out" variant="secondary" loading={logout.isPending} onPress={() => logout.mutate()} />
-          {logout.isError ? <Notice tone="error" message={`We could not confirm that you are signed out. ${userMessage(logout.error)}`} /> : null}
-        </>
-      ) : null}
       {offline && list.data ? <Notice tone="warning" message="You are offline. This may be out of date." /> : null}
       {!list.data && !list.isError ? (
         offline ? (
@@ -94,7 +83,7 @@ export default function ClinicInvitations() {
           <StateView state="loading" message="Loading your invitations" />
         )
       ) : null}
-      {list.isError && !twoStep ? <StateView state="error" message={userMessage(list.error)} onRetry={() => (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())} /> : null}
+      {list.isError ? <StateView state="error" message={userMessage(list.error)} onRetry={() => (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())} /> : null}
       {list.data && !list.isError && items.length === 0 ? <StateView state="empty" message="You have no open invitations. An invitation can end, or the clinic can withdraw it." /> : null}
       {items.map((i) => {
         const role = roleOf(i.member_role);

@@ -28,6 +28,10 @@
  *     of this browser" (`endAnySession`: it means whatever session the browser holds) and while no account is known. The server refuses another account's with 409 ACCOUNT_CHANGED, before it reads or writes;
  *     that is a doubt like rule 2, and the request is never sent again. Phones send no such header: their own bearer
  *     token names the account, nothing else can change it, and after a restart they do not know the id.
+ *  8. Web and phones: an answer MFA_REQUIRED marks the session (`mfaOwed`); the signed-in layout then shows the
+ *     two-step notice instead of its screens, so nothing more is asked. It ends nothing: only Sign out, or the
+ *     rules above, do. A phone gets there when a token renewal limits a new clinic manager. A web session keeps the
+ *     sign-in it has; if /auth/me itself answers MFA_REQUIRED, rule 2 ends it as before.
  *
  * ACCOUNT DELETION WITHOUT AN ANSWER (review-6m10 m-2, web and phones): signing in cancels a deletion, so while the
  * receipt of an unanswered request is held here, an ended session never says "please sign in again". It is forgotten
@@ -68,6 +72,8 @@ export interface SessionState {
   signOutDetail?: string;
   /** With 'unavailable': the server refused this session (403), so trying again cannot help. */
   refused?: boolean;
+  /** Rule 8. `setupUrl`: where to set two-step sign-in up, when a token renewal told. */
+  mfaOwed?: { setupUrl: string | null };
 }
 
 export interface IssuedTokens {
@@ -87,6 +93,8 @@ export class SessionManager {
   private state: SessionState = { status: 'restoring', signOutReason: null };
   private accessToken: string | null = null;
   private stored: StoredSession | null = null;
+  /** Rule 8: from the last token renewal. */
+  private setupUrl: string | null = null;
   private refreshing: Promise<boolean> | null = null;
   /** The refresh request on the wire. A sign-out waits for it: the refresh token works only once. */
   private renewal: Promise<Renewal> | null = null;
@@ -254,6 +262,7 @@ export class SessionManager {
   private newEpoch(): void {
     this.generation += 1;
     this.account = null;
+    this.setupUrl = null;
     this.refusedWrite = false;
     this.sureNo = this.doubtNo;
     this.endCheck();
@@ -322,6 +331,20 @@ export class SessionManager {
   endAnySession = (input: Request): Promise<Response> => this.send(input, undefined, false);
 
   private send = async (input: RequestInfo | URL, init: RequestInit | undefined, named: boolean): Promise<Response> => {
+    const generation = this.generation;
+    const response = await this.exchange(input, init, named);
+    await this.noteMfa(response, generation);
+    return response;
+  };
+
+  /** Rule 8. */
+  private async noteMfa(response: Response, generation: number): Promise<void> {
+    if (response.ok || (await codeOf(response)) !== 'MFA_REQUIRED') return;
+    if (generation !== this.generation || this.state.status !== 'signedIn' || this.state.mfaOwed) return;
+    this.setState({ ...this.state, mfaOwed: { setupUrl: this.setupUrl } });
+  }
+
+  private exchange = async (input: RequestInfo | URL, init: RequestInit | undefined, named: boolean): Promise<Response> => {
     const request = input instanceof Request && !init ? input : new Request(input, init);
     if (this.mode === 'cookie') {
       const generation = this.generation;
@@ -358,12 +381,8 @@ export class SessionManager {
 
   /** Web build, rules 2 to 4 and 7 above. */
   private async doubt(response: Response, method: string, generation: number): Promise<void> {
-    let code: unknown;
-    try {
-      code = ((await response.clone().json()) as { code?: unknown }).code;
-    } catch {
-      // Unreadable: a 401 is still a doubt.
-    }
+    // Unreadable: a 401 is still a doubt.
+    const code = await codeOf(response);
     // Most 409s are ordinary conflicts.
     if (response.status === 409 && code !== 'ACCOUNT_CHANGED') return;
     if (code === 'STEP_UP_REQUIRED' || generation !== this.generation || this.state.status !== 'signedIn') return;
@@ -436,7 +455,8 @@ export class SessionManager {
     if (!response.ok) return null;
 
     try {
-      const body: { data?: { tokens?: { access_token?: string; refresh_token?: string }; device_id?: string } } = await response.json();
+      const body: { data?: { tokens?: { access_token?: string; refresh_token?: string }; device_id?: string; mfa?: { setup_url?: string | null } } } = await response.json();
+      this.setupUrl = body.data?.mfa?.setup_url ?? null;
       return { ended: false, accessToken: body.data?.tokens?.access_token, refreshToken: body.data?.tokens?.refresh_token, deviceId: body.data?.device_id };
     } catch {
       // Not the API's JSON (e.g. a proxy error page): treat as a temporary failure.
@@ -454,6 +474,15 @@ export class SessionManager {
   private setState(next: SessionState): void {
     this.state = next;
     this.listeners.forEach((listener) => listener(next));
+  }
+}
+
+/** The API's error code, or undefined for anything that is not its JSON. The caller can still read the body. */
+async function codeOf(response: Response): Promise<unknown> {
+  try {
+    return ((await response.clone().json()) as { code?: unknown } | null)?.code;
+  } catch {
+    return undefined;
   }
 }
 
