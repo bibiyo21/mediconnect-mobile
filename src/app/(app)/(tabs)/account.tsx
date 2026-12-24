@@ -50,6 +50,9 @@ export default function Account() {
           <Button label="My visits" variant="secondary" onPress={() => router.push('/appointments')} />
         </Card>
       ) : null}
+      <Card title="Clinic team">
+        <Button label="Clinic invitations" variant="secondary" onPress={() => router.push('/clinic-invitations')} />
+      </Card>
       <Card title="Family">
         <Button label="Family members" variant="secondary" onPress={() => router.push('/family')} />
       </Card>

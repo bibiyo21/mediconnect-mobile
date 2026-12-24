@@ -29,6 +29,7 @@ export default function AppLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'MediConnect' }} />
         <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
         <Stack.Screen name="devices" options={{ title: 'Signed-in devices' }} />
+        <Stack.Screen name="clinic-invitations" options={{ title: 'Clinic invitations' }} />
         <Stack.Screen name="profile" options={{ title: 'Your profile' }} />
         <Stack.Screen name="change-password" options={{ title: 'Change password' }} />
         <Stack.Screen name="contact" options={{ title: 'Contact details' }} />

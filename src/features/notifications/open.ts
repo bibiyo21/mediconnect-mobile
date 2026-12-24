@@ -11,6 +11,7 @@ import type { Target } from './target';
 export async function targetHref(target: NonNullable<Target>, isDoctor: boolean): Promise<Href> {
   if (target.screen === 'presence') return '/doctor/presence';
   if (target.screen === 'earnings') return '/doctor/earnings';
+  if (target.screen === 'invitations') return '/clinic-invitations' as Href;
   if (target.screen === 'walkin') return `/walkin/${target.id}` as Href;
   if (isDoctor) {
     const [visit, doctor] = await Promise.all([fetchVisit(target.id), fetchMyDoctorProfile()]);

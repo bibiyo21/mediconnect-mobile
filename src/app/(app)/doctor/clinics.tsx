@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Button, Card, Notice, Screen, StateView, TextField } from '@/components/ui';
+import { Button, Card, LinkButton, Notice, Screen, StateView, TextField } from '@/components/ui';
 import { acceptAssignment, endAssignment, fetchMyAssignments, type MyAssignment } from '@/features/doctors/api';
 import { formatManilaDate } from '@/lib/dates';
 import { fieldErrors, userMessage } from '@/lib/errors';
@@ -37,6 +38,7 @@ export default function DoctorClinics() {
     <Screen title="Your clinics" subtitle="A clinic invites you with your PRC licence number. You choose whether to accept.">
       {message ? <Notice tone="success" message={message} /> : null}
       {assignments.data.length === 0 ? <StateView state="empty" message="No clinic has invited you yet. Ask the clinic manager to invite you using your PRC licence number." /> : null}
+      <LinkButton label="Invitations to manage or staff a clinic" onPress={() => router.push('/clinic-invitations')} />
       {assignments.data.map((a) => {
         const pending = a.status === 'PENDING';
         return (
