@@ -10,6 +10,7 @@ export function TwoStepRequired({ setupUrl }: { setupUrl: string | null }) {
   return (
     <Screen title="Two-step sign-in" topInset>
       <MfaSetupNotice leftOpen={false} setupUrl={setupUrl} />
+      <Notice message="When it is set up, sign out here and sign in again." />
       <Button label="Sign out" variant="secondary" loading={logout.isPending} onPress={() => logout.mutate()} />
       {logout.isError ? <Notice tone="error" message={`We could not confirm that you are signed out. ${userMessage(logout.error)}`} /> : null}
     </Screen>

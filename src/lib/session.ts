@@ -29,9 +29,14 @@
  *     that is a doubt like rule 2, and the request is never sent again. Phones send no such header: their own bearer
  *     token names the account, nothing else can change it, and after a restart they do not know the id.
  *  8. Web and phones: an answer MFA_REQUIRED marks the session (`mfaOwed`); the signed-in layout then shows the
- *     two-step notice instead of its screens, so nothing more is asked. It ends nothing: only Sign out, or the
- *     rules above, do. A phone gets there when a token renewal limits a new clinic manager. A web session keeps the
- *     sign-in it has; if /auth/me itself answers MFA_REQUIRED, rule 2 ends it as before.
+ *     two-step notice instead of its screens, so nothing more is asked.
+ *     Phones hear it from a token renewal (a new clinic manager): 200 with `setup_required`, a limited access token
+ *     and no refresh token. The limited token is kept in memory only, the stored token is deleted and never sent
+ *     again (the server would treat it as theft), and the session is marked with the setup address. Sign out revokes
+ *     with the limited token. It cannot be renewed: any other 401 to a request sent with it ends the session, and after
+ *     a restart the app is signed out. Realtime gets no token.
+ *     Web: GET /auth/me has the same check as every other route, so rule 2 ends a limited session and no notice stays.
+ *     A web session already signed in in full keeps that sign-in.
  *
  * ACCOUNT DELETION WITHOUT AN ANSWER (review-6m10 m-2, web and phones): signing in cancels a deletion, so while the
  * receipt of an unanswered request is held here, an ended session never says "please sign in again". It is forgotten
@@ -86,15 +91,16 @@ type Listener = (state: SessionState) => void;
 type FetchLike = (input: Request) => Promise<Response>;
 
 /** What the server said to a refresh: the session is over, new tokens, or nothing usable. */
-type Renewal = { ended: true } | { ended: false; accessToken?: string; refreshToken?: string; deviceId?: string } | null;
+type Renewal =
+  | { ended: true }
+  | { ended: false; accessToken?: string; refreshToken?: string | null; deviceId?: string; setupRequired: boolean; setupUrl: string | null }
+  | null;
 
 export class SessionManager {
   readonly mode: 'token' | 'cookie';
   private state: SessionState = { status: 'restoring', signOutReason: null };
   private accessToken: string | null = null;
   private stored: StoredSession | null = null;
-  /** Rule 8: from the last token renewal. */
-  private setupUrl: string | null = null;
   private refreshing: Promise<boolean> | null = null;
   /** The refresh request on the wire. A sign-out waits for it: the refresh token works only once. */
   private renewal: Promise<Renewal> | null = null;
@@ -262,7 +268,6 @@ export class SessionManager {
   private newEpoch(): void {
     this.generation += 1;
     this.account = null;
-    this.setupUrl = null;
     this.refusedWrite = false;
     this.sureNo = this.doubtNo;
     this.endCheck();
@@ -341,7 +346,7 @@ export class SessionManager {
   private async noteMfa(response: Response, generation: number): Promise<void> {
     if (response.ok || (await codeOf(response)) !== 'MFA_REQUIRED') return;
     if (generation !== this.generation || this.state.status !== 'signedIn' || this.state.mfaOwed) return;
-    this.setState({ ...this.state, mfaOwed: { setupUrl: this.setupUrl } });
+    this.setState({ ...this.state, mfaOwed: { setupUrl: null } });
   }
 
   private exchange = async (input: RequestInfo | URL, init: RequestInit | undefined, named: boolean): Promise<Response> => {
@@ -362,7 +367,14 @@ export class SessionManager {
     }
 
     const retry = request.clone();
+    const sentWith = this.accessToken;
     const response = await this.baseFetch(this.withToken(request));
+
+    // Rule 8: the limited token has run out or was revoked, and nothing can renew it. An answer to an older token says nothing.
+    if (response.status === 401 && !this.stored && this.state.mfaOwed && sentWith === this.accessToken && !isAuthEndpoint(request.url) && !isSignOut(request.url)) {
+      if ((await codeOf(response)) !== 'MFA_REQUIRED' && generation === this.generation) await this.signOut('expired');
+      return response;
+    }
 
     if (response.status !== 401 || !this.stored || isAuthEndpoint(request.url)) {
       return this.ours(response, request.url, generation);
@@ -399,7 +411,8 @@ export class SessionManager {
     if (!this.accessToken && this.stored) {
       await this.refresh();
     }
-    return this.accessToken;
+    // Rule 8: a limited token opens no channel.
+    return this.state.mfaOwed ? null : this.accessToken;
   }
 
   /** Single-flight refresh. Resolves true when a new access token is available. */
@@ -422,6 +435,17 @@ export class SessionManager {
     this.renewal = null;
     if (!renewed || superseded()) return false;
 
+    // Rule 8: the server limits this account. It gives no refresh token, and the one just sent is used up.
+    if (!renewed.ended && renewed.accessToken && !renewed.refreshToken && renewed.setupRequired) {
+      this.accessToken = renewed.accessToken;
+      this.stored = null;
+      // Not deleted: after a restart the server refuses it and the session ends then. Sign out tries again and says so.
+      await this.store.clear().catch(() => undefined);
+      if (superseded()) return false;
+      this.setState({ status: 'signedIn', signOutReason: null, mfaOwed: { setupUrl: renewed.setupUrl } });
+      return true;
+    }
+
     if (renewed.ended || !renewed.accessToken || !renewed.refreshToken) {
       await this.signOut('expired');
       return false;
@@ -430,7 +454,7 @@ export class SessionManager {
     this.accessToken = renewed.accessToken;
     this.stored = { refreshToken: renewed.refreshToken, deviceId: renewed.deviceId ?? current.deviceId };
     await this.store.save(this.stored);
-    return true;
+    return !superseded();
   }
 
   /** Sends the refresh token once. Null: keep the session and try again later. */
@@ -455,9 +479,11 @@ export class SessionManager {
     if (!response.ok) return null;
 
     try {
-      const body: { data?: { tokens?: { access_token?: string; refresh_token?: string }; device_id?: string; mfa?: { setup_url?: string | null } } } = await response.json();
-      this.setupUrl = body.data?.mfa?.setup_url ?? null;
-      return { ended: false, accessToken: body.data?.tokens?.access_token, refreshToken: body.data?.tokens?.refresh_token, deviceId: body.data?.device_id };
+      const body: {
+        data?: { tokens?: { access_token?: string; refresh_token?: string | null }; device_id?: string; mfa?: { setup_required?: boolean; setup_url?: string | null } };
+      } = await response.json();
+      const { tokens, device_id: deviceId, mfa } = body.data ?? {};
+      return { ended: false, accessToken: tokens?.access_token, refreshToken: tokens?.refresh_token, deviceId, setupRequired: mfa?.setup_required === true, setupUrl: mfa?.setup_url ?? null };
     } catch {
       // Not the API's JSON (e.g. a proxy error page): treat as a temporary failure.
       return null;
