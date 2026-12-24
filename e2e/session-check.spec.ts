@@ -113,12 +113,12 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     };
 
-    test('a staff account without two-step verification: the limited session is ended first', async ({ page }) => {
+    test('a staff account without two-step sign-in: the limited session is ended first', async ({ page }) => {
       let posts = 0;
       await staff(page, () => (posts++, 200));
-      await expect(page.getByText(/needs two-step verification set up/)).toBeVisible();
-      await expect(page.getByText(/in the administration console; ask your administrator\./)).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Open the administration console' })).toHaveCount(0);
+      await expect(page.getByText(/needs two-step sign-in set up/)).toBeVisible();
+      await expect(page.getByText(/in the clinic console; ask your administrator\./)).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Open the clinic console' })).toHaveCount(0);
       expect(posts).toBe(1);
       await expect(page.getByRole('button', { name: 'Try signing out again' })).toHaveCount(0);
       expect(await axeViolations(page)).toEqual([]);
@@ -132,7 +132,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       expect(await axeViolations(page)).toEqual([]);
       const console_ = page.context().waitForEvent('page');
-      await page.getByRole('link', { name: 'Open the administration console' }).click();
+      await page.getByRole('link', { name: 'Open the clinic console' }).click();
       const tab = await console_;
       expect(await tab.evaluate(() => window.opener === null)).toBe(true);
       await tab.close();
@@ -146,7 +146,7 @@ for (const scheme of ['light', 'dark'] as const) {
       status = 200;
       await page.getByRole('button', { name: 'Try signing out again' }).click();
       await expect(page.getByText(/the session can stay open/)).toHaveCount(0);
-      await expect(page.getByText(/needs two-step verification set up/)).toBeVisible();
+      await expect(page.getByText(/needs two-step sign-in set up/)).toBeVisible();
     });
 
     const showAgain = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));

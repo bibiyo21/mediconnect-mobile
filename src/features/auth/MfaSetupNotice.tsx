@@ -12,7 +12,7 @@ function webAddress(value: string | null): string | null {
   }
 }
 
-/** A staff account without two-step verification: what to say, and the retry if its session stayed open. */
+/** A staff account without two-step sign-in: what to say, and the retry if its session stayed open. */
 export function MfaSetupNotice({ leftOpen, setupUrl }: { leftOpen: boolean; setupUrl: string | null }) {
   const url = webAddress(setupUrl);
   const [open, setOpen] = useState(leftOpen);
@@ -24,8 +24,8 @@ export function MfaSetupNotice({ leftOpen, setupUrl }: { leftOpen: boolean; setu
   };
   return (
     <>
-      <Notice tone="error" message={`This account needs two-step verification set up, which is not available in the patient app. Set it up in the administration console${url ? `: ${url}` : '; ask your administrator.'}`} />
-      {url ? <LinkButton label="Open the administration console" onPress={() => void WebBrowser.openBrowserAsync(url, { windowFeatures: 'noopener=yes,noreferrer=yes' }).catch(() => undefined)} /> : null}
+      <Notice tone="error" message={`This account needs two-step sign-in set up, which is not available in the patient app. Set it up in the clinic console${url ? `: ${url}` : '; ask your administrator.'}`} />
+      {url ? <LinkButton label="Open the clinic console" onPress={() => void WebBrowser.openBrowserAsync(url, { windowFeatures: 'noopener=yes,noreferrer=yes' }).catch(() => undefined)} /> : null}
       {open ? (
         <>
           <Notice tone="error" message="We could not finish signing you out of this browser, so the session can stay open until it expires." />

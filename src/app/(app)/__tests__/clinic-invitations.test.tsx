@@ -47,8 +47,8 @@ it('shows the clinic, place, role, end date and what the role allows before Acce
   expect(screen.getByText('Role: Clinic staff (front desk)')).toBeTruthy();
   expect(screen.getByText('Role: Clinic manager')).toBeTruthy();
   expect(screen.getAllByText(/^Open until .*2027/)).toHaveLength(2);
-  expect(screen.getByText(/book, cancel and complete appointments/)).toBeTruthy();
-  expect(screen.getByText(/manage the clinic’s team/)).toBeTruthy();
+  expect(screen.getByText('You can see the clinic’s appointments, check patients in, propose a new time, mark visits completed or missed, check HMO coverage and record HMO payments.')).toBeTruthy();
+  expect(screen.getByText('You can manage the clinic’s team, opening hours, doctors and schedules, its HMO accreditation and appointments, and see its reports and payments.')).toBeTruthy();
   // Only the manager must set up two-step sign-in.
   expect(screen.getAllByText(/two-step sign-in/)).toHaveLength(1);
   expect(screen.getAllByText(/clinic console/).length).toBeGreaterThan(0);
@@ -104,17 +104,23 @@ it('accept: pending on the pressed button only, no early success, then the roles
   await waitFor(() => expect(fetchMe).toHaveBeenCalledTimes(2));
 });
 
-it('a new manager the server asks to set up two-step sign-in is told where and can sign out', async () => {
-  jest.mocked(fetchInvitations).mockResolvedValue(listOf(invitation('a', { member_role: 'CLINIC_MANAGER' })));
-  jest.mocked(acceptInvitation).mockResolvedValue(invitation('a', { status: 'ACCEPTED' }));
-  jest.mocked(fetchMe).mockResolvedValueOnce({ roles: ['PATIENT'] } as never).mockRejectedValue(refusal(403, 'MFA_REQUIRED', 'Set up multi-factor authentication to continue.'));
+it('the role said after Accept is the one the server answered, not the one listed (B-1)', async () => {
+  jest.mocked(fetchInvitations).mockResolvedValueOnce(listOf(invitation('a', { member_role: 'CLINIC_MANAGER' }))).mockResolvedValue(listOf());
+  jest.mocked(acceptInvitation).mockResolvedValue(invitation('a', { status: 'ACCEPTED', member_role: 'CLINIC_STAFF' }));
   await renderScreen();
   await screen.findByText('Clinic a');
-  await waitFor(() => expect(fetchMe).toHaveBeenCalledTimes(1));
   await tap('Accept invitation: Clinic a');
-  expect(await screen.findByText(/You accepted.*set it up there now/)).toBeTruthy();
-  expect(await screen.findByText(/needs two-step verification set up/)).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+  expect(await screen.findByText(/You accepted\. You are now clinic staff at Clinic a\./)).toBeTruthy();
+  expect(screen.queryByText(/set it up there now/)).toBeNull();
+});
+
+it('a manager is reminded of two-step sign-in after Accept', async () => {
+  jest.mocked(fetchInvitations).mockResolvedValueOnce(listOf(invitation('a', { member_role: 'CLINIC_MANAGER' }))).mockResolvedValue(listOf());
+  jest.mocked(acceptInvitation).mockResolvedValue(invitation('a', { status: 'ACCEPTED', member_role: 'CLINIC_MANAGER' }));
+  await renderScreen();
+  await screen.findByText('Clinic a');
+  await tap('Accept invitation: Clinic a');
+  expect(await screen.findByText(/You accepted\. You are now a clinic manager.*set it up there now/)).toBeTruthy();
 });
 
 it('decline asks first, then says it was declined', async () => {
@@ -132,7 +138,7 @@ it('decline asks first, then says it was declined', async () => {
 });
 
 it.each([
-  [409, 'INVALID_STATE_TRANSITION', 'The invitation from Clinic a is no longer open.'],
+  [409, 'INVALID_STATE_TRANSITION', 'The invitation from Clinic a is no longer open. If you accepted it earlier, you are already on the team.'],
   [404, 'NOT_FOUND', 'We could not find the invitation from Clinic a. It may have been withdrawn.'],
 ])('a %i is explained and the list is read again', async (status, code, message) => {
   jest.mocked(fetchInvitations).mockResolvedValueOnce(listOf(invitation('a'))).mockResolvedValue(listOf());

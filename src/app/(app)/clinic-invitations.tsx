@@ -45,10 +45,10 @@ export default function ClinicInvitations() {
   };
   const answer = useMutation({
     mutationFn: ({ invitation, accept }: Answer) => (accept ? acceptInvitation(invitation.id) : declineInvitation(invitation.id)),
-    onSuccess: async (_, { invitation, accept }) => {
+    onSuccess: async (answered, { invitation, accept }) => {
       await remove(invitation.id);
       const clinic = invitation.clinic.name;
-      setMessage({ tone: 'success', text: accept ? `You accepted. You are now ${roleOf(invitation.member_role).as} at ${clinic}. ${WORK_PLACE}${invitation.member_role === 'CLINIC_MANAGER' ? ` ${TWO_STEP_NOW}` : ''}` : `You declined the invitation from ${clinic}.` });
+      setMessage({ tone: 'success', text: accept ? `You accepted. You are now ${roleOf(answered.member_role).as} at ${clinic}. ${WORK_PLACE}${answered.member_role === 'CLINIC_MANAGER' ? ` ${TWO_STEP_NOW}` : ''}` : `You declined the invitation from ${clinic}.` });
     },
     onError: async (error, { invitation, accept }) => {
       const found = failure(error, invitation.clinic.name, accept);

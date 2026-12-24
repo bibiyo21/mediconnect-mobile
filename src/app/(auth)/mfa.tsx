@@ -27,7 +27,7 @@ export default function Mfa() {
 
   if (!challenge) {
     return (
-      <Screen title="Two-step verification">
+      <Screen title="Two-step sign-in">
         <Notice tone="error" message="This sign-in has expired. Please sign in again." />
         <Button label="Back to sign in" onPress={() => router.replace('/sign-in')} />
       </Screen>
@@ -41,7 +41,7 @@ export default function Mfa() {
   });
 
   return (
-    <Screen title="Two-step verification" subtitle="Enter the 6-digit code from your authenticator app.">
+    <Screen title="Two-step sign-in" subtitle="Enter the 6-digit code from your authenticator app.">
       <Controller
         control={control}
         name="code"

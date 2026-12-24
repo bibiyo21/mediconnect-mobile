@@ -10,12 +10,12 @@ const ROLES: Record<string, { name: string; as: string; can: string }> = {
   CLINIC_MANAGER: {
     name: 'Clinic manager',
     as: 'a clinic manager',
-    can: 'You can manage the clinic’s team, opening hours, doctors and schedules, its HMO accreditation, appointments and walk-in queues, and see its reports and payments.',
+    can: 'You can manage the clinic’s team, opening hours, doctors and schedules, its HMO accreditation and appointments, and see its reports and payments.',
   },
   CLINIC_STAFF: {
     name: 'Clinic staff (front desk)',
     as: 'clinic staff',
-    can: 'You can see doctors and schedules, record whether a doctor is in, book, cancel and complete appointments, and register and call walk-in patients.',
+    can: 'You can see the clinic’s appointments, check patients in, propose a new time, mark visits completed or missed, check HMO coverage and record HMO payments.',
   },
 };
 
@@ -34,7 +34,7 @@ export const needsTwoStep = (error: unknown) => error instanceof ApiError && err
 
 /** What to say when an answer was refused or got no reply. `gone`: the server says it can no longer be answered. */
 export function failure(error: unknown, clinic: string, accept: boolean): { message: string; gone: boolean } {
-  if (error instanceof ApiError && error.code === 'INVALID_STATE_TRANSITION') return { message: `The invitation from ${clinic} is no longer open.`, gone: true };
+  if (error instanceof ApiError && error.code === 'INVALID_STATE_TRANSITION') return { message: `The invitation from ${clinic} is no longer open. If you accepted it earlier, you are already on the team.`, gone: true };
   if (error instanceof ApiError && error.status === 404) return { message: `We could not find the invitation from ${clinic}. It may have been withdrawn.`, gone: true };
   if (noAnswer(error)) {
     return { message: `We did not get an answer, so we do not know whether the invitation from ${clinic} was ${accept ? 'accepted' : 'declined'}. If it is still listed after the reload, you can try again.`, gone: false };
