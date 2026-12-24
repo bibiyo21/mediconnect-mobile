@@ -36,7 +36,7 @@
  *     with the limited token. It cannot be renewed: any other 401 to a request sent with it ends the session, and after
  *     a restart the app is signed out. Realtime gets no token.
  *     Web: GET /auth/me has the same check as every other route, so rule 2 ends a limited session and no notice stays.
- *     A web session already signed in in full keeps that sign-in.
+ *     A web session already signed in in full is limited at its next request, unless it gave the code itself.
  *
  * ACCOUNT DELETION WITHOUT AN ANSWER (review-6m10 m-2, web and phones): signing in cancels a deletion, so while the
  * receipt of an unanswered request is held here, an ended session never says "please sign in again". It is forgotten
