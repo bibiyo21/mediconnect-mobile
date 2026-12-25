@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import { homeWhenFirst } from '@/components/HomeHeaderLink';
 import { RegistrationDraftProvider } from '@/features/auth/RegistrationDraft';
 import { useNavigationTheme, useTheme } from '@/theme/useTheme';
 
@@ -7,7 +8,7 @@ export default function AuthLayout() {
   const nav = useNavigationTheme(colors);
   return (
     <RegistrationDraftProvider>
-      <Stack screenOptions={{ ...nav.stack, headerBackButtonDisplayMode: 'minimal' }}>
+      <Stack screenOptions={({ navigation, route }) => ({ ...nav.stack, headerBackButtonDisplayMode: 'minimal', ...homeWhenFirst(navigation, route) })}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="sign-in" options={{ title: 'Sign in' }} />
         <Stack.Screen name="mfa" options={{ title: 'Two-step sign-in' }} />

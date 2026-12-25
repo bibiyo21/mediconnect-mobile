@@ -1,5 +1,6 @@
 import { router, Stack, type Href } from 'expo-router';
 import { useEffect } from 'react';
+import { homeWhenFirst } from '@/components/HomeHeaderLink';
 import { TwoStepRequired } from '@/features/auth/TwoStepRequired';
 import { registerForPush } from '@/features/notifications/push';
 import { RealtimeProvider } from '@/features/realtime/RealtimeProvider';
@@ -29,7 +30,7 @@ export default function AppLayout() {
   if (mfaOwed) return <TwoStepRequired setupUrl={mfaOwed.setupUrl} />;
   return (
     <RealtimeProvider>
-      <Stack screenOptions={{ ...nav.stack, headerBackButtonDisplayMode: 'minimal' }}>
+      <Stack screenOptions={({ navigation, route }) => ({ ...nav.stack, headerBackButtonDisplayMode: 'minimal', ...homeWhenFirst(navigation, route) })}>
         {/* The title names the back link on pushed screens ("MediConnect, back"), not the route group. */}
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'MediConnect' }} />
         <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
