@@ -38,6 +38,10 @@
  *     Web: GET /auth/me has the same check as every other route, so rule 2 ends a limited session and no notice stays.
  *     A web session already signed in in full is limited at its next request, unless it gave the code itself.
  *
+ * ONE SIGN-IN AT A TIME (verify-phone20 V-1, web and phones): `signIn` is the only way in, takes one sign-in after
+ * the other, and first signs out whoever is signed in, so everything of theirs goes. The later answer stays: on the
+ * web the browser already holds its cookie.
+ *
  * ACCOUNT DELETION WITHOUT AN ANSWER (review-6m10 m-2, web and phones): signing in cancels a deletion, so while the
  * receipt of an unanswered request is held here, an ended session never says "please sign in again". It is forgotten
  * on the next sign-in, on an answer, or on reload. Memory only.
@@ -104,6 +108,8 @@ export class SessionManager {
   private refreshing: Promise<boolean> | null = null;
   /** The refresh request on the wire. A sign-out waits for it: the refresh token works only once. */
   private renewal: Promise<Renewal> | null = null;
+  /** The last sign-in asked for, so the next one waits for it. */
+  private signingIn: Promise<void> = Promise.resolve();
   /** Bumped on every sign-in and sign-out; a refresh that started before one is discarded. */
   private generation = 0;
   private readonly doubts = new Set<() => void>();
@@ -237,7 +243,15 @@ export class SessionManager {
   }
 
   /** After login, registration or MFA verification. */
-  async signIn(tokens: IssuedTokens | null): Promise<void> {
+  signIn(tokens: IssuedTokens | null): Promise<void> {
+    const turn = this.signingIn.then(() => this.enter(tokens));
+    this.signingIn = turn.catch(() => undefined);
+    return turn;
+  }
+
+  private async enter(tokens: IssuedTokens | null): Promise<void> {
+    // Awaited also on the web: the signed-out state is drawn first, so the earlier screens, with what was typed, go.
+    if (this.state.status === 'signedIn') await this.signOut(null);
     this.stopLeaving();
     this.newEpoch();
     this.deletionReceipt = null;
@@ -377,6 +391,7 @@ export class SessionManager {
       if (generation !== this.generation) throw signInChanged();
     }
 
+    const ownToken = request.headers.has('Authorization');
     const retry = request.clone();
     const sentWith = this.accessToken;
     const response = await this.baseFetch(this.withToken(request));
@@ -387,7 +402,8 @@ export class SessionManager {
       return response;
     }
 
-    if (response.status !== 401 || !this.stored || isAuthEndpoint(request.url)) {
+    // A request with a token of its own is about that session, not this one: nothing is renewed for it.
+    if (response.status !== 401 || !this.stored || isAuthEndpoint(request.url) || ownToken) {
       return this.ours(response, request.url, generation);
     }
 
@@ -396,10 +412,19 @@ export class SessionManager {
     return this.ours(await this.baseFetch(this.withToken(retry)), request.url, generation);
   };
 
-  /** Rule 3: a late success would be stored as if it were about whoever is signed in now. */
-  private ours(response: Response, url: string, generation: number): Response {
-    if (response.ok && generation !== this.generation && !isAuthEndpoint(url) && !keepsItsAnswer(url)) throw signInChanged();
-    return response;
+  /**
+   * Rule 3: a late success would be stored as if it were about whoever is signed in now. Asked before the body is
+   * read and again after it (HAG-173), so the answer handed on is already here in full.
+   */
+  private async ours(response: Response, url: string, generation: number): Promise<Response> {
+    if (!response.ok || isAuthEndpoint(url) || keepsItsAnswer(url)) return response;
+    const still = () => {
+      if (generation !== this.generation) throw signInChanged();
+    };
+    still();
+    const body = await response.text();
+    still();
+    return new Response(body || null, { status: response.status, statusText: response.statusText, headers: response.headers });
   }
 
   /** Web build, rules 2 to 4 and 7 above. */
@@ -502,7 +527,8 @@ export class SessionManager {
   }
 
   private withToken(request: Request): Request {
-    if (!this.accessToken) return request;
+    // The limited session of a two-step setup is ended with its own token, also while somebody is signed in.
+    if (!this.accessToken || request.headers.has('Authorization')) return request;
     const headers = new Headers(request.headers);
     headers.set('Authorization', `Bearer ${this.accessToken}`);
     return new Request(request, { headers });

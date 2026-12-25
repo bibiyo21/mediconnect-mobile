@@ -7,7 +7,7 @@ jest.mock('@/lib/tabs', () => ({ tellOtherTabs: jest.fn() }));
 jest.mock('@/lib/api', () => ({
   api: { POST: jest.fn(), PUT: jest.fn() },
   prepareWrites: jest.fn(async () => undefined),
-  session: { signIn: jest.fn(async () => undefined), signOut: jest.fn(async () => undefined), signOutAndRevoke: jest.fn(async () => undefined) },
+  session: { getState: jest.fn(() => ({ status: 'signedOut' })), signIn: jest.fn(async () => undefined), signOut: jest.fn(async () => undefined), signOutAndRevoke: jest.fn(async () => undefined) },
 }));
 
 const user = { id: 'u1', email: 'a@example.test', mobile_masked: null, email_verified: true, mobile_verified: false, status: 'ACTIVE', locale: 'en', roles: ['PATIENT'], profile: null };
@@ -61,6 +61,18 @@ describe('auth api', () => {
     jest.mocked(api.POST).mockResolvedValueOnce(ok({ user, device_id: 'd1', mfa: { setup_required: true, setup_url: 'https://console.example.test/mfa/setup' } }) as never).mockRejectedValueOnce(new TypeError('offline'));
     await expect(signIn('admin@example.test', 'pw')).resolves.toEqual({ kind: 'mfaSetupRequired', leftOpen, setupUrl: 'https://console.example.test/mfa/setup' });
     Object.assign(session, { mode: undefined });
+  });
+
+  it.each([['cookie', 1], ['token', 0]] as const)('%s: a two-step setup answer while someone is signed in ends their session only where it was replaced', async (mode, ends) => {
+    Object.assign(session, { mode });
+    jest.mocked(session.getState).mockReturnValue({ status: 'signedIn', signOutReason: null });
+    jest.mocked(api.POST).mockResolvedValueOnce(ok({ user, device_id: 'd1', mfa: { setup_required: true, setup_url: null } }) as never).mockResolvedValue(ok({}) as never);
+    await signIn('admin@example.test', 'pw');
+    expect(session.signOut).toHaveBeenCalledTimes(ends);
+    // Before the limited session is ended: that request must not name the earlier account.
+    if (ends) expect(jest.mocked(session.signOut).mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(api.POST).mock.invocationCallOrder[1]);
+    Object.assign(session, { mode: undefined });
+    jest.mocked(session.getState).mockReturnValue({ status: 'signedOut', signOutReason: null });
   });
 
   it('sends the displayed legal versions and normalizes a mobile number', async () => {

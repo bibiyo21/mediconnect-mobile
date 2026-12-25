@@ -57,6 +57,8 @@ async function completeSignIn(data: SignedIn): Promise<SignInResult> {
     // Privileged accounts must set up an authenticator first. That flow is not
     // part of the patient app. The server has already opened a session limited to
     // that setup, which needs no password again: end it before saying anything.
+    // Web: the browser's cookie is now that limited session, so whoever was signed in here no longer is (V-1).
+    if (session.mode === 'cookie' && session.getState().status === 'signedIn') await session.signOut(null);
     const ended = await endLimitedSession(data.tokens?.access_token ?? null);
     // The sign-in replaced this browser's session, whoever it was.
     tellOtherTabs('changed');
@@ -388,11 +390,14 @@ export async function signOutThisBrowser(): Promise<LeftBrowser> {
 
 /** Web build, after "Sign in instead": what the server says about this browser now. */
 export async function checkOpenSession(): Promise<'open' | 'ended' | 'unanswered'> {
+  const asked = session.epoch;
   try {
     const response = await session.whoAmI(timeoutSignal());
     if (response.status === 401) return 'ended';
     if (!response.ok) return 'unanswered';
     const found = await openAccount(response);
+    // Signed in or out while the answer was being read (HAG-173): it is about an earlier session.
+    if (session.epoch !== asked) return 'unanswered';
     // Somebody else than before: a sign-out pressed for the earlier one stops here.
     if (session.openAccount && session.openAccount.id !== found.id) session.stopLeaving();
     session.openAccount = found;
