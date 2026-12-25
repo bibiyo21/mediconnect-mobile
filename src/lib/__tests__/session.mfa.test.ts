@@ -155,7 +155,7 @@ it.each([
   ['a sign-out', async (session: SessionManager): Promise<void> => void (await session.signOut('user')), { status: 'signedOut', signOutReason: 'user' }],
   [
     'another sign-in',
-    async (session: SessionManager): Promise<void> => session.signIn({ access_token: 'b0', refresh_token: 's0', device_id: 'e' }),
+    async (session: SessionManager): Promise<unknown> => session.signIn({ access_token: 'b0', refresh_token: 's0', device_id: 'e' }),
     { status: 'signedIn', signOutReason: null },
   ],
 ] as const)('phone: %s during the renewal drops the limited answer', async (_, act, state) => {

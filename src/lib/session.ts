@@ -38,9 +38,12 @@
  *     Web: GET /auth/me has the same check as every other route, so rule 2 ends a limited session and no notice stays.
  *     A web session already signed in in full is limited at its next request, unless it gave the code itself.
  *
- * ONE SIGN-IN AT A TIME (verify-phone20 V-1, web and phones): `signIn` is the only way in, takes one sign-in after
- * the other, and first signs out whoever is signed in, so everything of theirs goes. The later answer stays: on the
- * web the browser already holds its cookie.
+ * THE MOST RECENT PRESS WINS (verify-phone20 V-1, web and phones): every press of Sign in, Verify or Create account
+ * takes a `newAttempt`, and an older one is dropped. Web: its request is aborted, so its cookie does not arrive.
+ * Phones: its answer is let in, stored nowhere, and the session it opened is ended on the server (`endUnused`).
+ * Web, too late to abort (the whole answer is already here): the browser's session is that answer's, so it goes in.
+ * `signIn` is the only way in, takes one sign-in after the other, and first signs out whoever is signed in, so
+ * everything of theirs goes; a phone then ends that session on the server too. No ending is ever waited for.
  *
  * ACCOUNT DELETION WITHOUT AN ANSWER (review-6m10 m-2, web and phones): signing in cancels a deletion, so while the
  * receipt of an unanswered request is held here, an ended session never says "please sign in again". It is forgotten
@@ -48,6 +51,7 @@
  */
 import { ApiError } from '@mediconnect/api-client';
 import { Platform } from 'react-native';
+import { timeoutSignal } from './config';
 import { tokenStore, type StoredSession } from './tokenStore';
 
 export type SessionStatus = 'restoring' | 'signedOut' | 'signedIn' | 'unavailable';
@@ -91,6 +95,13 @@ export interface IssuedTokens {
   device_id: string;
 }
 
+/** One press of Sign in, Verify or Create account. `stale`: somebody pressed again since. */
+export interface SignInAttempt {
+  /** Web build: aborted by the next press. Phones: never, so that a late session can be ended. */
+  readonly signal: AbortSignal;
+  readonly stale: boolean;
+}
+
 type Listener = (state: SessionState) => void;
 type FetchLike = (input: Request) => Promise<Response>;
 
@@ -110,6 +121,8 @@ export class SessionManager {
   private renewal: Promise<Renewal> | null = null;
   /** The last sign-in asked for, so the next one waits for it. */
   private signingIn: Promise<void> = Promise.resolve();
+  /** The newest press: every older one is stale. */
+  private newest: AbortController | null = null;
   /** Bumped on every sign-in and sign-out; a refresh that started before one is discarded. */
   private generation = 0;
   private readonly doubts = new Set<() => void>();
@@ -242,16 +255,46 @@ export class SessionManager {
     this.setState({ status: this.stored ? 'signedIn' : 'signedOut', signOutReason: null });
   }
 
-  /** After login, registration or MFA verification. */
-  signIn(tokens: IssuedTokens | null): Promise<void> {
-    const turn = this.signingIn.then(() => this.enter(tokens));
-    this.signingIn = turn.catch(() => undefined);
+  /** Taken at the press, before anything is awaited or sent. */
+  newAttempt(): SignInAttempt {
+    if (this.mode === 'cookie') this.newest?.abort();
+    const mine = (this.newest = new AbortController());
+    const newest = () => this.newest;
+    return {
+      signal: mine.signal,
+      get stale() {
+        return newest() !== mine;
+      },
+    };
+  }
+
+  /** After login, registration or MFA verification. False: an older press on a phone, so nobody was signed in. */
+  signIn(tokens: IssuedTokens | null, attempt?: SignInAttempt): Promise<boolean> {
+    const turn = this.signingIn.then(() => this.enter(tokens, attempt));
+    this.signingIn = turn.then(
+      () => undefined,
+      () => undefined,
+    );
     return turn;
   }
 
-  private async enter(tokens: IssuedTokens | null): Promise<void> {
+  private async enter(tokens: IssuedTokens | null, attempt?: SignInAttempt): Promise<boolean> {
+    // Web: this answer's cookie is in the browser whether or not it is the newest, so it is never turned away.
+    const dropped = () => this.mode === 'token' && !!attempt?.stale;
+    const drop = () => {
+      this.endUnused(tokens);
+      return false;
+    };
+    if (dropped()) return drop();
     // Awaited also on the web: the signed-out state is drawn first, so the earlier screens, with what was typed, go.
-    if (this.state.status === 'signedIn') await this.signOut(null);
+    if (this.state.status === 'signedIn') {
+      const access = this.accessToken;
+      const stored = this.stored;
+      const running = this.renewal;
+      await this.signOut(null);
+      this.end(access, stored, running);
+      if (dropped()) return drop();
+    }
     this.stopLeaving();
     this.newEpoch();
     this.deletionReceipt = null;
@@ -262,9 +305,26 @@ export class SessionManager {
       this.stored = tokens.refresh_token ? { refreshToken: tokens.refresh_token, deviceId: tokens.device_id } : null;
       if (this.stored) {
         await this.store.save(this.stored);
+        // Pressed again while the token was being written: it does not stay.
+        if (dropped()) {
+          await this.signOut(null);
+          return drop();
+        }
       }
     }
     this.setState({ status: 'signedIn', signOutReason: null });
+    return true;
+  }
+
+  /** Phones: end the session an answer opened that nobody here will use, with that answer's own tokens. */
+  endUnused(tokens: { access_token: string | null; refresh_token: string | null } | null | undefined): void {
+    this.end(tokens?.access_token ?? null, tokens?.refresh_token ? { refreshToken: tokens.refresh_token, deviceId: '' } : null);
+  }
+
+  /** Phones, best effort: nothing waits for it and nothing is said. Web: only the cookie's session can be ended. */
+  private end(access: string | null, stored: StoredSession | null, running: Promise<Renewal> | null = null): void {
+    if (this.mode !== 'token' || (!access && !stored)) return;
+    void this.revoke(access, stored, running, timeoutSignal()).catch(() => false);
   }
 
   /** Always ends up signed out. Resolves false when the stored token could not be deleted. */

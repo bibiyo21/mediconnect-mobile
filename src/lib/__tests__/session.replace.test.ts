@@ -67,6 +67,79 @@ it('two sign-ins that answer together are taken one after the other, and the lat
   expect(await session.currentAccessToken()).toBe('ben-access');
 });
 
+describe('phones: a sign-in that replaces a signed-in session', () => {
+  async function replace(ending: () => Promise<Response>) {
+    const sent: string[] = [];
+    const session = new SessionManager(API, jest.fn(async (req: Request) => (sent.push(`${new URL(req.url).pathname} ${req.headers.get('Authorization')}`), ending())), memoryStore(), 'token');
+    await session.signIn(tokens('ana'));
+    await session.signIn(tokens('ben'));
+    await settle();
+    return { session, sent };
+  }
+
+  it('ends the replaced one on the server, with its own token', async () => {
+    const { sent } = await replace(async () => json(200, {}));
+    expect(sent).toEqual(['/api/v1/auth/logout Bearer ana-access']);
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new TypeError('offline'))],
+    ['never answers', () => new Promise<Response>(() => undefined)],
+  ])('is not held up by an ending that %s', async (_, ending) => {
+    const { session } = await replace(ending);
+    expect(session.getState()).toEqual({ status: 'signedIn', signOutReason: null });
+    expect(await session.currentAccessToken()).toBe('ben-access');
+  });
+
+  it('after a restart, renews the replaced session once to end it', async () => {
+    const store = memoryStore();
+    await store.save({ refreshToken: 'ana-refresh', deviceId: 'ana-device' });
+    const sent: string[] = [];
+    const session = new SessionManager(API, jest.fn(async (req: Request) => {
+      sent.push(`${new URL(req.url).pathname} ${req.headers.get('Authorization') ?? (await req.clone().json()).refresh_token}`);
+      return json(200, { data: { tokens: { access_token: 'ana-new' } } });
+    }), store, 'token');
+    await session.restore(async () => false);
+
+    await session.signIn(tokens('ben'));
+    await settle();
+
+    expect(sent).toEqual(['/api/v1/auth/refresh ana-refresh', '/api/v1/auth/logout Bearer ana-new']);
+    expect(store.current?.refreshToken).toBe('ben-refresh');
+  });
+});
+
+describe('the most recent press wins', () => {
+  it('web: a new press aborts the older request, so its cookie does not arrive', () => {
+    const session = new SessionManager(API, jest.fn(), memoryStore(), 'cookie');
+    const older = session.newAttempt();
+    const newer = session.newAttempt();
+    expect([older.stale, older.signal.aborted, newer.stale, newer.signal.aborted]).toEqual([true, true, false, false]);
+  });
+
+  it('phones: the older request is left to answer, so the session it opened can be ended', () => {
+    const session = new SessionManager(API, jest.fn(), memoryStore(), 'token');
+    const older = session.newAttempt();
+    session.newAttempt();
+    expect([older.stale, older.signal.aborted]).toEqual([true, false]);
+  });
+
+  it('web, too late to abort: the whole older answer is here, so the earlier person goes and everything of theirs', async () => {
+    const session = new SessionManager(API, jest.fn(), memoryStore(), 'cookie');
+    const older = session.newAttempt();
+    session.newAttempt();
+    await session.signIn(null);
+    session.account = 'first';
+    const seen: string[] = [];
+    session.subscribe(({ status }) => seen.push(status));
+
+    await expect(session.signIn(null, older)).resolves.toBe(true);
+
+    expect(seen).toEqual(['signedOut', 'signedIn']);
+    expect(session.account).toBeNull();
+  });
+});
+
 it('a failed sign-in does not stop the next one', async () => {
   const store = memoryStore();
   store.save.mockRejectedValueOnce(new Error('keychain'));

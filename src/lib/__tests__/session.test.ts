@@ -387,8 +387,11 @@ describe('SessionManager (web cookie mode): a 401 on any request is announced, n
 
 it('a phone does not send a request again with the next person’s token (review-7m4b n-4)', async () => {
   const sent: (string | null)[] = [];
+  const ended: (string | null)[] = [];
   let answer!: (r: Response) => void;
   const session = new SessionManager(API, (req) => {
+    // The replaced session is ended on the server, with its own token.
+    if (req.url.endsWith('/auth/logout')) return Promise.resolve(ended.push(req.headers.get('Authorization'))).then(() => json(200, {}));
     sent.push(req.headers.get('Authorization'));
     return new Promise<Response>((resolve) => (answer = resolve));
   }, memoryStore(), 'token');
@@ -399,6 +402,7 @@ it('a phone does not send a request again with the next person’s token (review
   answer(json(401, {}));
   await expect(pending).resolves.toMatchObject({ status: 401 });
   expect(sent).toEqual(['Bearer first']);
+  expect(ended).toEqual(['Bearer first']);
 });
 
 describe('nothing answered or waiting under an earlier sign-in gets through, on phones (review-6m7 M-1, m-1)', () => {

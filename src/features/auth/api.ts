@@ -5,6 +5,7 @@
 import { ApiError, ensureCsrfCookie, newIdempotencyKey, unwrap, type components } from '@mediconnect/api-client';
 import Constants from 'expo-constants';
 import { api, prepareWrites, session } from '@/lib/api';
+import type { SignInAttempt } from '@/lib/session';
 import { API_URL, LEGAL_VERSIONS, REQUEST_TIMEOUT_MS, timeoutSignal } from '@/lib/config';
 import { deviceInfo } from '@/lib/device';
 import { tellOtherTabs } from '@/lib/tabs';
@@ -27,7 +28,9 @@ export type SignInResult =
   | { kind: 'signedIn'; user: Account }
   | { kind: 'mfaRequired'; challengeId: string }
   /** leftOpen: web build only, the limited session could not be confirmed as ended. */
-  | { kind: 'mfaSetupRequired'; leftOpen: boolean; setupUrl: string | null };
+  | { kind: 'mfaSetupRequired'; leftOpen: boolean; setupUrl: string | null }
+  /** Somebody pressed again since: this answer, whatever it was, says and changes nothing. */
+  | { kind: 'dropped' };
 
 function device() {
   const info = deviceInfo();
@@ -52,7 +55,26 @@ export async function endLimitedSession(accessToken: string | null = null): Prom
   }
 }
 
-async function completeSignIn(data: SignedIn): Promise<SignInResult> {
+const DROPPED: SignInResult = { kind: 'dropped' };
+
+/** One press of Sign in, Verify or Create account (lib/session.ts, "the most recent press wins"). */
+async function attempted(send: (attempt: SignInAttempt) => Promise<SignInResult>): Promise<SignInResult> {
+  const attempt = session.newAttempt();
+  try {
+    await prepareWrites(attempt.signal);
+    return await send(attempt);
+  } catch (error) {
+    if (attempt.stale) return DROPPED;
+    throw error;
+  }
+}
+
+async function completeSignIn(data: SignedIn, attempt: SignInAttempt): Promise<SignInResult> {
+  // Phones end the session a late answer opened. Web: the whole answer is here, so it was too late to abort.
+  if (session.mode === 'token' && attempt.stale) {
+    session.endUnused(data.tokens);
+    return DROPPED;
+  }
   if (data.mfa.setup_required) {
     // Privileged accounts must set up an authenticator first. That flow is not
     // part of the patient app. The server has already opened a session limited to
@@ -65,28 +87,31 @@ async function completeSignIn(data: SignedIn): Promise<SignInResult> {
     // A phone discards the token here, so nothing is left to use.
     return { kind: 'mfaSetupRequired', leftOpen: !ended && session.mode === 'cookie', setupUrl: data.mfa.setup_url };
   }
-  await session.signIn(data.tokens ? { access_token: data.tokens.access_token, refresh_token: data.tokens.refresh_token, device_id: data.device_id } : null);
+  const tokens = data.tokens ? { access_token: data.tokens.access_token, refresh_token: data.tokens.refresh_token, device_id: data.device_id } : null;
+  if (!(await session.signIn(tokens, attempt))) return DROPPED;
   session.account = data.user.id;
   tellOtherTabs('changed');
   return { kind: 'signedIn', user: data.user };
 }
 
-export async function signIn(identifier: string, password: string): Promise<SignInResult> {
-  await prepareWrites();
-  const data = unwrap(await api.POST('/auth/login', { body: { identifier: identifier.trim(), password, device: device() } })) as
-    | SignedIn
-    | { mfa_required: true; mfa_challenge_id: string };
+export function signIn(identifier: string, password: string): Promise<SignInResult> {
+  return attempted(async (attempt) => {
+    const data = unwrap(await api.POST('/auth/login', { body: { identifier: identifier.trim(), password, device: device() }, signal: attempt.signal })) as
+      | SignedIn
+      | { mfa_required: true; mfa_challenge_id: string };
 
-  if ('mfa_required' in data) {
-    return { kind: 'mfaRequired', challengeId: data.mfa_challenge_id };
-  }
-  return completeSignIn(data);
+    if ('mfa_required' in data) {
+      return attempt.stale ? DROPPED : { kind: 'mfaRequired', challengeId: data.mfa_challenge_id };
+    }
+    return completeSignIn(data, attempt);
+  });
 }
 
-export async function completeMfa(challengeId: string, code: string): Promise<SignInResult> {
-  await prepareWrites();
-  const data = unwrap(await api.POST('/auth/mfa/verify', { body: { mfa_challenge_id: challengeId, code } })) as SignedIn;
-  return completeSignIn(data);
+export function completeMfa(challengeId: string, code: string): Promise<SignInResult> {
+  return attempted(async (attempt) => {
+    const data = unwrap(await api.POST('/auth/mfa/verify', { body: { mfa_challenge_id: challengeId, code }, signal: attempt.signal })) as SignedIn;
+    return completeSignIn(data, attempt);
+  });
 }
 
 export interface OtpChallenge {
@@ -190,25 +215,26 @@ export interface RegistrationInput {
   password_confirmation: string;
 }
 
-export async function register(input: RegistrationInput): Promise<SignInResult> {
-  await prepareWrites();
-  const body = {
-    ...contactField(input.contact),
-    verification_token: input.verificationToken,
-    first_name: input.first_name,
-    middle_name: input.middle_name || null,
-    last_name: input.last_name,
-    date_of_birth: input.date_of_birth,
-    password: input.password,
-    password_confirmation: input.password_confirmation,
-    // The versions the app displayed (config.ts); the server refuses stale ones.
-    accept_privacy_notice_version: LEGAL_VERSIONS.privacyNotice,
-    accept_terms_version: LEGAL_VERSIONS.terms,
-    device: device(),
-  } as components['schemas']['RegisterRequest'];
+export function register(input: RegistrationInput): Promise<SignInResult> {
+  return attempted(async (attempt) => {
+    const body = {
+      ...contactField(input.contact),
+      verification_token: input.verificationToken,
+      first_name: input.first_name,
+      middle_name: input.middle_name || null,
+      last_name: input.last_name,
+      date_of_birth: input.date_of_birth,
+      password: input.password,
+      password_confirmation: input.password_confirmation,
+      // The versions the app displayed (config.ts); the server refuses stale ones.
+      accept_privacy_notice_version: LEGAL_VERSIONS.privacyNotice,
+      accept_terms_version: LEGAL_VERSIONS.terms,
+      device: device(),
+    } as components['schemas']['RegisterRequest'];
 
-  const data = unwrap(await api.POST('/auth/register', { body })) as unknown as SignedIn;
-  return completeSignIn(data);
+    const data = unwrap(await api.POST('/auth/register', { body, signal: attempt.signal })) as unknown as SignedIn;
+    return completeSignIn(data, attempt);
+  });
 }
 
 export async function fetchMe(): Promise<Account> {

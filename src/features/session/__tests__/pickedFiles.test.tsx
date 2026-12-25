@@ -8,6 +8,7 @@ import Documents from '@/app/(app)/doctor/documents';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { session } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
+import { tokenStore } from '@/lib/tokenStore';
 import { SessionProvider, useSession } from '../SessionProvider';
 
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
@@ -163,18 +164,28 @@ describe.each(['ios', 'android'] as const)('%s', (os) => {
     expect(uploads).toHaveLength(1); expect(queryClient.getQueryData(['doctor-credentials'])).toEqual([]);
   });
 });
-it('two sign-ins on their way at once, through the app’s own signIn(): nothing of the earlier one stays', async () => {
+it.each(['before', 'after'])('two sign-ins on their way at once, through the app’s own signIn(): the older answer arriving %s the newer one changes nothing', async (order) => {
   const { signIn } = jest.requireActual('@/features/auth/api');
   await session.signOut('user');
-  const before = globalThis.fetch; let free!: () => void; const held = new Promise<void>((r) => (free = r));
+  const before = globalThis.fetch; const free: Record<string, () => void> = {}; const ended: (string | null)[] = [];
   globalThis.fetch = (async (input: Request) => {
-    if (!new URL(input.url).pathname.endsWith('/auth/login')) return before(input);
-    const who = (await input.clone().json()).identifier; if (who === 'late') await held;
+    const path = new URL(input.url).pathname;
+    if (path.endsWith('/auth/logout')) ended.push(input.headers.get('Authorization'));
+    if (!path.endsWith('/auth/login')) return before(input);
+    const who = (await input.clone().json()).identifier; await new Promise<void>((r) => (free[who] = r));
     return json({ user: { id: who }, tokens: tokens(who), device_id: 'd', mfa: { setup_required: false, setup_url: null } });
   }) as typeof fetch;
+  const saved = jest.spyOn(tokenStore, 'save');
   await render(<Boundary><QueryClientProvider client={queryClient}><SessionProvider><Page /></SessionProvider></QueryClientProvider></Boundary>); await settle();
-  const late = signIn('late', 'x'); await act(async () => { await signIn('first', 'x'); }); await settle();
+  const late = signIn('late', 'x'); await settle(); const first = signIn('first', 'x'); await settle();
+  if (order === 'before') { await act(async () => { free.late(); await late; }); await settle(); expect(screen.getByText('signed out')).toBeTruthy(); }
+  await act(async () => { free.first(); await first; }); await settle();
   pickNow('ios'); await tap('button', 'Choose a file'); expect(mockDisk.size).toBe(1);
-  await act(async () => { free(); await late; }); await settle();
-  expect(mockDisk.size).toBe(0); expect(screen.queryByText(/^Chosen: /)).toBeNull();
+  if (order === 'after') { await act(async () => { free.late(); await late; }); await settle(); }
+  // First stays, with their file; nothing of the older answer is stored, and its session is ended with its own token.
+  expect(await session.currentAccessToken()).toBe('first-access');
+  expect(saved.mock.calls.map(([t]) => t.refreshToken)).toEqual(['first-refresh']);
+  expect(ended).toEqual(['Bearer late-access']);
+  expect(mockDisk.size).toBe(1); expect(screen.getByText(/^Chosen: /)).toBeTruthy(); expect(uploads).toHaveLength(0);
+  saved.mockRestore();
 });

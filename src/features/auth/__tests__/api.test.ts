@@ -7,7 +7,7 @@ jest.mock('@/lib/tabs', () => ({ tellOtherTabs: jest.fn() }));
 jest.mock('@/lib/api', () => ({
   api: { POST: jest.fn(), PUT: jest.fn() },
   prepareWrites: jest.fn(async () => undefined),
-  session: { getState: jest.fn(() => ({ status: 'signedOut' })), signIn: jest.fn(async () => undefined), signOut: jest.fn(async () => undefined), signOutAndRevoke: jest.fn(async () => undefined) },
+  session: { newAttempt: jest.fn(() => ({ signal: new AbortController().signal, stale: false })), endUnused: jest.fn(), getState: jest.fn(() => ({ status: 'signedOut' })), signIn: jest.fn(async () => true), signOut: jest.fn(async () => undefined), signOutAndRevoke: jest.fn(async () => undefined) },
 }));
 
 const user = { id: 'u1', email: 'a@example.test', mobile_masked: null, email_verified: true, mobile_verified: false, status: 'ACTIVE', locale: 'en', roles: ['PATIENT'], profile: null };
@@ -22,14 +22,14 @@ describe('auth api', () => {
     jest.mocked(api.POST).mockResolvedValue(ok({ user, device_id: 'd1', mfa: { setup_required: false } }, 201) as never);
 
     await expect(register(registration)).resolves.toEqual({ kind: 'signedIn', user });
-    expect(session.signIn).toHaveBeenCalledWith(null);
+    expect(session.signIn).toHaveBeenCalledWith(null, expect.anything());
   });
 
   it('hands native tokens to the session', async () => {
     jest.mocked(api.POST).mockResolvedValue(ok({ user, device_id: 'd1', mfa: { setup_required: false }, tokens: { access_token: 'a', refresh_token: 'r' } }) as never);
 
     await signIn('a@example.test', 'pw');
-    expect(session.signIn).toHaveBeenCalledWith({ access_token: 'a', refresh_token: 'r', device_id: 'd1' });
+    expect(session.signIn).toHaveBeenCalledWith({ access_token: 'a', refresh_token: 'r', device_id: 'd1' }, expect.anything());
   });
 
   it('tells the other tabs that who is signed in changed, and not before', async () => {
