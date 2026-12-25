@@ -556,7 +556,13 @@ export class SessionManager {
 
     this.accessToken = renewed.accessToken;
     this.stored = { refreshToken: renewed.refreshToken, deviceId: renewed.deviceId ?? current.deviceId };
-    await this.store.save(this.stored);
+    try {
+      await this.store.save(this.stored);
+    } catch {
+      // The storage refused it: the new token stays in memory and the next renewal saves again. The one there is used
+      // up, and sent after a restart the server would take it for theft. Not once somebody else's may be there.
+      if (!superseded()) await this.store.clear().catch(() => undefined);
+    }
     return !superseded();
   }
 

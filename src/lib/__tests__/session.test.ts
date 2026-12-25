@@ -164,6 +164,59 @@ describe('SessionManager (native token mode)', () => {
   });
 });
 
+describe('secure storage refuses a renewed token (check-clients26 F-8)', () => {
+  /** Each token works once; the newest access token is the one the API takes. */
+  function server() {
+    let n = 0;
+    const spent: string[] = [];
+    const baseFetch = jest.fn(async (req: Request) => {
+      if (req.url.endsWith('/auth/refresh')) {
+        spent.push((await req.json()).refresh_token);
+        return refreshed((n += 1));
+      }
+      return req.headers.get('Authorization') === `Bearer access-${n}` && n > 0 ? json(200, { ok: true }) : json(401, { code: 'UNAUTHENTICATED' });
+    });
+    return { baseFetch, spent, expire: () => (n += 1) };
+  }
+
+  it.each(['removed', 'not removable either'])('the request goes on with the new token, the used-up one is %s, and the next renewal saves again', async (how) => {
+    const store = memoryStore();
+    const { baseFetch, spent, expire } = server();
+    const session = new SessionManager(API, baseFetch, store, 'token');
+    await session.signIn({ access_token: 'access-0', refresh_token: 'refresh-0', device_id: 'device-1' });
+    store.save.mockRejectedValueOnce(new Error('storage full'));
+    if (how !== 'removed') store.clear.mockRejectedValueOnce(new Error('storage locked'));
+
+    await expect(session.fetch(new Request(`${API}/auth/me`))).resolves.toHaveProperty('status', 200);
+    expect(session.getState().status).toBe('signedIn');
+    expect(store.clear).toHaveBeenCalledTimes(1);
+    if (how === 'removed') expect(store.current).toBeNull();
+
+    expire();
+    await expect(session.fetch(new Request(`${API}/auth/me`))).resolves.toHaveProperty('status', 200);
+    // The token kept in memory was sent, never the used-up one, and its successor is stored.
+    expect(spent).toEqual(['refresh-0', 'refresh-1']);
+    expect(store.current).toEqual({ refreshToken: 'refresh-3', deviceId: 'device-1' });
+  });
+
+  it('refused after somebody else signed in: their stored token is left alone', async () => {
+    const store = memoryStore();
+    const { baseFetch } = server();
+    const session = new SessionManager(API, baseFetch, store, 'token');
+    await session.signIn({ access_token: 'access-0', refresh_token: 'refresh-0', device_id: 'device-1' });
+    let refuse!: (error: Error) => void;
+    store.save.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (refuse = reject)));
+
+    const anas = session.fetch(new Request(`${API}/auth/me`));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await session.signIn({ access_token: 'bens', refresh_token: 'bens-refresh', device_id: 'device-2' });
+    refuse(new Error('storage full'));
+
+    await expect(anas).resolves.toHaveProperty('status', 401);
+    expect(store.current).toEqual({ refreshToken: 'bens-refresh', deviceId: 'device-2' });
+  });
+});
+
 describe('SessionManager (web cookie mode)', () => {
   it('passes requests through without tokens and never touches storage', async () => {
     const store = memoryStore();
