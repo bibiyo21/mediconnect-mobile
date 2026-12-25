@@ -19,6 +19,7 @@ import { userMessage } from '@/lib/errors';
 import { manilaToday } from '@/lib/validation';
 import { space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
+import { useScreenInterval } from '@/features/realtime/useScreenInterval';
 
 const TITLE = 'Licence documents';
 type Message = { tone: 'success' | 'error' | 'warning' | 'info'; text: string };
@@ -48,11 +49,12 @@ const rereadIfMovedOn = (queryClient: QueryClient, error: unknown) => {
 /** The doctor's licence documents, and sending the profile for review (§5.2). */
 export default function DoctorDocuments() {
   const profile = useQuery({ queryKey: ['doctor-profile'], queryFn: fetchMyDoctorProfile });
+  const shown = useScreenInterval(true);
   const documents = useQuery({
     queryKey: credentialsKey,
     queryFn: fetchCredentials,
     // The scan answers within minutes; a stuck one is asked about less often.
-    refetchInterval: (query) => (query.state.data?.some((d) => d.scan_status === 'PENDING_SCAN') ? (query.state.dataUpdateCount < 24 ? 5_000 : 30_000) : false),
+    refetchInterval: (query) => (shown && query.state.data?.some((d) => d.scan_status === 'PENDING_SCAN') ? (query.state.dataUpdateCount < 24 ? 5_000 : 30_000) : false),
   });
   const offline = useOffline();
   useRefetchOnFocus(() => {

@@ -5,6 +5,8 @@ import { View } from 'react-native';
 import { fetchUnreadCount } from '@/features/notifications/api';
 import Home from '../index';
 
+jest.mock('@/features/realtime/useScreenInterval', () => ({ useScreenInterval: (interval: unknown) => interval }));
+jest.mock('@/features/realtime/useRefetchOnFocus', () => ({ useRefetchOnFocus: () => undefined }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('@/components/ui/Screen', () => {
   const { View: V } = jest.requireActual('react-native');

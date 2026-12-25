@@ -21,6 +21,8 @@ import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 import { cancelPayment, fetchPayment, startPayment, type Payment, type PaymentMethod } from './api';
 import { CANCEL_PENDING, CANCEL_REFUSALS, CANCEL_UNKNOWN, GIVEN_UP, goingBack, isDead, isOpen, METHODS, moneyRefund, outcome, PAY_REFUSALS, PAY_UNAVAILABLE, PAY_UNKNOWN, safeLink } from './copy';
+import { useScreenInterval } from '@/features/realtime/useScreenInterval';
+import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 
 /** The server asks the provider again at most every 10 seconds. After about 10 minutes (failed reads count) the patient checks by hand. */
 export const POLL_MS = 12_000;
@@ -69,6 +71,8 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
   // Read when a hold runs out, so the wording can follow.
   const [now, setNow] = useState(() => Date.now());
 
+  // No polling under another screen; returning to this one asks once.
+  const shown = useScreenInterval(true);
   const read = useQuery({
     queryKey,
     queryFn: async () => {
@@ -84,9 +88,10 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
       return found;
     },
     staleTime: 0,
-    refetchInterval: (q) => (q.state.data && isOpen(q.state.data) && (since.id !== q.state.data.id || q.state.dataUpdateCount + q.state.errorUpdateCount - since.reads < POLL_LIMIT) ? POLL_MS : false),
+    refetchInterval: (q) => (shown && q.state.data && isOpen(q.state.data) && (since.id !== q.state.data.id || q.state.dataUpdateCount + q.state.errorUpdateCount - since.reads < POLL_LIMIT) ? POLL_MS : false),
   });
   const { data: payment, dataUpdatedAt, refetch } = read;
+  useRefetchOnFocus(refetch);
   // Each payment gets its own count.
   if (payment && since.id !== payment.id) setSince({ id: payment.id, reads: readsMade() });
   const stopped = !!payment && since.id === payment.id && readsMade() - since.reads >= POLL_LIMIT;

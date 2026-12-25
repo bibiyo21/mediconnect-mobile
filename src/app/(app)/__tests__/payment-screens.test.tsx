@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import type { ReactElement } from 'react';
-import { Platform, View } from 'react-native';
+import { AppState, Platform, View } from 'react-native';
 import { fetchVisit } from '@/features/appointments/api';
 import { fetchEarnings, fetchPayouts } from '@/features/earnings/api';
 import { fetchLatestPayment, fetchPayment } from '@/features/payments/api';
@@ -92,6 +92,20 @@ describe('the return screen asks for the latest payment', () => {
     mockOffline = false;
     jest.mocked(fetchVisit).mockReset().mockResolvedValue(visit([]));
     jest.mocked(fetchLatestPayment).mockReset();
+  });
+
+  it('asks again when the app comes back to the front', async () => {
+    const listeners: ((state: string) => void)[] = [];
+    const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
+      listeners.push(listener);
+      return { remove: () => undefined };
+    }) as never);
+    jest.mocked(fetchLatestPayment).mockResolvedValue(latest());
+    await show(<PaymentReturn />);
+    expect(fetchLatestPayment).toHaveBeenCalledTimes(1);
+    await act(async () => listeners.forEach((listen) => listen('active')));
+    expect(fetchLatestPayment).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
   });
 
   it('shows it with the visit, and never says paid before the server does', async () => {

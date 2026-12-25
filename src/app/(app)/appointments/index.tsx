@@ -11,12 +11,13 @@ import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 import { userMessage } from '@/lib/errors';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
+import { useScreenInterval } from '@/features/realtime/useScreenInterval';
 
 /** The patient's visits, own and dependents'. */
 export default function Visits() {
   const styles = useThemedStyles(createStyles);
   const offline = useOffline();
-  const { refetchInterval } = useRealtimeStatus();
+  const refetchInterval = useScreenInterval(useRealtimeStatus().refetchInterval);
   const [view, setView] = useState<VisitView>('upcoming');
   const visits = useInfiniteQuery({
     queryKey: visitKeys.list(view),

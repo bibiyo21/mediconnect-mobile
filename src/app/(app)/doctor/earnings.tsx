@@ -9,12 +9,13 @@ import { formatManilaDate } from '@/lib/dates';
 import { userMessage } from '@/lib/errors';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
+import { useScreenInterval } from '@/features/realtime/useScreenInterval';
 
 /** What the doctor can be paid and what has been paid. Read only: MediConnect finance makes the payouts. */
 export default function DoctorEarnings() {
   const styles = useThemedStyles(createStyles);
   const offline = useOffline();
-  const { refetchInterval } = useRealtimeStatus();
+  const refetchInterval = useScreenInterval(useRealtimeStatus().refetchInterval);
   const summary = useQuery({ queryKey: earningsKeys.summary, queryFn: fetchEarnings, refetchInterval });
   const payouts = useInfiniteQuery({
     queryKey: earningsKeys.payouts,

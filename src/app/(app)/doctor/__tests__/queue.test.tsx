@@ -12,6 +12,7 @@ import { usePresenceState } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import QueueScreen from '../queue';
 
+jest.mock('@/features/realtime/useScreenInterval', () => ({ useScreenInterval: (interval: unknown) => interval }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn() } }));
 jest.mock('@/components/ui/Screen', () => {
   const { Text: T, View: V } = jest.requireActual('react-native');

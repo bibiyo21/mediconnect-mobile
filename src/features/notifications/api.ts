@@ -28,13 +28,13 @@ export async function fetchUnreadCount(): Promise<number | null> {
   return unwrap(await api.GET('/notifications/unread-count'))?.unread_count ?? null;
 }
 
-export async function markRead(id: string): Promise<void> {
+export async function markRead(id: string): Promise<Notification> {
   await prepareWrites();
-  unwrap(await api.POST('/notifications/{notificationId}/read', { params: { path: { notificationId: id } } }));
+  return unwrap(await api.POST('/notifications/{notificationId}/read', { params: { path: { notificationId: id } } }));
 }
 
-/** `upToId`: the newest notice the person has seen. Anything newer stays unread. */
-export async function markAllRead(upToId: string): Promise<void> {
+/** `upToId`: the newest notice the person has seen. Anything newer stays unread. Answers how many are still unread. */
+export async function markAllRead(upToId: string): Promise<number | null> {
   await prepareWrites();
-  unwrap(await api.POST('/notifications/read-all', { body: { up_to_id: upToId } }));
+  return unwrap(await api.POST('/notifications/read-all', { body: { up_to_id: upToId } }))?.unread_count ?? null;
 }

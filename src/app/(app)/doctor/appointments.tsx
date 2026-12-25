@@ -14,6 +14,7 @@ import { userMessage } from '@/lib/errors';
 import { manilaToday } from '@/lib/validation';
 import { space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
+import { useScreenInterval } from '@/features/realtime/useScreenInterval';
 
 const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400 * 1000).toISOString().slice(0, 10);
 const dayTitle = (day: string) => formatManilaDate(`${day}T00:00:00+08:00`);
@@ -23,6 +24,7 @@ export default function DoctorAppointments() {
   const styles = useThemedStyles(createStyles);
   const offline = useOffline();
   const { refetchInterval } = useRealtimeStatus();
+  const polling = useScreenInterval(refetchInterval || 60_000);
   // Left open past midnight, "This week" still starts today.
   const [today, setToday] = useState(() => manilaToday());
   useEffect(() => {
@@ -37,7 +39,7 @@ export default function DoctorAppointments() {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next ?? undefined,
     // Live notices do not cover check-in, completed or no-show, so this screen also reads once a minute.
-    refetchInterval: refetchInterval || 60_000,
+    refetchInterval: polling,
   });
   useRefetchOnFocus(list.refetch);
   // Refused now: the names read earlier are no longer this person's to see.

@@ -153,6 +153,10 @@ A moved visit stays confirmed, and HMO never blocks a move. A read that a write 
 
 Visits refetch on any notification hint, reconnect, foreground and screen focus. The notification list and the unread count on home refetch on the same triggers. Nothing of them is stored on the device.
 
+**Polling.** Intervals run only for the screen being shown (`useScreenInterval`) and, on a phone, only with the app in front (`lib/appFocus.ts`). Re-reading when the app returns belongs to `RealtimeProvider` alone, plus the two payment screens for the payment; the query library's own re-read on focus is off on phones. A screen that polls re-reads when it is shown again (`useRefetchOnFocus`).
+
+**Mark as read** (one or all) is shown before the server answers (`features/notifications/useMarkRead.ts`): a refusal or a lost answer puts back what that press changed and says so, and the list is read again once no mark is on its way.
+
 Push: `features/notifications/push.ts` registers a token from a `PushTokenSource` after sign-in. There is no native push module yet, so the source has no token and nothing is sent.
 
 Booking: writes carry an Idempotency-Key, kept while an answer is unknown; an HMO visit is confirmed at once with coverage pending; a priced self-pay visit ends on "Payment needed", with a button to pay on the visit. An unanswered booking asks before the patient leaves; leaving releases the hold first (the server refuses that once it was booked) and never books just to find out; the booking screen lists upcoming visits with the same doctor (GET /appointments), so nothing is stored on the device.

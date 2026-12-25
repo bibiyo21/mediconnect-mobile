@@ -16,6 +16,7 @@ import { fetchCards } from '@/features/hmo/api';
 import JoinScreen from '../[serviceId]';
 import { aCard, aDependent, aMyProfile, aPatientEntry } from '../../../../../../testing/contract';
 
+jest.mock('@/features/realtime/useScreenInterval', () => ({ useScreenInterval: (interval: unknown) => interval }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, useLocalSearchParams: () => ({ serviceId: 's1' }) }));
 jest.mock('@/components/ui/Screen', () => {
   const { Text: T, View: V } = jest.requireActual('react-native');

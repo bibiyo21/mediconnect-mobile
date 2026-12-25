@@ -11,6 +11,8 @@ import { useMyEntries } from '@/features/walkins/patientHooks';
 import { STATUS_SHORT, TURN_BANNER } from '@/features/walkins/patientCopy';
 import { space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
+import { useScreenInterval } from '@/features/realtime/useScreenInterval';
+import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 
 /**
  * Home shell. Each card names a feature that arrives with a later phase; none
@@ -27,9 +29,13 @@ export default function Home() {
   // Only accounts with the PATIENT role have a patient profile; staff-only accounts do not ask.
   const mine = useMyEntries(me.data?.roles.includes('PATIENT') ?? false);
   const live = (mine.data ?? []).filter((e) => LIVE_STATUSES.includes(e.status));
-  const { refetchInterval } = useRealtimeStatus();
+  const refetchInterval = useScreenInterval(useRealtimeStatus().refetchInterval);
   // The count only; the hint for a new notification refetches it.
   const notices = useQuery({ queryKey: notificationKeys.unread, queryFn: fetchUnreadCount, refetchInterval });
+  useRefetchOnFocus(() => {
+    void notices.refetch();
+    if (me.data?.roles.includes('PATIENT')) void mine.refetch();
+  });
   const unread = notices.data !== undefined ? notices.data : notices.isError ? null : 0;
   const [query, setQuery] = useState('');
   const search = () => router.push(query.trim() ? { pathname: '/search', params: { q: query.trim() } } : '/search');

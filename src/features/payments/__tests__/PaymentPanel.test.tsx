@@ -9,6 +9,8 @@ import * as api from '../api';
 import { PAY_UNAVAILABLE, PAY_UNKNOWN } from '../copy';
 import { POLL_LIMIT, PaymentPanel } from '../PaymentPanel';
 
+jest.mock('@/features/realtime/useScreenInterval', () => ({ useScreenInterval: (interval: unknown) => interval }));
+jest.mock('@/features/realtime/useRefetchOnFocus', () => ({ useRefetchOnFocus: () => undefined }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
 jest.mock('../api', () => ({ fetchPayment: jest.fn(), startPayment: jest.fn(), cancelPayment: jest.fn() }));

@@ -21,6 +21,7 @@ import { userMessage } from '@/lib/errors';
 import { viewingVisit } from '@/lib/pendingLink';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
+import { useScreenInterval } from '@/features/realtime/useScreenInterval';
 
 const TITLE = 'Your visit';
 const serverNow = (skew = 0) => Date.now() + skew;
@@ -30,7 +31,7 @@ const toList = () => router.dismissTo('/appointments');
 /** One visit. The route holds the appointment id only; a notification or link opens it as mediconnect://appointments/{id}. */
 export default function Visit() {
   const offline = useOffline();
-  const { refetchInterval } = useRealtimeStatus();
+  const refetchInterval = useScreenInterval(useRealtimeStatus().refetchInterval);
   const { id } = useLocalSearchParams<{ id: string }>();
   const visit = useQuery({ queryKey: visitKeys.one(id), queryFn: () => fetchVisit(id), refetchInterval });
   const [note, setNote] = useState<Note | null>(null);

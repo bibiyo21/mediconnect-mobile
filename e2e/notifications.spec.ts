@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi, ok as answer } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, ok as answer, refused } from './helpers';
 import type { Data, Schema } from '../testing/contract';
 
 /** The notification inbox (6M-6). Synthetic data only. */
@@ -23,7 +23,7 @@ async function mockInbox(page: Page, items: Note[] = [note('1'), note('2', { rea
     const all = path.endsWith('read-all');
     if (all) inbox.upTo.push((route.request().postDataJSON() as { up_to_id: string }).up_to_id);
     inbox.items = inbox.items.map((n) => (all || path.includes(`/${n.id}/`) ? { ...n, read_at: '2026-12-22T04:00:00Z' } : n));
-    return route.fulfill(all ? ok<Data<'/notifications/read-all', 'post'>>({ unread_count: 0 }) : ok<Data<'/notifications/{notificationId}/read', 'post'>>(inbox.items[0]));
+    return route.fulfill(all ? ok<Data<'/notifications/read-all', 'post'>>({ unread_count: 0 }) : ok<Data<'/notifications/{notificationId}/read', 'post'>>(inbox.items.find((n) => path.includes(`/${n.id}/`)) ?? inbox.items[0]));
   });
   return inbox;
 }
@@ -60,6 +60,28 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: /^Open: Your turn at the clinic 1/ }).click({ timeout: 45_000 });
       await expect(page).toHaveURL(/\/walkin\/e-1$/);
       await expect.poll(() => inbox.reads).toEqual(['/api/v1/notifications/1/read']);
+    });
+
+    test('mark as read shows at once, and a refusal puts it back', async ({ page }) => {
+      await mockInbox(page);
+      let refuse: () => void = () => undefined;
+      const held = new Promise<void>((done) => { refuse = done; });
+      await page.route('**/api/v1/notifications/1/read', async (route) => {
+        await held;
+        await route.fulfill(refused(404, 'NOT_FOUND', 'That notification is gone.'));
+      });
+      await page.goto('/notifications');
+      const mark = page.getByRole('button', { name: /^Mark as read: Your turn at the clinic 1/ });
+      await mark.click({ timeout: 45_000 });
+      await expect(page.getByText('New', { exact: true })).toHaveCount(0);
+      await expect(page.getByText('1 unread')).toHaveCount(0);
+      await expect(mark).toBeDisabled();
+      refuse();
+      await expect(page.getByText('Not marked as read. That notification is gone.')).toBeVisible();
+      await expect(page.getByText('New', { exact: true })).toHaveCount(1);
+      await expect(page.getByText('1 unread')).toBeVisible();
+      await expect(mark).toBeEnabled();
+      expect(await axeViolations(page)).toEqual([]);
     });
 
     test('empty, error with retry, and offline states', async ({ page, context }) => {

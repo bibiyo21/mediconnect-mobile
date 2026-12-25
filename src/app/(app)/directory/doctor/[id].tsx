@@ -13,6 +13,7 @@ import { userMessage } from '@/lib/errors';
 import { manilaToday } from '@/lib/validation';
 import { radius, space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
+import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 
 /** A doctor's public profile, where they practise and their fees (read only). */
 export default function DirectoryDoctor() {
@@ -132,6 +133,7 @@ function OpenTimes({ doctorId, places }: { doctorId: string; places: { key: stri
  */
 function JoinWalkIn({ service }: { service: PublicService }) {
   const preview = useJoinPreview(service.id);
+  useRefetchOnFocus(preview.refetch);
   if (!preview.data?.accepts_remote_registration) return null;
   return (
     <Button

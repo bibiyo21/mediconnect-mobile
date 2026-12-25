@@ -10,6 +10,7 @@ import { checkIn, PresenceError, type DayLocation } from '@/features/presence/ap
 import { presenceKeys, useDoctorDay, useOffline, usePresenceState } from '@/features/presence/hooks';
 import { space, typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
+import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 
 /** Pick a clinic and check in. The server decides each row's readiness; the app only shows it. */
 export default function CheckIn() {
@@ -18,6 +19,10 @@ export default function CheckIn() {
   const offline = useOffline();
   const day = useDoctorDay();
   const presence = usePresenceState();
+  useRefetchOnFocus(() => {
+    void day.refetch();
+    void presence.refetch();
+  });
   const [chosen, setChosen] = useState<DayLocation | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // A session is open at another clinic: offer the way back to the clinic day.

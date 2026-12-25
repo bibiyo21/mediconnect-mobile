@@ -14,6 +14,8 @@ import { IntentKeys } from '@/features/walkins/idempotency';
 import { submitJoin } from '@/features/walkins/joinFlow';
 import { joinQueue } from '@/features/walkins/patientApi';
 
+jest.mock('@/features/realtime/useScreenInterval', () => ({ useScreenInterval: (interval: unknown) => interval }));
+jest.mock('@/features/realtime/useRefetchOnFocus', () => ({ useRefetchOnFocus: () => undefined }));
 jest.mock('expo-router', () => {
   const router = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true };
   return { router, useRouter: () => router, useNavigation: () => ({ setOptions: jest.fn() }), Stack: { Screen: () => null } };

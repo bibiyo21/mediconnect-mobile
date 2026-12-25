@@ -12,6 +12,7 @@ import * as patientApi from '@/features/walkins/patientApi';
 import { WALKIN_COVERAGE } from '@/features/walkins/patientCopy';
 import EntryScreen from '../[id]';
 
+jest.mock('@/features/realtime/useScreenInterval', () => ({ useScreenInterval: (interval: unknown) => interval }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn() }, useLocalSearchParams: () => ({ id: 'en1' }) }));
 jest.mock('@/components/ui/Screen', () => {
   const { Text: T, View: V } = jest.requireActual('react-native');

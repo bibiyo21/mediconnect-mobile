@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { fetchEarnings, fetchPayouts, peso } from '@/features/earnings/api';
 import Earnings from '../earnings';
 
+jest.mock('@/features/realtime/useScreenInterval', () => ({ useScreenInterval: (interval: unknown) => interval }));
 jest.mock('@/components/ui/Screen', () => {
   const { View: V } = jest.requireActual('react-native');
   return { Screen: ({ children }: { children: React.ReactNode }) => <V>{children}</V> };

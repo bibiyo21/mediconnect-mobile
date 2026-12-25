@@ -9,6 +9,7 @@ import { fetchMyDoctorProfile } from '@/features/doctors/api';
 import { session } from '@/lib/api';
 import Documents from '../documents';
 
+jest.mock('@/features/realtime/useScreenInterval', () => ({ useScreenInterval: (interval: unknown) => interval }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
 jest.mock('@/components/ui/Screen', () => {

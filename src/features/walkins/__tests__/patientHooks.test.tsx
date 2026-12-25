@@ -6,6 +6,8 @@ import { fetchJoinPreview } from '../patientApi';
 import { useJoinPreview } from '../patientHooks';
 import { aPreview } from '../../../../testing/contract';
 
+jest.mock('@/features/realtime/useScreenInterval', () => ({ useScreenInterval: (interval: unknown) => interval }));
+jest.mock('@/features/realtime/useRefetchOnFocus', () => ({ useRefetchOnFocus: () => undefined }));
 jest.mock('@/features/realtime/RealtimeProvider', () => ({ useRealtimeStatus: () => ({ live: true, refetchInterval: false }) }));
 jest.mock('../patientApi', () => ({ fetchJoinPreview: jest.fn(), fetchMyEntries: jest.fn(), fetchMyEntry: jest.fn() }));
 

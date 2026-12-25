@@ -6,11 +6,13 @@ import { View } from 'react-native';
 import { fetchVisit } from '@/features/appointments/api';
 import { fetchMe } from '@/features/auth/api';
 import { fetchMyDoctorProfile } from '@/features/doctors/api';
-import { fetchNotifications, markAllRead, markRead } from '@/features/notifications/api';
+import { ApiError } from '@mediconnect/api-client';
+import { fetchNotifications, markAllRead, markRead, type Notification } from '@/features/notifications/api';
 import Notifications from '../notifications';
 import { anAccount, anAppointment } from '../../../../testing/contract';
 
 const mockBlur: { current: (() => void) | void } = { current: undefined };
+jest.mock('@/features/realtime/useScreenInterval', () => ({ useScreenInterval: (interval: unknown) => interval }));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), dismissTo: jest.fn() },
   useFocusEffect: (effect: () => () => void) => {
@@ -33,20 +35,24 @@ jest.mock('@/features/doctors/api', () => ({ fetchMyDoctorProfile: jest.fn(async
 jest.mock('@/features/notifications/api', () => ({
   ...jest.requireActual('@/features/notifications/api'),
   fetchNotifications: jest.fn(),
-  markRead: jest.fn(async () => undefined),
-  markAllRead: jest.fn(async () => undefined),
+  markRead: jest.fn(),
+  markAllRead: jest.fn(),
 }));
 
-const note = (id: string, extra: object = {}) => ({ id, type: 'appointments.cancelled', title: `Title ${id}`, body: 'Open the app for details.', data: { appointment_id: 'ap1' }, read_at: null, created_at: '2026-12-22T02:00:00Z', ...extra });
+const note = (id: string, extra: Partial<Notification> = {}): Notification => ({ id, type: 'appointments.cancelled', title: `Title ${id}`, body: 'Open the app for details.', data: { appointment_id: 'ap1' }, read_at: null, created_at: '2026-12-22T02:00:00Z', ...extra });
 const tap = async (name: string | RegExp) => act(async () => { fireEvent.press(screen.getByRole('button', { name })); });
+let clientInUse: QueryClient;
 const renderScreen = async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false, gcTime: Infinity } } });
+  clientInUse = client;
   await render(<QueryClientProvider client={client}><View><Notifications /></View></QueryClientProvider>);
 };
 
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(fetchMe).mockResolvedValue(anAccount({ roles: ['PATIENT'] }));
+  jest.mocked(markRead).mockImplementation(async (id) => note(id, { read_at: '2026-12-22T04:00:00Z' }));
+  jest.mocked(markAllRead).mockResolvedValue(0);
 });
 afterEach(async () => { await cleanup(); });
 
@@ -151,4 +157,139 @@ it('a failed "mark as read" says so and the item stays new, until "mark all" wor
   expect(screen.getByText('New')).toBeTruthy();
   await tap('Mark all as read');
   await waitFor(() => expect(screen.queryByText(/could not reach MediConnect/)).toBeNull());
+});
+
+describe('mark as read is shown at once (debt row 17)', () => {
+  /** A server that keeps what it was told, so a re-read shows the truth. */
+  const inbox = () => {
+    const rows = [note('a'), note('b')];
+    const read = (id: string) => {
+      const row = rows.find((r) => r.id === id)!;
+      row.read_at = '2026-12-22T04:00:00Z';
+      return { ...row };
+    };
+    jest.mocked(fetchNotifications).mockImplementation(async () => ({ items: rows.map((r) => ({ ...r })), next: null, unread: rows.filter((r) => !r.read_at).length }));
+    return { rows, read };
+  };
+  /** An answer the test gives when it wants to. */
+  const held = <T,>() => {
+    let yes!: (v: T) => void;
+    let no!: (e: unknown) => void;
+    const promise = new Promise<T>((a, b) => { yes = a; no = b; });
+    return { promise, yes: (v: T) => act(async () => yes(v)), no: (e: unknown) => act(async () => no(e)) };
+  };
+  const markButton = (title: string) => screen.queryByRole('button', { name: new RegExp(`^Mark as read: ${title}`) });
+  const open = async () => {
+    await renderScreen();
+    await screen.findByText('2 unread');
+  };
+  const gone = () => new ApiError(404, { success: false, code: 'NOT_FOUND', message: 'That notification is gone.', errors: {} });
+
+  it('success: unread at once with the button busy, then the server answer stays', async () => {
+    const server = inbox();
+    const answer = held<Notification>();
+    jest.mocked(markRead).mockReturnValue(answer.promise);
+    await open();
+    await tap(/^Mark as read: Title a/);
+    expect(screen.getByText('1 unread')).toBeTruthy();
+    expect(screen.getAllByText('New')).toHaveLength(1);
+    expect(markButton('Title a')!.props.accessibilityState).toMatchObject({ busy: true });
+    await answer.yes(server.read('a'));
+    expect(markButton('Title a')).toBeNull();
+    expect(screen.getByText('1 unread')).toBeTruthy();
+  });
+
+  it('refusal: the item and the count come back, the reason is said, and it can be pressed again', async () => {
+    inbox();
+    jest.mocked(markRead).mockRejectedValueOnce(gone());
+    await open();
+    await tap(/^Mark as read: Title a/);
+    expect(await screen.findByText('Not marked as read. That notification is gone.')).toBeTruthy();
+    expect(screen.getByText('2 unread')).toBeTruthy();
+    expect(screen.getAllByText('New')).toHaveLength(2);
+    await tap(/^Mark as read: Title a/);
+    expect(markRead).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Not marked as read/)).toBeNull();
+  });
+
+  it('no answer: unknown, so it is shown as before and the list is read again', async () => {
+    const server = inbox();
+    jest.mocked(markRead).mockImplementationOnce(async (id) => {
+      server.read(id); // the server did it; the answer is lost
+      throw new TypeError('Network request failed');
+    });
+    await open();
+    await tap(/^Mark as read: Title a/);
+    expect(await screen.findByText(/could not confirm that it was marked as read/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('1 unread')).toBeTruthy());
+    expect(markButton('Title a')).toBeNull();
+  });
+
+  it('two presses on one item send once', async () => {
+    inbox();
+    jest.mocked(markRead).mockReturnValue(new Promise(() => {}));
+    await open();
+    const button = markButton('Title a')!;
+    await act(async () => {
+      fireEvent.press(button);
+      fireEvent.press(button);
+    });
+    await tap(/^Mark as read: Title a/);
+    expect(markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('two items: each stays busy on its own, and a failure of the first is still said', async () => {
+    const server = inbox();
+    const a = held<Notification>();
+    const b = held<Notification>();
+    jest.mocked(markRead).mockImplementation((id) => (id === 'a' ? a.promise : b.promise));
+    await open();
+    await tap(/^Mark as read: Title a/);
+    await tap(/^Mark as read: Title b/);
+    expect(markButton('Title a')!.props.accessibilityState).toMatchObject({ busy: true });
+    expect(screen.queryByText('2 unread')).toBeNull();
+    await a.no(gone());
+    expect(screen.getByText('Not marked as read. That notification is gone.')).toBeTruthy();
+    expect(screen.getByText('1 unread')).toBeTruthy();
+    expect(markButton('Title b')!.props.accessibilityState).toMatchObject({ busy: true });
+    await b.yes(server.read('b'));
+    await waitFor(() => expect(markButton('Title b')).toBeNull());
+    expect(screen.getByText('1 unread')).toBeTruthy();
+    expect(screen.getByText('Not marked as read. That notification is gone.')).toBeTruthy();
+  });
+
+  it('a read already on its way cannot put "New" back', async () => {
+    inbox();
+    jest.mocked(markRead).mockReturnValue(new Promise(() => {}));
+    await open();
+    const late = held<Awaited<ReturnType<typeof fetchNotifications>>>();
+    jest.mocked(fetchNotifications).mockReturnValueOnce(late.promise);
+    await act(async () => { void clientInUse.refetchQueries({ queryKey: ['notifications'] }); });
+    await tap(/^Mark as read: Title a/);
+    await late.yes({ items: [note('a'), note('b')], next: null, unread: 2 });
+    expect(screen.getByText('1 unread')).toBeTruthy();
+  });
+
+  it('mark all: read at once, the button busy; a refusal brings back exactly what was new', async () => {
+    inbox();
+    const answer = held<number | null>();
+    jest.mocked(markAllRead).mockReturnValue(answer.promise);
+    await open();
+    await tap('Mark all as read');
+    expect(screen.queryAllByText('New')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Mark all as read' }).props.accessibilityState).toMatchObject({ busy: true });
+    await answer.no(gone());
+    expect(screen.getByText('2 unread')).toBeTruthy();
+    expect(screen.getAllByText('New')).toHaveLength(2);
+    expect(screen.getByText('Not marked as read. That notification is gone.')).toBeTruthy();
+  });
+
+  it('mark all with the unread ones not loaded: a lost answer brings the count back, even if the list cannot be read', async () => {
+    jest.mocked(fetchNotifications).mockResolvedValueOnce({ items: [note('a', { read_at: '2026-12-22T03:00:00Z' })], next: 'c2', unread: 3 }).mockRejectedValue(new TypeError('offline'));
+    jest.mocked(markAllRead).mockRejectedValue(new TypeError('offline'));
+    await renderScreen();
+    await screen.findByText('3 unread');
+    await tap('Mark all as read');
+    expect(screen.getByText('3 unread')).toBeTruthy();
+  });
 });
