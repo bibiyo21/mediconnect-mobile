@@ -9,6 +9,7 @@ import { queryClient } from '@/lib/queryClient';
 import { canTellTabs, onTabNews, tellOtherTabs } from '@/lib/tabs';
 import { size, space } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
+import { clearPickedFiles } from '@/features/credentials/files';
 import { checkOpenSession, hasCookieSession, recheckCookieSession, settleDeletion } from '@/features/auth/api';
 import { SessionCheck } from './SessionCheck';
 import { useSession } from './useSession';
@@ -31,7 +32,10 @@ const LONG_HIDDEN_MS = 15 * 60_000;
 // Signing out (by the user or because the session expired) drops every cached response, so no account data outlives
 // the session. Here and not in the provider: a session can also end while the error screen stands in its place.
 session.subscribe(({ status }) => {
-  if (status === 'signedOut') queryClient.clear();
+  if (status !== 'signedOut') return;
+  queryClient.clear();
+  // A licence document chosen but not yet sent goes with the account.
+  clearPickedFiles();
 });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -115,6 +119,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Ran out, or found signed out at start-up: the other tabs still show what they read earlier.
       if (state.signOutReason === 'expired' || state.signOutReason === 'deletionUnconfirmed' || state.signOutReason === 'deletionElsewhere' || state.signOutReason === null) tellOtherTabs('changed');
     });
+    // A copy left by a run that ended before it could delete it.
+    clearPickedFiles();
     // Web build: some request was answered 401. Cover the page and ask (rules in lib/session.ts).
     const unwatch = session.onDoubt(() => void recheck(true));
     // Another tab spoke while this one was starting up: its news may be newer than the start-up answer.

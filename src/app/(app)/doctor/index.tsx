@@ -38,6 +38,8 @@ export default function DoctorHome() {
         </View>
         {rejected ? <Notice tone="warning" message={`Changes needed${rejection?.reason ? `: ${rejection.reason}` : '.'}`} /> : null}
         <Text style={styles.body}>{nextStepText(p.onboarding_status)}</Text>
+        {/* In every state: once it is under review the list is read only. */}
+        <Button label="Licence documents" onPress={() => router.push('/doctor/documents')} />
       </Card>
 
       <Card title="Profile">

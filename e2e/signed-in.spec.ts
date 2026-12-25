@@ -180,7 +180,7 @@ test('a patient registers as a doctor from the account screen', async ({ page })
   const request = page.waitForRequest((r) => r.url().endsWith('/api/v1/doctors') && r.method() === 'POST');
   await page.getByRole('button', { name: 'Start registration' }).click();
   expect((await request).postDataJSON()).toEqual({ display_name: 'Dr. Ana Reyes', professional_title: null, confirm_licensed: true });
-  await expect(page.getByText(/Complete your profile and add your PRC licence number/)).toBeVisible();
+  await expect(page.getByText(/Add your PRC licence number in your profile\. Then open “Licence documents”/)).toBeVisible();
 });
 
 test('doctor specialties are labelled self-reported until review (D-40)', async ({ page }) => {
@@ -193,7 +193,7 @@ test('a rejected doctor sees the reason and the next step', async ({ page }) => 
   await mockApi(page, { signedIn: true, doctor: 'REJECTED' });
   await page.goto('/doctor');
   await expect(page.getByText('Changes needed: The PRC ID photo is unreadable.')).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByText(/update your documents and submit again/)).toBeVisible();
+  await expect(page.getByText(/update your documents under “Licence documents” and submit again/)).toBeVisible();
 });
 
 test('editing the doctor profile sends the licence only when typed and keeps the specialty list complete', async ({ page }) => {
