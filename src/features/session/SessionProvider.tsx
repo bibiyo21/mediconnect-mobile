@@ -9,6 +9,7 @@ import { queryClient } from '@/lib/queryClient';
 import { canTellTabs, onTabNews, tellOtherTabs } from '@/lib/tabs';
 import { size, space } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
+import { clearPickedFiles } from '@/features/credentials/files';
 import { checkOpenSession, hasCookieSession, recheckCookieSession, settleDeletion } from '@/features/auth/api';
 import { SessionCheck } from './SessionCheck';
 import { useSession } from './useSession';
@@ -98,6 +99,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const unsubscribe = session.subscribe((state) => {
       if (state.status !== 'signedOut') return;
       queryClient.clear();
+      // A licence document chosen but not yet sent goes with the account.
+      clearPickedFiles();
       setCover(null);
       // The session it was about is over: the next person must not read it (review-6w11 m-3).
       setMoved(false);
@@ -105,6 +108,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Ran out, or found signed out at start-up: the other tabs still show what they read earlier.
       if (state.signOutReason === 'expired' || state.signOutReason === 'deletionUnconfirmed' || state.signOutReason === 'deletionElsewhere' || state.signOutReason === null) tellOtherTabs('changed');
     });
+    // A copy left by a run that ended before it could delete it.
+    clearPickedFiles();
     // Web build: some request was answered 401. Cover the page and ask (rules in lib/session.ts).
     const unwatch = session.onDoubt(() => void recheck(true));
     // Another tab spoke while this one was starting up: its news may be newer than the start-up answer.

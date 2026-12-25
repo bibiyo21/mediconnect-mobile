@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
+import { canAdd } from '@/features/credentials/copy';
 import { fetchMyDoctorProfile, nextStepText, ONBOARDING_STEPS } from '@/features/doctors/api';
 import { formatManilaDate } from '@/lib/dates';
 import { userMessage } from '@/lib/errors';
@@ -38,6 +39,7 @@ export default function DoctorHome() {
         </View>
         {rejected ? <Notice tone="warning" message={`Changes needed${rejection?.reason ? `: ${rejection.reason}` : '.'}`} /> : null}
         <Text style={styles.body}>{nextStepText(p.onboarding_status)}</Text>
+        {canAdd(p.onboarding_status) ? <Button label="Licence documents" onPress={() => router.push('/doctor/documents')} /> : null}
       </Card>
 
       <Card title="Profile">

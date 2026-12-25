@@ -39,13 +39,13 @@ export const ONBOARDING_STEPS = [
 export function nextStepText(status: MyDoctorProfile['onboarding_status']): string {
   switch (status) {
     case 'REGISTERED':
-      return 'Complete your profile and add your PRC licence number. Uploading your PRC ID and other credentials comes next.';
+      return 'Add your PRC licence number in your profile. Then open “Licence documents” to send your PRC ID and submit for review.';
     case 'DOCUMENTS_SUBMITTED':
       return 'Your application is in the review queue. A medical administrator will check your licence and documents.';
     case 'UNDER_REVIEW':
       return 'A MediConnect medical administrator is checking your licence and credentials. You will be notified of the result.';
     case 'REJECTED':
-      return 'Your verification needs changes. Fix what the reason above says, update your documents and submit again.';
+      return 'Your verification needs changes. Fix what the reason above says, update your documents under “Licence documents” and submit again.';
     case 'VERIFIED':
       return 'You are verified. Accept your clinic invitations and add your services and fees; a medical administrator then activates your profile.';
     case 'ACTIVE':
