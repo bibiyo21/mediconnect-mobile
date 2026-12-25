@@ -16,10 +16,23 @@ import { useSession } from './useSession';
 export { useSession };
 
 /** At start-up, and again from "Try again". */
-export const checkSession = () => session.restore(hasCookieSession);
+export const checkSession = () =>
+  session.restore(async () => {
+    const shown = session.account;
+    const signedIn = await hasCookieSession();
+    // Another account than the one shown until now: nothing read for the earlier one stays (review-sentry H1).
+    if (shown !== null && session.account !== null && session.account !== shown) queryClient.clear();
+    return signedIn;
+  });
 
 /** A tab hidden for longer than this is covered until the server answers: someone else may be looking now. */
 const LONG_HIDDEN_MS = 15 * 60_000;
+
+// Signing out (by the user or because the session expired) drops every cached response, so no account data outlives
+// the session. Here and not in the provider: a session can also end while the error screen stands in its place.
+session.subscribe(({ status }) => {
+  if (status === 'signedOut') queryClient.clear();
+});
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   // A browser that cannot send its tabs a message hides the page while it asks who is signed in.
@@ -93,11 +106,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
-    // Signing out (by the user or because the session expired) drops every
-    // cached response so no account data outlives the session.
     const unsubscribe = session.subscribe((state) => {
       if (state.status !== 'signedOut') return;
-      queryClient.clear();
       setCover(null);
       // The session it was about is over: the next person must not read it (review-6w11 m-3).
       setMoved(false);
@@ -115,12 +125,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (missed) void recheck(true);
       })
       .catch(() => session.signOut(null));
-    if (Platform.OS !== 'web') {
-      return () => {
-        unwatch();
-        unsubscribe();
-      };
-    }
+    // The provider goes away only when the error screen takes its place (review-sentry H1). Nobody then hears
+    // who is signed in, so nothing read or asked for before may be shown or sent afterwards.
+    const leave = () => {
+      unwatch();
+      unsubscribe();
+      session.dropPending();
+      queryClient.clear();
+    };
+    if (Platform.OS !== 'web') return leave;
     let hiddenSince: number | null = null;
     const onVisible = () => {
       if (document.visibilityState === 'hidden') {
@@ -159,8 +172,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     window.addEventListener?.('focus', onFocus);
     return () => {
       window.removeEventListener?.('focus', onFocus);
-      unwatch();
-      unsubscribe();
+      leave();
       unlisten();
       unnet();
       document.removeEventListener('visibilitychange', onVisible);

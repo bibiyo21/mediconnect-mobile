@@ -187,6 +187,17 @@ export class SessionManager {
     return this.sureNo === this.doubtNo;
   }
 
+  /**
+   * Web build: nobody is watching who is signed in any more. What was asked for and has not been sent is not sent,
+   * and no success still on its way arrives (rule 3). Phones: their own token names the account, and a token renewal
+   * on its way must not be thrown away (the refresh token works once).
+   */
+  dropPending(): void {
+    if (this.mode !== 'cookie') return;
+    this.generation += 1;
+    this.endCheck();
+  }
+
   /** Web build: the session check itself. It bypasses `fetch`, so its own 401 starts no further check. */
   whoAmI(signal: AbortSignal): Promise<Response> {
     return this.baseFetch(new Request(`${this.apiUrl}/auth/me`, { headers: { Accept: 'application/json' }, credentials: 'include', signal }));
