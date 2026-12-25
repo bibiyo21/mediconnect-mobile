@@ -145,7 +145,9 @@ it('paying at a clinic that approves by hand: says so, and the result waits with
   await held();
   await tap('Pay at the clinic: nothing now, ₱650.00 at the clinic', 'radio');
   see('The clinic must approve your request before your visit is confirmed. If it does not answer in time, the request ends and the time is released.');
-  see('You did not pay anything online, so there is nothing to refund.');
+  see('You do not pay anything online, so there is nothing to refund if you cancel.');
+  // A request that waits for the clinic is not yet a visit to pay for.
+  notSee('You pay at the clinic. You do not pay anything online.');
   notSee(/confirmed only after you pay/);
   await tap('Send booking request');
   expect(sent().payment_choice).toBe('CLINIC');
@@ -159,7 +161,7 @@ it('a follow-up label says only what the server says', async () => {
   mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_fee: php(0), follow_up_reduction: php(20000), payment_options: [{ choice: 'CLINIC', online_due: php(0), at_clinic_due: php(65000), approval_mode: 'AUTO' }, { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) }] }));
   await held();
   see('Follow-up visit: you do not pay the ₱200.00 reservation fee, because our records show an earlier completed visit.');
-  notSee('Reservation fee');
+  fact('Reservation fee: Waived');
 });
 
 it('a reduced follow-up fee says how much was taken off', async () => {
@@ -175,7 +177,7 @@ it('changed terms book nothing: they are read again, the change is shown and ask
   mocked.fetchTerms.mockResolvedValue(someTerms({ terms_hash: 'hash-2', consultation_fee: php(70000), total_due: php(70000), payment_options: [{ choice: 'RESERVATION_FEE', online_due: php(20000), at_clinic_due: php(50000) }, { choice: 'FULL_ONLINE', online_due: php(70000), at_clinic_due: php(0) }] }));
   await tap('Reserve this time');
   see('The price or rules changed, so nothing was booked. Check the changes, then try again.');
-  see('Consultation fee was ₱650.00, now ₱700.00.');
+  see('Consultation fee: was ₱650.00, now ₱700.00');
   expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
   // The earlier choice is not carried over.
   await tap('Reserve this time');
@@ -251,15 +253,15 @@ it('an HMO visit whose price changed shows the change and the new fee before ask
   fact('Listed fee: ₱650.00');
   mocked.fetchTerms.mockImplementation(async (_id, payer) => (payer === 'HMO' ? hmoTerms({ terms_hash: 'hmo-hash-2', consultation_fee: php(70000), total_due: php(70000) }) : someTerms({ terms_hash: 'hash-2', consultation_fee: php(70000), total_due: php(70000) })));
   await tap('Book this time');
-  see('Consultation fee was ₱650.00, now ₱700.00.');
+  see('Consultation fee: was ₱650.00, now ₱700.00');
   fact('Listed fee: ₱700.00');
   // The changes belong to the payer they were read for: the other payer's terms are not compared with them.
   await tap('I will pay myself', 'radio');
   notSee(/is now offered/);
-  notSee(/Consultation fee was/);
+  notSee(/Consultation fee: was/);
   await tap('Use an HMO card', 'radio');
   await tap(/Sample HMO/, 'radio');
-  see('Consultation fee was ₱650.00, now ₱700.00.');
+  see('Consultation fee: was ₱650.00, now ₱700.00');
   await tap('Book this time');
   expect(sent(1).accepted_terms).toBe('hmo-hash-2');
 });
@@ -278,10 +280,9 @@ it('a request left on the result screen past its deadline stops saying the clini
 it('a reservation fee that appeared or went is compared with "none", not "Free"', () => {
   const none = someTerms({ reservation_fee: php(0), follow_up_reduction: php(0) });
   const some = someTerms({ reservation_fee: php(20000), follow_up_reduction: php(10000) });
-  expect(termChanges(none, some)).toEqual(expect.arrayContaining(['Reservation fee was none, now ₱200.00.', 'Follow-up reduction was none, now ₱100.00.']));
-  expect(termChanges(some, none)).toEqual(expect.arrayContaining(['Reservation fee was ₱200.00, now none.']));
-  // A consultation that costs nothing is still free.
-  expect(termChanges(someTerms({ consultation_fee: php(0) }), someTerms())).toContain('Consultation fee was Free, now ₱650.00.');
+  expect(termChanges(none, some)).toEqual(expect.arrayContaining(['Reservation fee: was none, now ₱200.00', 'Follow-up reduction: was none, now ₱100.00']));
+  expect(termChanges(some, none)).toEqual(expect.arrayContaining(['Reservation fee: was ₱200.00, now none']));
+  expect(termChanges(someTerms({ consultation_fee: php(0), total_due: php(0) }), someTerms())).toEqual(expect.arrayContaining(['Consultation fee: was none, now ₱650.00', 'Total for this visit: was none, now ₱650.00']));
 });
 
 it('where every way to pay is online the button says reserve before one is chosen', async () => {
@@ -349,6 +350,8 @@ it('paying at the clinic is said the same way after booking, and the payer is na
   await held();
   expect(screen.getByRole('radio', { name: 'Pay everything online: ₱650.00 now, nothing at the clinic' })).toBeTruthy();
   await tap(/Pay at the clinic/, 'radio');
+  see('You pay at the clinic. You do not pay anything online.');
+  see('You do not pay anything online, so there is nothing to refund if you cancel.');
   await tap('Book this time');
   see('You pay at the clinic. You do not pay anything online.');
   fact('Payment: I will pay myself');
@@ -357,7 +360,7 @@ it('paying at the clinic is said the same way after booking, and the payer is na
 it('a payment option whose amount went to nothing is "none" in the changes', () => {
   const was = someTerms();
   const now = someTerms({ payment_options: [{ choice: 'RESERVATION_FEE', online_due: php(20000), at_clinic_due: php(0) }, { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) }] });
-  expect(termChanges(was, now)).toContain('Paying the reservation fee online: the amount at the clinic was ₱450.00, now none.');
+  expect(termChanges(was, now)).toContain('Pay the reservation fee, at the clinic: was ₱450.00, now none');
 });
 
 it('without terms and without a listed fee the payment sentence starts after the colon', async () => {
@@ -365,4 +368,17 @@ it('without terms and without a listed fee the payment sentence starts after the
   mocked.fetchDoctorServices.mockResolvedValue([]);
   await held();
   see(`If this service has a fee: y${PAYS.slice(1)}`);
+});
+
+it('names every money line and way to pay that changed, in the same words as the website', () => {
+  const ways = (online: number, atClinic: number, clinic: number, full: number): Parameters<typeof someTerms>[0] => ({ payment_options: [{ choice: 'RESERVATION_FEE', online_due: php(online), at_clinic_due: php(atClinic) }, { choice: 'CLINIC', online_due: php(0), at_clinic_due: php(clinic), approval_mode: 'AUTO' }, { choice: 'FULL_ONLINE', online_due: php(full), at_clinic_due: php(0) }] });
+  expect(termChanges(someTerms(ways(20000, 45000, 65000, 65000)), someTerms({ ...ways(25000, 50000, 75000, 75000), consultation_fee: php(75000), reservation_fee: php(25000), total_due: php(75000) }))).toStrictEqual([
+    'Consultation fee: was ₱650.00, now ₱750.00',
+    'Reservation fee: was ₱200.00, now ₱250.00',
+    'Total for this visit: was ₱650.00, now ₱750.00',
+    'Pay the reservation fee, online: was ₱200.00, now ₱250.00',
+    'Pay the reservation fee, at the clinic: was ₱450.00, now ₱500.00',
+    'Pay at the clinic: was ₱650.00, now ₱750.00',
+    'Pay everything online: was ₱650.00, now ₱750.00',
+  ]);
 });

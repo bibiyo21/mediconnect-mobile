@@ -33,7 +33,8 @@ export function TermsSection({ terms, choice, onChoice, locked, error, now }: Pr
           <Text style={styles.meta}>{terms.reservation_fee_deductible ? 'The reservation fee is part of the consultation fee.' : 'The reservation fee is charged on top of the consultation fee.'}</Text>
         </>
       ) : null}
-      {/* A waived fee has its own sentence above; a free visit has no fees to speak of. */}
+      {/* A free visit has no fees to speak of. */}
+      {!reservation && followUp ? <Fact label="Reservation fee" value="Waived" /> : null}
       {!reservation && !followUp && terms.consultation_fee.amount > 0 ? <Fact label="Reservation fee" value="None" /> : null}
       {terms.total_due.amount !== terms.consultation_fee.amount ? <Fact label="Total for this visit" value={peso(terms.total_due)} /> : null}
       {options.length > 1 ? (
@@ -46,6 +47,7 @@ export function TermsSection({ terms, choice, onChoice, locked, error, now }: Pr
         </>
       ) : null}
       {byHand(terms, option) ? <Notice tone="warning" message={APPROVAL_NOTE} /> : null}
+      {option?.choice === 'CLINIC' && option.at_clinic_due.amount > 0 && !byHand(terms, option) ? <Notice tone="info" message="You pay at the clinic. You do not pay anything online." /> : null}
       {options.length ? <Text style={styles.body}>{cancellationText(terms, option, now)}</Text> : null}
       {option && option.choice !== 'CLINIC' ? <Notice tone="warning" message={PAYMENT_CONFIRMS} /> : null}
     </>

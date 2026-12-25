@@ -115,7 +115,7 @@ test('changed terms book nothing and are shown before asking again', async ({ pa
   await page.getByRole('radio', { name: /Pay the reservation fee:/ }).click();
   await page.getByRole('button', { name: 'Reserve this time' }).click();
   await expect(page.getByText(/so nothing was booked/)).toBeVisible();
-  await expect(page.getByText('Consultation fee was ₱650.00, now ₱700.00.')).toBeVisible();
+  await expect(page.getByText('Consultation fee: was ₱650.00, now ₱700.00')).toBeVisible();
   expect(sent).toHaveLength(1);
   expect(await axeViolations(page)).toEqual([]);
   await page.getByRole('radio', { name: /Pay the reservation fee:/ }).click();

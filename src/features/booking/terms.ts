@@ -54,7 +54,7 @@ export function followUpText({ follow_up_reduction, reservation_fee }: Terms): s
 
 /** `now`: the server's clock, where it can be read. */
 export function cancellationText(terms: Terms, option: PaymentOption | undefined, now: number): string {
-  if (option?.choice === 'CLINIC') return 'You did not pay anything online, so there is nothing to refund.';
+  if (option?.choice === 'CLINIC') return 'You do not pay anything online, so there is nothing to refund if you cancel.';
   const until = terms.cancellation.free_cancel_until;
   return Date.parse(until) > now
     ? `You can cancel for free until ${when(until)}. If you paid online, cancelling before then sends a refund request, which staff must approve. After that, no refund request is sent.`
@@ -66,20 +66,25 @@ const NAMES: Record<Choice, string> = { CLINIC: 'Paying at the clinic', RESERVAT
 /** What differs between the terms the patient saw and the ones in force now, in plain words. */
 export function termChanges(was: Terms, now: Terms): string[] {
   const changes: string[] = [];
-  // `zero`: an amount of nothing is "none"; only a price is "Free".
-  const money = (label: string, before: { amount: number; currency: string }, after: { amount: number; currency: string }, zero?: string) => {
-    const say = (value: typeof before) => (value.amount === 0 && zero ? zero : peso(value));
-    if (before.amount !== after.amount) changes.push(`${label} was ${say(before)}, now ${say(after)}.`);
+  const say = (value: { amount: number }) => (value.amount === 0 ? 'none' : peso(value));
+  const money = (label: string, before: { amount: number }, after: { amount: number }) => {
+    if (before.amount !== after.amount) changes.push(`${label}: was ${say(before)}, now ${say(after)}`);
   };
   money('Consultation fee', was.consultation_fee, now.consultation_fee);
-  money('Reservation fee', was.reservation_fee, now.reservation_fee, 'none');
-  money('Follow-up reduction', was.follow_up_reduction, now.follow_up_reduction, 'none');
+  money('Reservation fee', was.reservation_fee, now.reservation_fee);
+  money('Follow-up reduction', was.follow_up_reduction, now.follow_up_reduction);
+  // An HMO visit shows no amounts beyond the listed fee.
+  if (now.payer_type !== 'HMO') money('Total for this visit', was.total_due, now.total_due);
   for (const after of now.payment_options) {
     const before = was.payment_options.find((o) => o.choice === after.choice);
     if (!before) changes.push(`${NAMES[after.choice]} is now offered.`);
     else {
-      money(`${NAMES[after.choice]}: the amount now`, before.online_due, after.online_due, 'none');
-      money(`${NAMES[after.choice]}: the amount at the clinic`, before.at_clinic_due, after.at_clinic_due, 'none');
+      if (after.choice === 'CLINIC') money('Pay at the clinic', before.at_clinic_due, after.at_clinic_due);
+      else if (after.choice === 'FULL_ONLINE') money('Pay everything online', before.online_due, after.online_due);
+      else {
+        money('Pay the reservation fee, online', before.online_due, after.online_due);
+        money('Pay the reservation fee, at the clinic', before.at_clinic_due, after.at_clinic_due);
+      }
       if (byHand(was, before) !== byHand(now, after)) changes.push(`${NAMES[after.choice]} ${byHand(now, after) ? 'now needs' : 'no longer needs'} the clinic’s approval.`);
     }
   }
