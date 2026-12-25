@@ -205,7 +205,7 @@ describe('secure storage refuses a renewed token (check-clients26 F-8)', () => {
     const session = new SessionManager(API, baseFetch, store, 'token');
     await session.signIn({ access_token: 'access-0', refresh_token: 'refresh-0', device_id: 'device-1' });
     let refuse!: (error: Error) => void;
-    store.save.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (refuse = reject)));
+    store.save.mockImplementationOnce(() => new Promise<undefined>((_resolve, reject) => (refuse = reject)));
 
     const anas = session.fetch(new Request(`${API}/auth/me`));
     await new Promise((resolve) => setTimeout(resolve, 0));
