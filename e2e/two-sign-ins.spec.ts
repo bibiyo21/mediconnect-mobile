@@ -132,3 +132,61 @@ test('an older sign-in stays dropped when the newer one is refused', async ({ pa
   await expect(page.getByText(/Hello,/)).toHaveCount(0);
   expect(await axeViolations(page)).toEqual([]);
 });
+
+/**
+ * Every byte of the older answer has arrived when the newer press happens, so no abort can stop it (verify-signin23 (f)):
+ * the browser holds its cookie. The signed-in person is replaced, and nothing of theirs stays on screen or is saved.
+ */
+test('an older answer too late to abort replaces the signed-in person, and nothing of theirs stays', async ({ page }) => {
+  // The page's own fetch holds "Late" and ignores the abort.
+  await page.addInitScript(() => {
+    const real = window.fetch;
+    window.fetch = async (input, init) => {
+      if (input instanceof Request && input.url.endsWith('/auth/login')) {
+        const body = await input.clone().text();
+        if (body.includes('late@')) {
+          await new Promise<void>((resolve) => Object.assign(window, { arrive: resolve }));
+          return real(new Request(input.url, { method: 'POST', body, headers: input.headers, credentials: input.credentials }));
+        }
+      }
+      return real(input, init);
+    };
+  });
+  const state = await server(page, 'password');
+  state.release();
+  await lateLeaves(page, 'password');
+  await typeSignIn(page, 'first');
+  await firstOpensTheirProfile(page);
+  await page.getByLabel('First name').fill('Typed by First');
+
+  await page.evaluate(() => (window as unknown as { arrive: () => void }).arrive());
+
+  await expect(page.getByText('Hello, Late')).toBeVisible();
+  await expect(page.getByText(/First/).filter({ visible: true })).toHaveCount(0);
+  await page.getByRole('tab', { name: /Account/ }).click();
+  await shown(page, 'Edit profile').click();
+  await expect(page.getByLabel('First name')).toHaveValue('Late');
+  expect(state.writes).toEqual([]);
+  expect(await axeViolations(page)).toEqual([]);
+});
+
+/** The server takes each sign-in's code once, so a second send would be refused and drop the good answer (N-2). */
+test('Enter again while the code is being checked sends nothing more, and the person is signed in', async ({ page }) => {
+  const state = await server(page, 'code');
+  let sent = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith('/auth/mfa/verify') && request.method() === 'POST') sent += 1;
+  });
+  await page.goto('/sign-in');
+  await typeSignIn(page, 'late');
+  const code = page.getByLabel('Authentication code');
+  await code.fill('123456');
+  await code.press('Enter');
+  await expect(shown(page, 'Verify')).toBeDisabled();
+  await code.press('Enter');
+  await page.waitForTimeout(500);
+  state.release();
+
+  await expect(page.getByText('Hello, Late')).toBeVisible();
+  expect(sent).toBe(1);
+});
