@@ -2,6 +2,7 @@
 import { unwrap, type components } from '@mediconnect/api-client';
 import type { MyDoctorProfile } from '@/features/doctors/api';
 import { api, prepareWrites, session } from '@/lib/api';
+import { timeoutSignal } from '@/lib/config';
 import { signInChanged } from '@/lib/session';
 import { formPart, type PickedFile } from './files';
 
@@ -9,6 +10,9 @@ export type Credential = components['schemas']['CredentialResource'];
 export type CredentialType = components['schemas']['CredentialType'];
 
 export const credentialsKey = ['doctor-credentials'] as const;
+
+/** A phone's fetch has no time limit of its own; 10 MB on a slow line needs well under this. */
+const UPLOAD_TIMEOUT_MS = 120_000;
 
 export async function fetchCredentials(): Promise<Credential[]> {
   return unwrap(await api.GET('/doctors/me/credentials'));
@@ -24,7 +28,7 @@ export async function uploadCredential(type: CredentialType, file: PickedFile, e
   else form.append('file', formPart(file));
   if (expiresOn) form.append('expires_on', expiresOn);
   // The contract types `file` as a string; the body that is sent is the form.
-  return unwrap(await api.POST('/doctors/me/credentials', { body: { credential_type: type, file: '' }, bodySerializer: () => form }));
+  return unwrap(await api.POST('/doctors/me/credentials', { body: { credential_type: type, file: '' }, bodySerializer: () => form, signal: timeoutSignal(UPLOAD_TIMEOUT_MS) }));
 }
 
 export async function removeCredential(id: string): Promise<void> {
