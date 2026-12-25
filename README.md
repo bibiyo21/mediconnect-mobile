@@ -44,6 +44,7 @@ In local development, one-time codes are queued. Run a worker, or drain the queu
 | `pnpm test` | Jest |
 | `pnpm export:ios` / `export:android` | Production JavaScript bundles in `dist/` (this checks that Metro can bundle the app; it does not build a native binary) |
 | `pnpm e2e` | Playwright + axe on the web build, three viewports, API mocked (`e2e/helpers.ts`); `pnpm e2e:shots` captures screenshots |
+| `pnpm e2e:wip` | Progress screenshots (all `e2e/wip-shots*.spec.ts`, skipped otherwise; made-up data only) into `../docs/wip-screenshots/`; `WIP_PHASE` picks the folder of `wip-shots.spec.ts` |
 
 CI (`.github/workflows/ci.yml`) runs all of the above on every push and pull request, with `mediconnect-shared` checked out next to this repo.
 
