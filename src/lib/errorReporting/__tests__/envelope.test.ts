@@ -2,9 +2,14 @@
  * The real SDK, set up as the app sets it up, with a transport that keeps the bytes instead of sending them.
  * `UNSCRUBBED=1 pnpm jest errorReporting` runs the same cases on the SDK's own defaults: every "ZZTYPED" case must fail.
  */
-import { createTransport, getCurrentScope, getGlobalScope, getIsolationScope } from '@sentry/core';
+import { captureSession, createTransport, getCurrentScope, getGlobalScope, getIsolationScope, startSession } from '@sentry/core';
 import * as Sentry from '@sentry/react-native';
-import { options } from '../sdk';
+import Constants from 'expo-constants';
+import { appRelease } from '../scrub';
+import { start } from '../sdk';
+
+// Jest has no native config: the app's own, as a build embeds it.
+jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: jest.requireActual('../../../../app.config').default } }));
 
 const DSN = 'https://public@sentry.invalid/1';
 const MARK = 'ZZTYPED';
@@ -15,9 +20,7 @@ const errorUtils = (globalThis as unknown as { ErrorUtils: { setGlobalHandler: (
 
 beforeAll(() => {
   errorUtils.setGlobalHandler(() => undefined);
-  const base = process.env.UNSCRUBBED ? { dsn: DSN, enableNative: false, enableNativeNagger: false } : options(DSN);
-  Sentry.init({
-    ...base,
+  const test: Sentry.ReactNativeOptions = {
     // The app samples no traces; this makes the SDK build one, to show it is still not sent.
     tracesSampleRate: 1,
     transport: (transportOptions) =>
@@ -25,7 +28,9 @@ beforeAll(() => {
         sent.push(typeof body === 'string' ? body : new TextDecoder().decode(body));
         return { statusCode: 200 };
       }),
-  });
+  };
+  if (process.env.UNSCRUBBED) Sentry.init({ dsn: DSN, release: 'unscrubbed', enableNative: false, enableNativeNagger: false, ...test });
+  else start(DSN, test);
 });
 
 beforeEach(() => {
@@ -52,7 +57,8 @@ async function event(): Promise<Record<string, any>> {
 /** An error as a shipped build would throw it: frames in the bundle, here loaded from an address that names things. */
 function bundleError(message: string, Kind: ErrorConstructor = TypeError): Error {
   const error = new Kind(message);
-  error.stack = `${error.name}: x\n    at renderVisit (https://app.example/appointments/${MARK}/index.android.bundle?q=${MARK}:10:5)\n    at run (https://app.example/_expo/entry-0123456789abcdef0123456789abcdef.js:2:7)`;
+  // As an engine writes it: the message first, then where it was thrown.
+  error.stack = `${error.name}: ${message}\n    at renderVisit (https://app.example/appointments/${MARK}/index.android.bundle?q=${MARK}:10:5)\n    at run (https://app.example/_expo/entry-0123456789abcdef0123456789abcdef.js:2:7)`;
   return error;
 }
 
@@ -109,7 +115,7 @@ it('sends nothing the app or a library put on the scope: user, tags, extras, dev
     Sentry.captureException(bundleError('scope'));
   });
   const payload = await expectScrubbed();
-  expect(Object.keys(payload).sort()).toEqual(['environment', 'event_id', 'exception', 'level', 'platform', 'sdk', 'tags', 'timestamp']);
+  expect(Object.keys(payload).sort()).toEqual(['environment', 'event_id', 'exception', 'level', 'platform', 'release', 'sdk', 'tags', 'timestamp']);
   expect(payload.tags).toEqual({ os: 'ios' });
   expect(sent.join('\n')).not.toContain('203.0.113.9');
 });
@@ -194,4 +200,63 @@ it('scrubs an uncaught error taken by the phone’s global handler', async () =>
   errorUtils.getGlobalHandler()(bundleError(`uncaught ${MARK}`, RangeError), false);
   const payload = await expectScrubbed();
   expect(payload.exception.values[0]).toMatchObject({ type: 'RangeError', mechanism: { type: 'generic', handled: true } });
+});
+
+it('reads nothing out of a message that was changed after the error was made', async () => {
+  const hash = 'entry-0123456789abcdef0123456789abcdef.js';
+  const message = `not found\n    at ${MARK} (https://app.example/${hash}:3:4)\n    at ${MARK}b (main.jsbundle:5:6)`;
+  const error = new TypeError(message);
+  error.stack = `TypeError: ${message}\n    at renderVisit (https://app.example/index.android.bundle:10:5)`;
+  error.message = 'changed';
+  Sentry.captureException(error);
+  await expectScrubbed();
+});
+
+it('keeps function names for an error renamed after it was made, and for one without a message', async () => {
+  const renamed = new Error('boom');
+  renamed.stack = 'Error: boom\n    at renderVisit (https://app.example/index.android.bundle:10:5)';
+  renamed.name = 'ApiError';
+  const silent = new TypeError('');
+  silent.stack = 'TypeError: \n    at openVisit (https://app.example/index.android.bundle:11:5)';
+  for (const [error, name] of [[renamed, 'renderVisit'], [silent, 'openVisit']] as const) {
+    sent.length = 0;
+    Sentry.captureException(error);
+    expect((await event()).exception.values[0].stacktrace.frames).toContainEqual(expect.objectContaining({ function: name }));
+  }
+});
+
+// What the SDK sends without asking `beforeSend` (review-sentry M2): only the transport guard stands in the way.
+it('sends no feedback', async () => {
+  Sentry.captureFeedback({ message: `${MARK} typed`, email: `${MARK}@example.test`, name: MARK });
+  expect(await envelopes()).toBe('');
+});
+
+it('sends no session', async () => {
+  Sentry.setUser({ id: MARK, ip_address: MARK });
+  startSession({ user: { id: MARK } });
+  captureSession();
+  expect(await envelopes()).toBe('');
+});
+
+it('sends nothing from a report of the SDK’s own failure but the safe list', async () => {
+  Sentry.withScope((scope) => {
+    scope.addEventProcessor(() => {
+      throw new Error(`processor failed on ${MARK}`);
+    });
+    Sentry.captureException(bundleError('processed'));
+  });
+  expect(await envelopes()).not.toContain(MARK);
+});
+
+it('says which version of the app it was', async () => {
+  Sentry.captureException(bundleError('release'));
+  expect((await expectScrubbed()).release).toBe('mediconnect-mobile@0.1.0');
+});
+
+it('sends no version that is not a version number', () => {
+  const expoConfig = Constants.expoConfig as { version?: string };
+  const { version } = expoConfig;
+  expoConfig.version = `1.0 ${MARK}`;
+  expect(appRelease()).toBeUndefined();
+  expoConfig.version = version;
 });

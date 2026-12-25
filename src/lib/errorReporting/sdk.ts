@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import Constants from 'expo-constants';
-import { scrubEvent } from './scrub';
+import { appRelease, safeEnvelope, scrubEvent } from './scrub';
 
 /**
  * The only integrations used: uncaught errors and rejections (phones, then web) and duplicate removal. Anything else the
@@ -12,6 +12,7 @@ export function options(dsn: string): Sentry.ReactNativeOptions {
   return {
     dsn,
     environment: String(Constants.expoConfig?.extra?.variant ?? 'development'),
+    release: appRelease(),
     // JavaScript errors only. The native SDK sends its own crashes and context without passing `beforeSend`, and
     // nothing about it can be proven without a native build.
     enableNative: false,
@@ -30,8 +31,28 @@ export function options(dsn: string): Sentry.ReactNativeOptions {
   };
 }
 
-export function start(dsn: string): void {
-  Sentry.init(options(dsn));
+/**
+ * Puts the safe list in front of the transport the SDK chose: everything it sends goes through `send`, what skips
+ * `beforeSend` included (feedback, sessions, the SDK's reports of its own failures). Without a transport to guard,
+ * reporting is switched off.
+ */
+function guard(): void {
+  const transport = Sentry.getClient()?.getTransport();
+  if (!transport) {
+    void Sentry.close();
+    return;
+  }
+  const send = transport.send.bind(transport);
+  transport.send = (envelope) => {
+    const safe = safeEnvelope(envelope);
+    return safe ? send(safe) : Promise.resolve({});
+  };
+}
+
+/** `overrides` is for tests: the transport that keeps the bytes. */
+export function start(dsn: string, overrides?: Sentry.ReactNativeOptions): void {
+  Sentry.init({ ...options(dsn), ...overrides });
+  guard();
 }
 
 export function report(error: unknown): void {
