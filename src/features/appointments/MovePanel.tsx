@@ -12,6 +12,7 @@ import { HOLD_ENDED, inDoubt, keepsKey, refusalText, UNKNOWN_HOLD } from '@/feat
 import { fetchOpenTimes, type OpenTime } from '@/features/scheduling/api';
 import { formatManilaTime } from '@/features/scheduling/format';
 import { focusElement } from '@/features/hmo/focus';
+import { mayHavePaid } from '@/features/payments/mayHavePaid';
 import { WalkInError } from '@/features/walkins/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { formatManilaDate } from '@/lib/dates';
@@ -23,6 +24,7 @@ import { moveVisit, visitKeys, type AppointmentDetail } from './api';
 import type { PanelProps } from './CancelPanel';
 import { Fact } from './Fact';
 import { fee, MOVE_CHECK, MOVE_CLOSED, MOVE_REFUSALS, MOVE_UNKNOWN, moveCancelNote, moveNote, movedText, placeName, TIMES_STALE, when } from './copy';
+import { paysAtClinic } from './money';
 import { Heading, Outcome, type Result } from './Outcome';
 
 const DAYS = 14;
@@ -50,6 +52,8 @@ export function MovePanel({ visit, offline, reload, open, blocked, onOpen, note,
   // Unanswered requests: only the same one may be sent again.
   const [holdUnknown, setHoldUnknown] = useState(false);
   const [moveUnknown, setMoveUnknown] = useState(false);
+  // Whether the note may say that nothing was paid: asked for each new hold, and unknown until answered.
+  const paid = useQuery({ queryKey: [...visitKeys.one(visit.id), 'may-have-paid', hold?.reservation_id], queryFn: () => mayHavePaid(visit.id), enabled: !!hold && paysAtClinic(visit), staleTime: 0, gcTime: 0 });
   const times = useQuery({
     queryKey: ['move-times', visit.doctor.id, range.from],
     queryFn: () => fetchOpenTimes(visit.doctor.id, range.from, range.to),
@@ -299,6 +303,7 @@ export function MovePanel({ visit, offline, reload, open, blocked, onOpen, note,
   }
 
   if (hold) {
+    const cancelNote = moveCancelNote(visit, paid.data !== false);
     return (
       <Card key="held">
         <Heading>Check the new time</Heading>
@@ -307,7 +312,7 @@ export function MovePanel({ visit, offline, reload, open, blocked, onOpen, note,
         <Fact label="New time" value={when(hold.starts_at)} />
         <Fact label="Where" value={placeName(visit.location)} />
         <Fact label="Fee" value={`${fee(visit.fee)} (unchanged)`} />
-        {moveCancelNote(visit) ? <Text style={styles.meta}>{moveCancelNote(visit)}</Text> : null}
+        {cancelNote ? <Text style={styles.meta}>{cancelNote}</Text> : null}
         {visit.payer_type === 'HMO' ? <Text style={styles.meta}>{moveNote(Boolean(visit.coverage?.self_pay_consented))}</Text> : null}
         <Outcome note={note} />
         <Button label="Confirm new time" loading={busy} disabled={offline} onPress={() => move(hold)} />

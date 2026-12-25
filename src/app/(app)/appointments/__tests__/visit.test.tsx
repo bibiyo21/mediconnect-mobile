@@ -6,10 +6,11 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 import * as api from '@/features/appointments/api';
 import * as booking from '@/features/booking/api';
+import * as payments from '@/features/payments/api';
 import * as scheduling from '@/features/scheduling/api';
 import { WalkInError } from '@/features/walkins/api';
 import VisitScreen from '../[id]';
-import { anAppointment } from '../../../../../testing/contract';
+import { anAppointment, aPayment } from '../../../../../testing/contract';
 
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn() },
@@ -29,9 +30,10 @@ jest.mock('@/features/payments/PaymentPanel', () => {
   const { Text: T } = jest.requireActual('react-native');
   return { PaymentPanel: () => <T>payment panel</T> };
 });
+jest.mock('@/features/payments/api', () => ({ fetchPayment: jest.fn() }));
 jest.mock('@/features/scheduling/api', () => ({ ...jest.requireActual('@/features/scheduling/api'), fetchOpenTimes: jest.fn() }));
 
-const mocked = jest.mocked({ ...api, ...booking, ...scheduling });
+const mocked = jest.mocked({ ...api, ...booking, ...payments, ...scheduling });
 
 const visit = (over: Partial<api.AppointmentDetail> = {}): api.AppointmentDetail => ({
   id: 'ap1', reference_code: 'MC-TEST-0001', status: 'CONFIRMED', consultation_type: 'IN_PERSON', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:20:00Z', timezone: 'Asia/Manila',
@@ -585,4 +587,46 @@ it('judges the deadline by the server’s clock', async () => {
   mocked.fetchVisit.mockResolvedValue(visit({ status: 'PENDING_CONFIRMATION', payer_type: 'SELF_PAY', coverage: null, confirm_by: new Date(Date.now() + 60_000).toISOString(), skew: 3_600_000 }));
   await renderScreen();
   expect(screen.getByText(/The clinic had until/)).toBeTruthy();
+});
+
+/** check-fees26 N-3: staff waived the fee, then the patient's money arrived. The visit reads as one paid at the clinic. */
+const waived = () => visit({ allowed_actions: ['cancel', 'reschedule'], coverage: null, payer_type: 'SELF_PAY', due_at_clinic: { amount: 65000, currency: 'PHP' } });
+const NOTHING_PAID = /You did not pay anything online|Nothing was paid online/;
+const NEUTRAL = 'Cancelling will not open a refund request. If you have paid, contact the clinic.';
+
+it.each([
+  ['money received', () => Promise.resolve(aPayment({ status: 'PAID', appointment_status: 'CONFIRMED' }))],
+  ['money finance is checking', () => Promise.resolve(aPayment({ status: 'PENDING', under_review: true }))],
+  ['a payment that could not be read', () => Promise.reject(new TypeError('network'))],
+])('never says nothing was paid online with %s', async (_, read) => {
+  mocked.fetchVisit.mockResolvedValue(waived());
+  mocked.fetchPayment.mockImplementation(read);
+  await holdNewTime();
+  expect(screen.queryByText(NOTHING_PAID)).toBeNull();
+  await tap('Keep current time');
+  await tap('Cancel visit');
+  expect(screen.getByText(NEUTRAL)).toBeTruthy();
+  expect(screen.queryByText(NOTHING_PAID)).toBeNull();
+});
+
+it.each([
+  ['no payment was ever started', null],
+  ['the payment ended without money', aPayment({ status: 'CANCELLED', appointment_status: 'CONFIRMED' })],
+])('still says nothing was paid where %s', async (_, payment) => {
+  mocked.fetchVisit.mockResolvedValue(waived());
+  mocked.fetchPayment.mockResolvedValue(payment);
+  await holdNewTime();
+  expect(screen.getByText('Nothing was paid online for this visit. Moving does not change that: you pay at the clinic.')).toBeTruthy();
+  await tap('Keep current time');
+  await tap('Cancel visit');
+  expect(screen.getByText('You did not pay anything online, so there is nothing to refund.')).toBeTruthy();
+});
+
+it('says no online payment was received only when the payment read agrees', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ coverage: null, payer_type: 'SELF_PAY', due_at_clinic: { amount: 45000, currency: 'PHP' }, paid_online: { amount: 0, currency: 'PHP' }, due_online: { amount: 0, currency: 'PHP' } }));
+  mocked.fetchPayment.mockResolvedValue(aPayment({ status: 'REFUNDED', appointment_status: 'CONFIRMED' }));
+  await renderScreen();
+  await tap('Cancel visit');
+  expect(screen.getByText(NEUTRAL)).toBeTruthy();
+  expect(screen.queryByText(/We have not received an online payment/)).toBeNull();
 });
