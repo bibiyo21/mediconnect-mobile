@@ -595,7 +595,7 @@ const NOTHING_PAID = /You did not pay anything online|Nothing was paid online/;
 const NEUTRAL = 'Cancelling will not open a refund request. If you have paid, contact the clinic.';
 
 it.each([
-  ['money received', () => Promise.resolve(aPayment({ status: 'PAID', appointment_status: 'CONFIRMED' }))],
+  ['money received', () => Promise.resolve(aPayment({ status: 'PAID', paid_at: '2030-01-10T00:00:00Z', appointment_status: 'CONFIRMED' }))],
   ['money finance is checking', () => Promise.resolve(aPayment({ status: 'PENDING', under_review: true }))],
   ['a payment that could not be read', () => Promise.reject(new TypeError('network'))],
 ])('never says nothing was paid online with %s', async (_, read) => {
@@ -624,7 +624,7 @@ it.each([
 
 it('says no online payment was received only when the payment read agrees', async () => {
   mocked.fetchVisit.mockResolvedValue(visit({ coverage: null, payer_type: 'SELF_PAY', due_at_clinic: { amount: 45000, currency: 'PHP' }, paid_online: { amount: 0, currency: 'PHP' }, due_online: { amount: 0, currency: 'PHP' } }));
-  mocked.fetchPayment.mockResolvedValue(aPayment({ status: 'REFUNDED', appointment_status: 'CONFIRMED' }));
+  mocked.fetchPayment.mockResolvedValue(aPayment({ status: 'REFUNDED', paid_at: '2030-01-10T00:00:00Z', appointment_status: 'CONFIRMED' }));
   await renderScreen();
   await tap('Cancel visit');
   expect(screen.getByText(NEUTRAL)).toBeTruthy();

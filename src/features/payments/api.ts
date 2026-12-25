@@ -11,10 +11,10 @@ import { Platform } from 'react-native';
 export type Payment = components['schemas']['PaymentResource'] & { skew?: number };
 export type PaymentMethod = Payment['method'];
 
-/** The visit's current payment; null when none was ever started. */
+/** The visit's current payment; null when none was ever started. Only the API's own 404 says that: a proxy's says nothing. */
 export async function fetchPayment(appointmentId: string): Promise<Payment | null> {
   const result = await api.GET('/appointments/{id}/payment', { params: { path: { id: appointmentId } } });
-  if (result.response.status === 404) return null;
+  if (result.response.status === 404 && (result.error as { code?: unknown } | undefined)?.code === 'NOT_FOUND') return null;
   return { ...take<Payment>(result), skew: clockSkew(result.response.headers?.get('date'), Date.now()) };
 }
 
