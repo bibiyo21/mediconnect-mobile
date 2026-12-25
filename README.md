@@ -16,6 +16,7 @@ Specification and architecture: [mediconnect-docs](https://github.com/bibiyo21/m
 | Forms | React Hook Form + Zod (the rules mirror the backend's Form Requests) |
 | API | `@mediconnect/api-client` from `mediconnect-shared` (generated from the backend OpenAPI contract) |
 | Secure storage | `expo-secure-store` (Keychain / Keystore) |
+| Error reporting | `@sentry/react-native`, JavaScript only, off without a DSN |
 | Tests | Jest (`jest-expo`) + React Native Testing Library |
 | Build | EAS Build / Submit (`eas.json`) |
 
@@ -56,8 +57,19 @@ Only public values go in `EXPO_PUBLIC_*`. They are compiled into the bundle and 
 |---|---|---|
 | `EXPO_PUBLIC_API_URL` | `http://localhost:8000/api/v1` | API base URL; set per EAS profile |
 | `EXPO_PUBLIC_PRIVACY_NOTICE_VERSION` | `draft-2026-11` | Privacy Notice version shown and accepted at registration |
+| `EXPO_PUBLIC_SENTRY_DSN` | empty (off) | Error reporting; see "Error reporting (Sentry)" |
 | `EXPO_PUBLIC_TERMS_VERSION` | `draft-2026-11` | Terms of Use version shown and accepted at registration |
 | `APP_VARIANT` | `development` | `development` / `preview` / `production`; sets the bundle ID suffix and app name (`app.config.ts`) |
+
+## Error reporting (Sentry)
+
+Off unless `EXPO_PUBLIC_SENTRY_DSN` is set when the app is built. Without it nothing of the SDK is in the build and nothing is sent. Code: `src/lib/errorReporting/`.
+
+- **Sent:** the kind of error (from a fixed list, else `Error`), where it happened (script file name, function, line, column), how it was caught, time, level, `APP_VARIANT`, platform and SDK version. The server also sees the connection's IP address; the SDK asks it not to store one.
+- **Not sent:** error messages, user, account, request or page address, breadcrumbs (none are kept), device or app context, variables, source lines, attachments, screenshots, replay, traces, sessions. An event is rebuilt from the list above in `scrub.ts`; add a field there only with a case in `__tests__/envelope.test.ts`.
+- **Native SDK off** (`enableNative: false`): no native crash reports. It sends without passing `beforeSend` and cannot be checked without a native build.
+- **Size with a DSN:** about +1.5 MB on the phone bundle and +1.4 MB (320 kB gzip) on web. Replay and feedback code is left out by `metro.config.js`.
+- **Tests:** `pnpm jest errorReporting` (real SDK, transport that sends nothing; `UNSCRUBBED=1` shows the cases fail on SDK defaults). `e2e/error-reporting.spec.ts` checks the web build and is skipped unless the server was started with a DSN (see the file).
 
 ## Session design (D-04)
 
@@ -167,5 +179,5 @@ The bundle identifier `ph.mediconnect.app` is a proposal (**D-34**, pending). Ap
 - **Dependency audit:** two advisories in build-time tooling only (`picomatch` via Metro and codegen, no patch yet; `minimatch` via `@expo/fingerprint`). Not shipped in the app; see `docs/security.md`.
 - **expo-doctor:** reports five Expo packages a patch or minor version behind. Newer versions are held back by the 7-day release-age policy; update with `npx expo install --check` once they qualify.
 - **ESLint:** pinned to 9, because `eslint-plugin-react` (from `eslint-config-expo`) breaks on ESLint 10.
-- **Error reporting:** no mobile Sentry SDK yet (planned, with the same scrubbing rules as the backend).
+- **Error reporting:** JavaScript errors only (no native crashes, traces or breadcrumbs), and off: see "Error reporting".
 - **Icons and splash:** tab icons are text glyphs, and the icon and splash are Expo placeholders until final artwork exists.

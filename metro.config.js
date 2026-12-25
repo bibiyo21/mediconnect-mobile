@@ -1,5 +1,6 @@
 const path = require('path');
 const { getDefaultConfig } = require('expo/metro-config');
+const { withSentryConfig } = require('@sentry/react-native/metro');
 
 const config = getDefaultConfig(__dirname);
 
@@ -11,4 +12,6 @@ config.resolver.extraNodeModules = {
   '@react-native-community/netinfo': path.resolve(__dirname, 'node_modules/@react-native-community/netinfo'),
 };
 
-module.exports = config;
+// The app uses neither session replay nor the feedback form: leave their code out of every build (about 2 MB of the SDK
+// otherwise arrives with them). No options file, and nothing here uploads or needs an account.
+module.exports = withSentryConfig(config, { includeWebReplay: false, includeWebFeedback: false, optionsFile: false });

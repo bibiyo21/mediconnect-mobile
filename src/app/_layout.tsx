@@ -4,12 +4,18 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { PrivacyCover } from '@/components/PrivacyCover';
+import { startErrorReporting } from '@/lib/errorReporting';
 import '@/lib/pendingLink';
 import { queryClient } from '@/lib/queryClient';
 import { SessionCheck } from '@/features/session/SessionCheck';
 import { checkSession, SessionProvider, useSession } from '@/features/session/SessionProvider';
 import { useTheme, useNavigationTheme } from '@/theme/useTheme';
+
+export { AppErrorBoundary as ErrorBoundary };
+
+startErrorReporting();
 
 // Keep the splash screen up while the stored session is restored.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
