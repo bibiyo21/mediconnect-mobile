@@ -1,5 +1,6 @@
 /** The four calls of the licence documents screen. Synthetic data only. */
 import { api, prepareWrites, session } from '@/lib/api';
+import * as config from '@/lib/config';
 import { fetchDownloadUrl, removeCredential, submitForReview, uploadCredential } from '../api';
 
 jest.mock('expo-file-system', () => ({ Paths: { cache: 'file:///cache' }, File: class { bytes() { return Promise.resolve(new Uint8Array()); } }, Directory: class {} }));
@@ -35,6 +36,14 @@ it('sends the type, the file and the expiry as multipart form data', async () =>
   expect(form._parts.map(([k]) => k)).toEqual(['credential_type', 'file', 'expires_on']);
   expect(form._parts[0][1]).toBe('PRC_ID');
   expect(form._parts[1][1]).toMatchObject({ name: 'a.pdf', type: 'application/pdf' });
+});
+
+it('gives a large file more time, so a slow line is not cut every time (verify-phone20 V-4)', async () => {
+  const limit = jest.spyOn(config, 'timeoutSignal');
+  await uploadCredential('PRC_ID', { ...file, size: 10 * 1024 * 1024 }, '', 1);
+  await uploadCredential('PRC_ID', file, '', 1);
+  expect(limit.mock.calls).toEqual([[419_431], [120_000]]);
+  limit.mockRestore();
 });
 
 it('leaves the expiry out when there is none', async () => {
