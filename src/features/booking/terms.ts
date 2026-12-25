@@ -26,8 +26,9 @@ export async function fetchTerms(reservationId: string, payer: Terms['payer_type
 
 export const TERMS_CHANGED = 'The price or rules changed, so nothing was booked. Check the changes, then try again.';
 export const CHOOSE_PAYMENT = 'Choose how to pay.';
-export const APPROVAL_NOTE = 'The clinic must accept your request before your visit is confirmed. If it does not answer in time, the request expires and the time is released.';
-export const PAYMENT_CONFIRMS = 'Reserving does not confirm your visit; payment does. You can pay on the next screens. An unpaid time is released and you will not have a visit.';
+export const APPROVAL_NOTE = 'The clinic must approve your request before your visit is confirmed. If it does not answer in time, the request ends and the time is released.';
+/** The last sentence stays until a payment provider is connected. */
+export const PAYMENT_CONFIRMS = 'Your visit is confirmed only after you pay online. If you do not pay in time, the time is released and you do not have a visit. Online payment is still being set up and may not work yet.';
 
 /** The one way offered needs no question; with several, only what the patient picked and is still offered. */
 export const chosenOption = (terms: Terms, choice: Choice | null): PaymentOption | undefined =>
@@ -38,8 +39,8 @@ export const byHand = (terms: Terms, option: PaymentOption | undefined) => (opti
 
 export function optionLabel({ choice, online_due, at_clinic_due }: PaymentOption): string {
   if (choice === 'CLINIC') return `Pay at the clinic: nothing now, ${peso(at_clinic_due)} at the clinic`;
-  if (choice === 'RESERVATION_FEE') return `Pay the reservation fee now: ${peso(online_due)} online, then ${peso(at_clinic_due)} at the clinic`;
-  return `Pay all online: ${peso(online_due)} now${at_clinic_due.amount > 0 ? `, then ${peso(at_clinic_due)} at the clinic` : ', nothing at the clinic'}`;
+  if (choice === 'RESERVATION_FEE') return `Pay the reservation fee: ${peso(online_due)} online now, ${peso(at_clinic_due)} at the clinic`;
+  return `Pay everything online: ${peso(online_due)} now, ${at_clinic_due.amount > 0 ? `${peso(at_clinic_due)}` : 'nothing'} at the clinic`;
 }
 
 /** Only what the server reports took something off. */
@@ -47,17 +48,17 @@ export function followUpText({ follow_up_reduction, reservation_fee }: Terms): s
   if (follow_up_reduction.amount <= 0) return null;
   const because = 'because our records show an earlier completed visit.';
   return reservation_fee.amount === 0
-    ? `Follow-up visit: the reservation fee of ${peso(follow_up_reduction)} is waived, ${because}`
-    : `Follow-up visit: ${peso(follow_up_reduction)} was taken off the reservation fee, ${because}`;
+    ? `Follow-up visit: you do not pay the ${peso(follow_up_reduction)} reservation fee, ${because}`
+    : `Follow-up visit: the reservation fee is ${peso(follow_up_reduction)} lower, ${because}`;
 }
 
 /** `now`: the server's clock, where it can be read. */
 export function cancellationText(terms: Terms, option: PaymentOption | undefined, now: number): string {
-  if (option?.choice === 'CLINIC') return 'Nothing is paid online, so cancelling moves no money. Please cancel if you cannot come.';
+  if (option?.choice === 'CLINIC') return 'You did not pay anything online, so there is nothing to refund.';
   const until = terms.cancellation.free_cancel_until;
   return Date.parse(until) > now
-    ? `Free cancellation until ${when(until)}. After that, cancelling does not open a refund. A refund is a request that staff approve.`
-    : `Free cancellation for this time ended on ${when(until)}, so cancelling does not open a refund.`;
+    ? `You can cancel for free until ${when(until)}. If you paid online, cancelling before then sends a refund request, which staff must approve. After that, no refund request is sent.`
+    : `Free cancellation for this time ended on ${when(until)}. If you cancel, no refund request is sent.`;
 }
 
 const NAMES: Record<Choice, string> = { CLINIC: 'Paying at the clinic', RESERVATION_FEE: 'Paying the reservation fee online', FULL_ONLINE: 'Paying all online' };
@@ -65,7 +66,7 @@ const NAMES: Record<Choice, string> = { CLINIC: 'Paying at the clinic', RESERVAT
 /** What differs between the terms the patient saw and the ones in force now, in plain words. */
 export function termChanges(was: Terms, now: Terms): string[] {
   const changes: string[] = [];
-  // `zero`: a fee or reduction that is not there is "none"; only a price is "Free".
+  // `zero`: an amount of nothing is "none"; only a price is "Free".
   const money = (label: string, before: { amount: number; currency: string }, after: { amount: number; currency: string }, zero?: string) => {
     const say = (value: typeof before) => (value.amount === 0 && zero ? zero : peso(value));
     if (before.amount !== after.amount) changes.push(`${label} was ${say(before)}, now ${say(after)}.`);
@@ -77,8 +78,8 @@ export function termChanges(was: Terms, now: Terms): string[] {
     const before = was.payment_options.find((o) => o.choice === after.choice);
     if (!before) changes.push(`${NAMES[after.choice]} is now offered.`);
     else {
-      money(`${NAMES[after.choice]}: the amount now`, before.online_due, after.online_due);
-      money(`${NAMES[after.choice]}: the amount at the clinic`, before.at_clinic_due, after.at_clinic_due);
+      money(`${NAMES[after.choice]}: the amount now`, before.online_due, after.online_due, 'none');
+      money(`${NAMES[after.choice]}: the amount at the clinic`, before.at_clinic_due, after.at_clinic_due, 'none');
       if (byHand(was, before) !== byHand(now, after)) changes.push(`${NAMES[after.choice]} ${byHand(now, after) ? 'now needs' : 'no longer needs'} the clinic’s approval.`);
     }
   }

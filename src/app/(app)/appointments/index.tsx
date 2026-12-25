@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { Button, Card, ChoiceGroup, Notice, Screen, StateView } from '@/components/ui';
 import { fetchVisits, visitKeys, type VisitPageParam, type VisitView } from '@/features/appointments/api';
-import { placeName, STATUS_LABELS, when } from '@/features/appointments/copy';
+import { placeName, statusLabel, when } from '@/features/appointments/copy';
 import { moneyLines, stateText } from '@/features/appointments/money';
 import { useNow } from '@/features/appointments/useNow';
 import { useOffline } from '@/features/presence/hooks';
@@ -48,7 +48,7 @@ export default function Visits() {
       ) : null}
       {items.map((v) => (
         <Card key={v.id} title={when(v.starts_at)}>
-          <Text style={styles.label}>{STATUS_LABELS[v.status]}</Text>
+          <Text style={styles.label}>{statusLabel(v)}</Text>
           {v.has_open_reschedule_proposal ? <Notice tone="warning" message="A new time was proposed. This visit has not moved. Open it to answer." /> : null}
           <Text style={styles.body}>{`${v.doctor.display_name} · ${v.service.name}`}</Text>
           <Text style={styles.body}>{placeName(v.location)}</Text>

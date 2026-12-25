@@ -54,7 +54,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width: 320, height: 700 });
       const sent = await mockTerms(page, () => clinicOrOnline, () => reply<Data<'/appointments', 'post'>>(appointment({ status: 'PENDING_CONFIRMATION', confirm_by: '2030-01-14T03:00:00Z', due_at_clinic: php(65000) }), 201));
       await hold(page);
-      await expect(page.getByText('How much do you pay now?')).toBeVisible();
+      await expect(page.getByText('How do you want to pay?')).toBeVisible();
       await expectNoHorizontalScroll(page);
       expect(await axeViolations(page)).toEqual([]);
       await page.getByRole('button', { name: 'Book this time' }).click();
@@ -63,10 +63,10 @@ for (const scheme of ['light', 'dark'] as const) {
       // Reached and chosen with the keyboard alone (Enter: react-native-web gives Space to buttons only).
       await page.getByRole('radio', { name: /Pay at the clinic/ }).focus();
       await page.keyboard.press('Enter');
-      await expect(page.getByText(/The clinic must accept your request/)).toBeVisible();
+      await expect(page.getByText(/The clinic must approve your request/)).toBeVisible();
       await expectNoHorizontalScroll(page);
       expect(await axeViolations(page)).toEqual([]);
-      await page.getByRole('button', { name: 'Send request' }).click();
+      await page.getByRole('button', { name: 'Send booking request' }).click();
       await expect(page.getByText(/The clinic has until 14 January 2030, 11:00 AM/)).toBeVisible();
       await expect(page.getByLabel('To pay at the clinic: ₱650.00')).toBeVisible();
       await expectNoHorizontalScroll(page);
@@ -112,13 +112,13 @@ test('changed terms book nothing and are shown before asking again', async ({ pa
     return { status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'INVALID_STATE_TRANSITION', reason_code: 'terms_changed', message: 'Changed.', errors: {} }) };
   });
   await hold(page);
-  await page.getByRole('radio', { name: /Pay the reservation fee now/ }).click();
+  await page.getByRole('radio', { name: /Pay the reservation fee:/ }).click();
   await page.getByRole('button', { name: 'Reserve this time' }).click();
   await expect(page.getByText(/so nothing was booked/)).toBeVisible();
   await expect(page.getByText('Consultation fee was ₱650.00, now ₱700.00.')).toBeVisible();
   expect(sent).toHaveLength(1);
   expect(await axeViolations(page)).toEqual([]);
-  await page.getByRole('radio', { name: /Pay the reservation fee now/ }).click();
+  await page.getByRole('radio', { name: /Pay the reservation fee:/ }).click();
   await page.getByRole('button', { name: 'Reserve this time' }).click();
   await expect(page.getByRole('button', { name: 'Pay ₱200.00' })).toBeVisible();
   expect(sent[1].body.accepted_terms).toBe('hash-2');
@@ -135,7 +135,7 @@ test('a failed read of the terms offers a retry and no booking', async ({ page }
   expect(await axeViolations(page)).toEqual([]);
   fail = false;
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText('How much do you pay now?')).toBeVisible();
+  await expect(page.getByText('How do you want to pay?')).toBeVisible();
 });
 
 test('a 404 that is not from the API blocks booking and offers a retry', async ({ page }) => {
@@ -148,6 +148,6 @@ test('a 404 that is not from the API blocks booking and offers a retry', async (
   expect(await axeViolations(page)).toEqual([]);
   fail = false;
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText('How much do you pay now?')).toBeVisible();
+  await expect(page.getByText('How do you want to pay?')).toBeVisible();
   expect(sent).toHaveLength(0);
 });

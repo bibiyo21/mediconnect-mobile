@@ -95,7 +95,7 @@ export default function WalkInEntry() {
         {lines.map((line) => (
           <Text key={line} style={line === lines[0] ? styles.body : styles.meta}>{line}</Text>
         ))}
-        <Text style={styles.meta}>{[e.service_name, e.payer_type !== 'HMO' ? 'Self-pay' : e.coverage ? [e.coverage.hmo_name, 'HMO card'].filter(Boolean).join(' ') : 'HMO (as you told us, not confirmed)'].filter(Boolean).join(' · ')}</Text>
+        <Text style={styles.meta}>{[e.service_name, e.payer_type !== 'HMO' ? 'I will pay myself' : e.coverage ? [e.coverage.hmo_name, 'HMO card'].filter(Boolean).join(' ') : 'HMO (as you told us, not confirmed)'].filter(Boolean).join(' · ')}</Text>
         {e.coverage ? <Text style={styles.body}>{walkinCoverageText(status, e.coverage.status)}</Text> : null}
         {fee ? <Text style={styles.meta}>{fee}. {FEE_NOTE}</Text> : null}
       </Card>

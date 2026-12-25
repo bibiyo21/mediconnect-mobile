@@ -17,12 +17,16 @@ export function moneyLines(visit: Money): { label: string; value: string }[] {
   add(['CANCELLED', 'EXPIRED', 'NO_SHOW'].includes(visit.status) ? 'Paid online, not returned so far' : 'Paid online', visit.paid_online);
   add('Still to pay online', visit.due_online);
   // No desk payment is recorded yet, so a completed visit keeps the amount and it is not called "due".
-  add(visit.status === 'COMPLETED' ? 'Amount for the clinic' : 'To pay at the clinic', visit.due_at_clinic);
+  add(visit.status === 'COMPLETED' ? 'Amount to pay at the clinic' : 'To pay at the clinic', visit.due_at_clinic);
   return lines;
 }
 
-export const DECLINED_BOOKING = 'The clinic did not accept this booking request, so you do not have this visit.';
-export const UNANSWERED_BOOKING = 'The clinic did not answer in time, so this request expired and the time was released. You do not have this visit.';
+export const DECLINED_BOOKING = 'The clinic declined this request. You do not have a visit.';
+export const UNANSWERED_BOOKING = 'The clinic did not answer in time, so this request ended. You do not have a visit.';
+
+/** The clinic never answered. Only a single read says so (its history). */
+export const unanswered = (visit: Pick<Appointment, 'status'> & { history?: AppointmentDetail['history'] }) =>
+  visit.status === 'EXPIRED' && !!visit.history?.some((h) => h.reason === 'APPROVAL_EXPIRED');
 
 /**
  * Waiting, declined or unanswered; null otherwise. Only a single read has the history that says "unanswered".
@@ -30,11 +34,11 @@ export const UNANSWERED_BOOKING = 'The clinic did not answer in time, so this re
  */
 export function stateText(visit: Pick<Appointment, 'status' | 'confirm_by' | 'cancellation_reason'> & { history?: AppointmentDetail['history'] }, now = Date.now()): string | null {
   if (visit.status === 'PENDING_CONFIRMATION') {
-    if (visit.confirm_by && Date.parse(visit.confirm_by) <= now) return `Your visit is not confirmed. The clinic had until ${when(visit.confirm_by)} to answer, so the request is expiring.`;
-    const until = visit.confirm_by ? ` The clinic has until ${when(visit.confirm_by)} to answer; after that the request expires.` : '';
-    return `Waiting for the clinic to accept. Your visit is not confirmed.${until}`;
+    if (!visit.confirm_by) return 'Your visit is not confirmed yet. The clinic has not answered.';
+    if (Date.parse(visit.confirm_by) <= now) return `The clinic had until ${when(visit.confirm_by)} to answer. This request is ending. You do not have a visit.`;
+    return `Your visit is not confirmed yet. The clinic has until ${when(visit.confirm_by)} to answer. If it does not, the request ends.`;
   }
   if (visit.status === 'CANCELLED' && visit.cancellation_reason === 'BOOKING_DECLINED') return DECLINED_BOOKING;
-  if (visit.status === 'EXPIRED' && visit.history?.some((h) => h.reason === 'APPROVAL_EXPIRED')) return UNANSWERED_BOOKING;
+  if (unanswered(visit)) return UNANSWERED_BOOKING;
   return null;
 }

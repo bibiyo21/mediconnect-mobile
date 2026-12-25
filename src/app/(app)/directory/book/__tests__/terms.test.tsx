@@ -36,6 +36,7 @@ jest.mock('@/features/patients/api', () => ({ fetchDependents: jest.fn(), fetchM
 jest.mock('@/features/scheduling/api', () => ({ ...jest.requireActual('@/features/scheduling/api'), fetchOpenTimes: jest.fn() }));
 
 const mocked = jest.mocked({ ...appointments, ...booking, ...terms, ...directory, ...hmo, ...patients, ...scheduling });
+const PAYS = 'Your visit is confirmed only after you pay online. If you do not pay in time, the time is released and you do not have a visit. Online payment is still being set up and may not work yet.';
 const php = (amount: number) => ({ amount, currency: 'PHP' });
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -83,7 +84,7 @@ it('with the settings off (no terms) the screen and the booking are as before', 
   mocked.fetchTerms.mockResolvedValue(null);
   await held();
   fact('Listed fee: ₱650.00');
-  see(/Reserving does not confirm your visit; payment does\./);
+  see(PAYS);
   notSee(/Reservation fee/);
   await tap('Reserve this time');
   expect(sent()).toStrictEqual({ reservation_id: 'r1', payer_type: 'SELF_PAY' });
@@ -92,12 +93,12 @@ it('with the settings off (no terms) the screen and the booking are as before', 
 it('a failed read of the terms is an error with a retry, never the old flow', async () => {
   mocked.fetchTerms.mockRejectedValue(new ApiError(500, { code: 'SERVER_ERROR' }));
   await held();
-  see('Something went wrong on our side. Please try again.');
-  notSee(/Reserving does not confirm/);
+  see('We could not check the price and terms of this booking, so it cannot be booked yet.');
+  notSee(/confirmed only after you pay/);
   expect(disabled('Book this time')).toBe(true);
   mocked.fetchTerms.mockResolvedValue(someTerms());
   await tap('Try again');
-  see('How much do you pay now?');
+  see('How do you want to pay?');
 });
 
 it('says it is loading the price, and cannot book meanwhile', async () => {
@@ -112,12 +113,12 @@ it('shows the server amounts and rules, asks how to pay, and sends both', async 
   fact('Consultation fee: ₱650.00');
   fact('Reservation fee: ₱200.00');
   see('The reservation fee is part of the consultation fee.');
-  see(/Free cancellation until 14 January 2030, 9:00 AM .* After that, cancelling does not open a refund\. A refund is a request that staff approve\./);
+  see('You can cancel for free until 14 January 2030, 9:00 AM (Philippine time). If you paid online, cancelling before then sends a refund request, which staff must approve. After that, no refund request is sent.');
   await tap('Reserve this time');
   see('Choose how to pay.');
   expect(mocked.bookAppointment).not.toHaveBeenCalled();
-  await tap('Pay the reservation fee now: ₱200.00 online, then ₱450.00 at the clinic', 'radio');
-  see(/Reserving does not confirm your visit; payment does\./);
+  await tap('Pay the reservation fee: ₱200.00 online now, ₱450.00 at the clinic', 'radio');
+  see(PAYS);
   await tap('Reserve this time');
   expect(sent()).toStrictEqual({ reservation_id: 'r1', payer_type: 'SELF_PAY', accepted_terms: 'hash-1', payment_choice: 'RESERVATION_FEE' });
   see('Payment needed');
@@ -131,8 +132,8 @@ it('one way to pay is stated, not asked', async () => {
   mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_fee: php(0), payment_options: [{ choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) }] }));
   await held();
   expect(screen.queryAllByRole('radio', { name: /online/ })).toHaveLength(0);
-  fact('You pay now, online: ₱650.00');
-  notSee(/Reservation fee/);
+  fact('To pay online now: ₱650.00');
+  fact('Reservation fee: None');
   notSee(/₱0\.00/);
   await tap('Reserve this time');
   expect(sent().payment_choice).toBe('FULL_ONLINE');
@@ -143,13 +144,13 @@ it('paying at a clinic that approves by hand: says so, and the result waits with
   mocked.bookAppointment.mockResolvedValue(anAppointment({ status: 'PENDING_CONFIRMATION', confirm_by: '2030-01-14T03:00:00Z', due_at_clinic: php(65000) }));
   await held();
   await tap('Pay at the clinic: nothing now, ₱650.00 at the clinic', 'radio');
-  see(/The clinic must accept your request before your visit is confirmed/);
-  see(/Nothing is paid online, so cancelling moves no money/);
-  notSee(/Reserving does not confirm/);
-  await tap('Send request');
+  see('The clinic must approve your request before your visit is confirmed. If it does not answer in time, the request ends and the time is released.');
+  see('You did not pay anything online, so there is nothing to refund.');
+  notSee(/confirmed only after you pay/);
+  await tap('Send booking request');
   expect(sent().payment_choice).toBe('CLINIC');
   see('Waiting for the clinic');
-  see(/The clinic has until 14 January 2030, 11:00 AM .* to answer/);
+  see(/Your visit is not confirmed yet\. The clinic has until 14 January 2030, 11:00 AM .* to answer\. If it does not, the request ends\./);
   notSee('Your visit is booked.');
   fact('To pay at the clinic: ₱650.00');
 });
@@ -157,19 +158,20 @@ it('paying at a clinic that approves by hand: says so, and the result waits with
 it('a follow-up label says only what the server says', async () => {
   mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_fee: php(0), follow_up_reduction: php(20000), payment_options: [{ choice: 'CLINIC', online_due: php(0), at_clinic_due: php(65000), approval_mode: 'AUTO' }, { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) }] }));
   await held();
-  see('Follow-up visit: the reservation fee of ₱200.00 is waived, because our records show an earlier completed visit.');
+  see('Follow-up visit: you do not pay the ₱200.00 reservation fee, because our records show an earlier completed visit.');
+  notSee('Reservation fee');
 });
 
 it('a reduced follow-up fee says how much was taken off', async () => {
   mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_fee: php(10000), follow_up_reduction: php(10000) }));
   await held();
-  see('Follow-up visit: ₱100.00 was taken off the reservation fee, because our records show an earlier completed visit.');
+  see('Follow-up visit: the reservation fee is ₱100.00 lower, because our records show an earlier completed visit.');
 });
 
 it('changed terms book nothing: they are read again, the change is shown and asked again', async () => {
   mocked.bookAppointment.mockRejectedValueOnce(new ApiError(409, { code: 'INVALID_STATE_TRANSITION', reason_code: 'terms_changed' }));
   await held();
-  await tap(/Pay the reservation fee now/, 'radio');
+  await tap(/Pay the reservation fee:/, 'radio');
   mocked.fetchTerms.mockResolvedValue(someTerms({ terms_hash: 'hash-2', consultation_fee: php(70000), total_due: php(70000), payment_options: [{ choice: 'RESERVATION_FEE', online_due: php(20000), at_clinic_due: php(50000) }, { choice: 'FULL_ONLINE', online_due: php(70000), at_clinic_due: php(0) }] }));
   await tap('Reserve this time');
   see('The price or rules changed, so nothing was booked. Check the changes, then try again.');
@@ -179,7 +181,7 @@ it('changed terms book nothing: they are read again, the change is shown and ask
   await tap('Reserve this time');
   see('Choose how to pay.');
   expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
-  await tap(/Pay the reservation fee now/, 'radio');
+  await tap(/Pay the reservation fee:/, 'radio');
   await tap('Reserve this time');
   expect(sent(1).accepted_terms).toBe('hash-2');
   expect(keyOf(1)).not.toBe(keyOf(0));
@@ -189,14 +191,14 @@ it('a second press sends one booking; an unanswered one is resent unchanged with
   let fail!: (e: unknown) => void;
   mocked.bookAppointment.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
   await held();
-  await tap(/Pay the reservation fee now/, 'radio');
+  await tap(/Pay the reservation fee:/, 'radio');
   await tap('Reserve this time');
   await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Reserve this time' })); });
   expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
   await act(async () => fail(new TypeError('network')));
   await settle();
   see(/We do not know whether your booking was made/);
-  expect(screen.getByRole('radio', { name: /Pay all online/ }).props.accessibilityState.disabled).toBe(true);
+  expect(screen.getByRole('radio', { name: /Pay everything online/ }).props.accessibilityState.disabled).toBe(true);
   await tap('Reserve this time');
   expect(sent(1)).toStrictEqual(sent(0));
   expect(keyOf(1)).toBe(keyOf(0));
@@ -210,7 +212,7 @@ it('a changed choice after a refusal gets a new key, and the limit is said plain
   await tap(/Pay at the clinic/, 'radio');
   await tap('Book this time');
   see(limit);
-  await tap(/Pay all online/, 'radio');
+  await tap(/Pay everything online/, 'radio');
   await tap('Reserve this time');
   expect(sent(1).payment_choice).toBe('FULL_ONLINE');
   expect(keyOf(1)).not.toBe(keyOf(0));
@@ -223,7 +225,7 @@ it('an HMO visit sends the accepted terms and no way to pay, and shows no amount
   await tap('Use an HMO card', 'radio');
   await tap(/Sample HMO/, 'radio');
   notSee(/Reservation fee/);
-  notSee(/You pay now/);
+  notSee(/To pay online now/);
   await tap('Book this time');
   expect(sent()).toStrictEqual({ reservation_id: 'r1', payer_type: 'HMO', hmo_membership_id: 'c1', accepted_terms: 'hmo-hash' });
 });
@@ -233,8 +235,8 @@ it('a free visit of a clinic that approves by hand sends a request with the term
   mocked.fetchTerms.mockResolvedValue(someTerms({ consultation_fee: php(0), total_due: php(0), reservation_fee: php(0), payment_options: [], approval_mode: 'MANUAL' }));
   mocked.bookAppointment.mockResolvedValue(anAppointment({ status: 'PENDING_CONFIRMATION', fee: php(0) }));
   await held();
-  see(/The clinic must accept your request before your visit is confirmed/);
-  await tap('Send request');
+  see('The clinic must approve your request before your visit is confirmed. If it does not answer in time, the request ends and the time is released.');
+  await tap('Send booking request');
   expect(sent()).toStrictEqual({ reservation_id: 'r1', payer_type: 'SELF_PAY', accepted_terms: 'hash-1' });
 });
 
@@ -265,7 +267,7 @@ it('an HMO visit whose price changed shows the change and the new fee before ask
 it('a request left on the result screen past its deadline stops saying the clinic has time', async () => {
   mocked.bookAppointment.mockResolvedValue(anAppointment({ status: 'PENDING_CONFIRMATION', confirm_by: new Date(Date.now() + 500).toISOString() }));
   await held();
-  await tap(/Pay the reservation fee now/, 'radio');
+  await tap(/Pay the reservation fee:/, 'radio');
   await tap('Reserve this time');
   see(/The clinic has until/);
   await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
@@ -336,7 +338,31 @@ it('while the terms load the time and person cannot be changed, and choosing aga
   await tap('Hold this time');
   fact('When: 15 January 2030, 10:00 AM (Philippine time)');
   fact(`Patient: ${dependentName}`);
-  await tap(/Pay the reservation fee now/, 'radio');
+  await tap(/Pay the reservation fee:/, 'radio');
   await tap('Reserve this time');
   expect(sent().reservation_id).toBe('r2');
+});
+
+it('paying at the clinic is said the same way after booking, and the payer is named', async () => {
+  mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_fee: php(0), payment_options: [{ choice: 'CLINIC', online_due: php(0), at_clinic_due: php(65000), approval_mode: 'AUTO' }, { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) }] }));
+  mocked.bookAppointment.mockResolvedValue(anAppointment({ due_at_clinic: php(65000) }));
+  await held();
+  expect(screen.getByRole('radio', { name: 'Pay everything online: ₱650.00 now, nothing at the clinic' })).toBeTruthy();
+  await tap(/Pay at the clinic/, 'radio');
+  await tap('Book this time');
+  see('You pay at the clinic. You do not pay anything online.');
+  fact('Payment: I will pay myself');
+});
+
+it('a payment option whose amount went to nothing is "none" in the changes', () => {
+  const was = someTerms();
+  const now = someTerms({ payment_options: [{ choice: 'RESERVATION_FEE', online_due: php(20000), at_clinic_due: php(0) }, { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) }] });
+  expect(termChanges(was, now)).toContain('Paying the reservation fee online: the amount at the clinic was ₱450.00, now none.');
+});
+
+it('without terms and without a listed fee the payment sentence starts after the colon', async () => {
+  mocked.fetchTerms.mockResolvedValue(null);
+  mocked.fetchDoctorServices.mockResolvedValue([]);
+  await held();
+  see(`If this service has a fee: y${PAYS.slice(1)}`);
 });

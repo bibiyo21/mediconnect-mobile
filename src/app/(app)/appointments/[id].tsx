@@ -6,7 +6,7 @@ import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
 import { fetchVisit, visitKeys, type AppointmentDetail } from '@/features/appointments/api';
 import { CancelPanel } from '@/features/appointments/CancelPanel';
 import { CheckInCard } from '@/features/appointments/CheckInCard';
-import { fee, payerName, placeName, PROPOSAL_CHANGED, PROPOSAL_CLOSED, STATUS_LABELS, when } from '@/features/appointments/copy';
+import { fee, payerName, placeName, PROPOSAL_CHANGED, PROPOSAL_CLOSED, statusLabel, when } from '@/features/appointments/copy';
 import { CoveragePanel } from '@/features/appointments/CoveragePanel';
 import { Fact } from '@/features/appointments/Fact';
 import { moneyLines, stateText } from '@/features/appointments/money';
@@ -122,7 +122,7 @@ export default function Visit() {
       ) : null}
       <ProposalPanel key={v.reschedule_proposal?.id ?? 'none'} {...panel('proposal', offer)} />
       <Card title="Details">
-        <Fact label="Status" value={STATUS_LABELS[v.status]} />
+        <Fact label="Status" value={statusLabel(v)} />
         {v.status === 'CANCELLED' && v.cancelled_by_party ? <Fact label="Cancelled by" value={{ PATIENT: 'The patient or a guardian', DOCTOR: 'The doctor', CLINIC: 'The clinic', SYSTEM: 'MediConnect' }[v.cancelled_by_party]} /> : null}
         <Fact label="When" value={when(v.starts_at)} />
         <Fact label="Doctor" value={v.doctor.display_name} />

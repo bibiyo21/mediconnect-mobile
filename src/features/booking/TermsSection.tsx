@@ -33,13 +33,15 @@ export function TermsSection({ terms, choice, onChoice, locked, error, now }: Pr
           <Text style={styles.meta}>{terms.reservation_fee_deductible ? 'The reservation fee is part of the consultation fee.' : 'The reservation fee is charged on top of the consultation fee.'}</Text>
         </>
       ) : null}
+      {/* A waived fee has its own sentence above; a free visit has no fees to speak of. */}
+      {!reservation && !followUp && terms.consultation_fee.amount > 0 ? <Fact label="Reservation fee" value="None" /> : null}
       {terms.total_due.amount !== terms.consultation_fee.amount ? <Fact label="Total for this visit" value={peso(terms.total_due)} /> : null}
       {options.length > 1 ? (
-        <ChoiceGroup<Choice> label="How much do you pay now?" variant="list" disabled={locked} value={option?.choice ?? null} onChange={onChoice} error={error} options={options.map((o) => ({ value: o.choice, label: optionLabel(o) }))} />
+        <ChoiceGroup<Choice> label="How do you want to pay?" variant="list" disabled={locked} value={option?.choice ?? null} onChange={onChoice} error={error} options={options.map((o) => ({ value: o.choice, label: optionLabel(o) }))} />
       ) : null}
       {options.length === 1 ? (
         <>
-          <Fact label="You pay now, online" value={option!.online_due.amount > 0 ? peso(option!.online_due) : 'Nothing'} />
+          <Fact label="To pay online now" value={option!.online_due.amount > 0 ? peso(option!.online_due) : 'Nothing'} />
           {option!.at_clinic_due.amount > 0 ? <Fact label="You pay at the clinic" value={peso(option!.at_clinic_due)} /> : null}
         </>
       ) : null}

@@ -167,7 +167,7 @@ export function CancelPanel({ visit, offline, reload, open, blocked, onOpen, not
       {note?.above ? <Outcome note={note} /> : null}
       {shown === 'reading' ? <StateView state="loading" message="Checking what cancelling would do" /> : null}
       {shown === 'failed' ? <StateView state="error" message="We could not check what cancelling would do, so nothing was cancelled." onRetry={read} /> : null}
-      {preview ? <Notice tone="warning" message={cancellationOutcome(preview, visit.fee, paysAtClinic(visit))} /> : null}
+      {preview ? <Notice tone="warning" message={cancellationOutcome(preview, visit.fee, paysAtClinic(visit), visit.paid_online)} /> : null}
       {free ? <Text style={styles.body}>{free}</Text> : null}
       <ChoiceGroup<Reason>
         label="Reason"

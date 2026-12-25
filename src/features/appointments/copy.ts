@@ -3,7 +3,7 @@ import { formatManilaTime } from '@/features/scheduling/format';
 import { formatManilaDate } from '@/lib/dates';
 import { centavosToPesos } from '@/lib/money';
 import type { Appointment, AppointmentDetail } from './api';
-import { paysAtClinic } from './money';
+import { paysAtClinic, unanswered } from './money';
 
 export type Coverage = NonNullable<AppointmentDetail['coverage']>;
 export type CancellationPreview = NonNullable<AppointmentDetail['cancellation_preview']>;
@@ -21,6 +21,12 @@ export const STATUS_LABELS: Record<Appointment['status'], string> = {
   INTERRUPTED: 'Interrupted',
 };
 
+/** A request the clinic turned down or never answered says so; only a single read has the history for the second. */
+export function statusLabel(visit: Pick<Appointment, 'status' | 'cancellation_reason'> & { history?: AppointmentDetail['history'] }): string {
+  if (visit.status === 'CANCELLED' && visit.cancellation_reason === 'BOOKING_DECLINED') return 'Declined by the clinic';
+  return unanswered(visit) ? 'Not answered in time' : STATUS_LABELS[visit.status];
+}
+
 /** "15 January 2030, 9:00 AM (Philippine time)". */
 export const when = (iso: string) => `${formatManilaDate(iso)}, ${formatManilaTime(iso)} (Philippine time)`;
 
@@ -30,7 +36,7 @@ export const placeName = (location: Appointment['location']) => (location ? `${l
 
 /** An agreement to pay replaces the HMO as the payer. */
 export const payerName = (visit: Pick<AppointmentDetail, 'payer_type' | 'coverage'>) =>
-  visit.payer_type !== 'HMO' ? 'Self-pay' : visit.coverage?.self_pay_consented ? 'You pay the fee yourself' : 'HMO';
+  visit.payer_type !== 'HMO' ? 'I will pay myself' : visit.coverage?.self_pay_consented ? 'You pay the fee yourself' : 'HMO';
 
 export const COVERAGE_TEXT: Record<Coverage['status'], { label: string; text: string }> = {
   NOT_CHECKED: { label: 'Not checked yet', text: 'The clinic has not checked your coverage. Your visit is still booked.' },
@@ -60,12 +66,14 @@ export function nextSteps(coverage: Coverage, canPay: boolean, canCancel: boolea
 }
 
 /** What cancelling would do about money. Worded only from `refund_request_amount`: a request staff decide, never money sent. */
-export function cancellationOutcome(preview: CancellationPreview, visitFee: { amount: number }, atClinic = false): string {
+export function cancellationOutcome(preview: CancellationPreview, visitFee: { amount: number }, atClinic = false, paidOnline?: { amount: number } | null): string {
   if (preview.refund_request_amount) {
     return `Cancelling will open a refund request for ${fee(preview.refund_request_amount)}. Staff must approve it before any money is returned.`;
   }
   if (visitFee.amount === 0) return 'This visit has no fee.';
-  if (atClinic) return 'Nothing was paid online for this visit, so cancelling moves no money.';
+  if (atClinic) return 'You did not pay anything online, so there is nothing to refund.';
+  // Only where the server says nothing was paid: an amount it did not send proves nothing.
+  if (paidOnline?.amount === 0) return 'We have not received an online payment for this visit. If you have paid, contact the clinic.';
   const ended = preview.refund_eligibility === 'NONE' ? 'The free cancellation period has ended. ' : '';
   return `${ended}Cancelling will not open a refund request. If you have paid, contact the clinic.`;
 }

@@ -283,7 +283,7 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
   // Before a way is chosen it reserves only where every way is online.
   const ways = option ? [option] : hmo ? [] : (terms?.payment_options ?? []);
   const reserves = terms ? ways.length > 0 && ways.every((o) => o.choice !== 'CLINIC') : terms === null && paid && !!fee;
-  const button = sendsRequest ? 'Send request' : reserves ? 'Reserve this time' : 'Book this time';
+  const button = sendsRequest ? 'Send booking request' : reserves ? 'Reserve this time' : 'Book this time';
   const accepted = terms ? { accepted_terms: terms.terms_hash } : {};
   const body = hmo
     ? { reservation_id: hold.reservation_id, payer_type: 'HMO' as const, hmo_membership_id: cardId, ...accepted }
@@ -334,7 +334,7 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
         {changes.map((change) => <Notice key={change} tone="warning" message={change} />)}
         {terms === undefined ? (
           read.isError ? (
-            <StateView state="error" message={userMessage(read.error)} onRetry={() => void read.refetch()} />
+            <StateView state="error" message="We could not check the price and terms of this booking, so it cannot be booked yet." onRetry={() => void read.refetch()} />
           ) : offline ? (
             <StateView state="error" message="You are offline. Connect to see the price and payment rules." />
           ) : (
@@ -355,7 +355,7 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
             }}
           />
         ) : null}
-        {terms === null && paid ? <Notice tone="warning" message={`${fee ? '' : 'If this service has a fee: '}${PAYMENT_CONFIRMS}`} /> : null}
+        {terms === null && paid ? <Notice tone="warning" message={fee ? PAYMENT_CONFIRMS : `If this service has a fee: ${PAYMENT_CONFIRMS.charAt(0).toLowerCase()}${PAYMENT_CONFIRMS.slice(1)}`} /> : null}
         <Text style={styles.meta}>Nothing is charged when you press {button}.</Text>
       </Card>
       {offline ? <Notice tone="warning" message="You are offline. Connect to book." /> : null}
@@ -403,7 +403,7 @@ function Result({ booked, skew, listedFee, note, onBack }: { booked: Appointment
       <StepStart>
         {confirmed ? <Notice tone="success" message="Your visit is booked." /> : null}
         {unpaid ? <Notice tone="warning" message={`${PAYMENT_NEEDED}${reservedText(booked.hold_expires_at, booked.hold_expires_at ? when(booked.hold_expires_at) : '')}`} /> : null}
-        {confirmed && paysAtClinic(booked) ? <Notice tone="info" message="Nothing was paid online. You pay at the clinic." /> : null}
+        {confirmed && paysAtClinic(booked) ? <Notice tone="info" message="You pay at the clinic. You do not pay anything online." /> : null}
         {waiting ? <Notice tone="warning" message={`Your request was sent. ${stateText(booked, now)}`} /> : null}
         {!confirmed && !unpaid && !waiting ? <Notice tone="warning" message="This visit is not confirmed yet. Ask the clinic." /> : null}
       </StepStart>
@@ -416,7 +416,7 @@ function Result({ booked, skew, listedFee, note, onBack }: { booked: Appointment
         <Fact label="Patient" value={`${booked.patient.first_name} ${booked.patient.last_name}`} />
         <Fact label="Fee" value={peso(booked.fee)} />
         {moneyLines(booked).map((line) => <Fact key={line.label} label={line.label} value={line.value} />)}
-        <Fact label="Payment" value={booked.payer_type === 'HMO' ? 'HMO' : 'Self-pay'} />
+        <Fact label="Payment" value={booked.payer_type === 'HMO' ? 'HMO' : 'I will pay myself'} />
       </Card>
       {booked.payer_type === 'HMO' ? <Notice tone="warning" message={COVERAGE_PENDING} /> : null}
       <Button label={unpaid ? `Pay ${peso(booked.due_online ?? booked.fee)}` : 'View this visit'} onPress={() => router.replace({ pathname: '/appointments/[id]', params: { id: booked.id } })} />
