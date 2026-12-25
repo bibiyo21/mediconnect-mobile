@@ -14,6 +14,9 @@ import ResetPasswordNew from '../(auth)/reset-password/new';
 import SignIn from '../(auth)/sign-in';
 import * as auth from '@/features/auth/api';
 
+/** The calls by name, for the table below. */
+const api: Record<string, unknown> = auth;
+
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn() }, useLocalSearchParams: () => ({ kind: 'email' }) }));
 jest.mock('expo-network', () => ({ useNetworkState: () => ({ isConnected: true }) }));
 jest.mock('@/features/auth/api', () => ({
@@ -41,7 +44,7 @@ const type = (label: string, text: string) => fireEvent.changeText(screen.getByL
 
 /** Presses Enter or Done in `field`, lets the screen draw, and presses it again. */
 async function enterTwice(field: string) {
-  for (const _ of [1, 2]) {
+  for (let press = 0; press < 2; press += 1) {
     await fireEvent(screen.getByLabelText(field), 'submitEditing');
     await settle();
   }
@@ -61,7 +64,7 @@ const slow = () => new Promise<never>(() => undefined);
 
 beforeEach(() => {
   jest.resetAllMocks();
-  for (const call of Object.values(auth)) if (jest.isMockFunction(call)) call.mockImplementation(slow);
+  for (const call of Object.values(api)) if (jest.isMockFunction(call)) call.mockImplementation(slow);
 });
 
 it.each([
@@ -78,7 +81,7 @@ it.each([
 
   await enterTwice(field);
 
-  expect(auth[call]).toHaveBeenCalledTimes(1);
+  expect(api[call]).toHaveBeenCalledTimes(1);
 });
 
 it('contact change, the code: Enter again while waiting sends nothing more', async () => {
