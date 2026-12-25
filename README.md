@@ -49,6 +49,10 @@ In local development, one-time codes are queued. Run a worker, or drain the queu
 
 CI (`.github/workflows/ci.yml`) runs all of the above on every push and pull request, with `mediconnect-shared` checked out next to this repo.
 
+**Recorded shared commit.** `./shared-commit` holds the `mediconnect-shared` commit this app was built and tested with. `pnpm typecheck`, `export:ios` and `export:android` stop if `../shared` is at another commit or has uncommitted changes under `packages/` (`scripts/check-shared.mjs`); CI checks out that commit. Raise it only after the app is built and tested with the new one: `git -C ../shared rev-parse HEAD > shared-commit`. The check does not tell whether `dist/` is current: run `pnpm -C ../shared build` after moving.
+
+**Made-up API answers in tests** name their type from the contract (`testing/contract.ts`): `ok<Data<'/auth/me'>>(…)` in browser tests, `answered<Data<…>>(…)` in Jest. A renamed, missing or extra field fails `pnpm typecheck`. Error answers are not typed.
+
 ### Environment
 
 Only public values go in `EXPO_PUBLIC_*`. They are compiled into the bundle and anyone can read them. No secrets belong in this app.
