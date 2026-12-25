@@ -4,3 +4,5 @@ nodeLinker: hoisted
 # install script is not needed for Metro or CI.
 allowBuilds:
   "@parcel/watcher": false
+  # The Sentry CLI binary arrives through platform packages; its install script is not needed.
+  "@sentry/cli": false
