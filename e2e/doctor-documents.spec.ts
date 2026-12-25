@@ -187,7 +187,31 @@ test('a clean document opens through a fresh link', async ({ page }) => {
   const popup = page.context().waitForEvent('page');
   await page.getByRole('button', { name: 'Open PRC ID, a.pdf' }).click();
   await expect.poll(async () => (await popup).url()).toBe('https://files.example.test/signed?signature=test');
+  // A blocked pop-up cannot be told from an opened one.
+  await expect(page.getByText('If nothing opened, allow pop-ups for this site and press “Open” again.')).toBeVisible();
 });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`waiting for a reviewer: only what can still be done is said (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, {
+      status: 'DOCUMENTS_SUBMITTED',
+      docs: [
+        doc('bad', { scan_status: 'QUARANTINED', downloadable: false }),
+        doc('failed', { scan_status: 'SCAN_FAILED', downloadable: false }),
+        ...Array.from({ length: 8 }, (_, i) => doc(`d${i}`)),
+      ],
+    });
+    await ready(page);
+    await expect(page.getByText('Send a clean copy. This entry stays until the review is finished.')).toBeVisible();
+    await expect(page.getByText('You can keep up to 10 documents. You cannot add more until the review is finished.')).toBeVisible();
+    await expect(page.getByText(/Remove/)).toHaveCount(0);
+    await expect(page.getByText('Opens in your browser, which may save a copy on this device.')).toHaveCount(8);
+    await expectNoHorizontalScroll(page);
+    expect(await axeViolations(page)).toEqual([]);
+    await shot(page, `waiting-full-${scheme}`);
+  });
+}
 
 test('offline: says so and sends nothing', async ({ page }) => {
   await open(page, { docs: [doc('a')] });
@@ -209,8 +233,9 @@ test('a list that does not load has a retry', async ({ page }) => {
   await expect(page.getByText('You have not sent any document yet.')).toBeVisible();
 });
 
-test('after verification the list is read only', async ({ page }) => {
-  await open(page, { status: 'VERIFIED', docs: [doc('a', { status: 'ACCEPTED' })] });
+test('after verification the list is reached from the doctor home and is read only', async ({ page }) => {
+  await open(page, { status: 'VERIFIED', docs: [doc('a', { status: 'ACCEPTED' })] }, '/doctor');
+  await page.getByRole('button', { name: 'Licence documents' }).click({ timeout: 45_000 });
   await ready(page);
   await expect(page.getByText('Your profile is under review or already verified, so documents cannot be changed.')).toBeVisible();
   for (const name of ['Upload document', 'Submit for review']) await expect(page.getByRole('button', { name })).toHaveCount(0);
