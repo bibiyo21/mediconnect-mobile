@@ -295,3 +295,48 @@ it('where one way is at the clinic the button does not say reserve before one is
   await held();
   expect(screen.getByRole('button', { name: 'Book this time' })).toBeTruthy();
 });
+
+/** The website's W-1: the check screen must name what was held, whatever is pressed while it is asked for. */
+const dependentName = `${aDependent().first_name} ${aDependent().last_name}`;
+const twoTimes = async () => {
+  const first = (await mocked.fetchOpenTimes('d1', '', ''))[0];
+  mocked.fetchOpenTimes.mockResolvedValue([first, { ...first, slot_id: 'slot2', starts_at: '2030-01-15T02:00:00Z', ends_at: '2030-01-15T02:20:00Z' }]);
+};
+
+it('another time and person chosen while the hold is asked for change nothing on the check screen', async () => {
+  await twoTimes();
+  const made = await mocked.holdSlot({ slot_id: 'slot1', patient_profile_id: 'p1' }, 'k');
+  mocked.holdSlot.mockClear();
+  let answer!: (hold: typeof made) => void;
+  mocked.holdSlot.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  await held();
+  await tap('10:00 AM', 'radio');
+  await tap(dependentName, 'radio');
+  await act(async () => answer(made));
+  await settle();
+  expect(mocked.holdSlot).toHaveBeenCalledTimes(1);
+  expect(mocked.holdSlot.mock.calls[0][0]).toStrictEqual({ slot_id: 'slot1', patient_profile_id: aMyProfile().id });
+  fact('When: 15 January 2030, 9:00 AM (Philippine time)');
+  fact(`Patient: Me (${aMyProfile().first_name} ${aMyProfile().last_name})`);
+});
+
+it('while the terms load the time and person cannot be changed, and choosing again holds again', async () => {
+  await twoTimes();
+  mocked.fetchTerms.mockReturnValue(new Promise(() => undefined));
+  await held();
+  see('Getting the price and payment rules');
+  expect(screen.queryByRole('radio', { name: '10:00 AM' })).toBeNull();
+  expect(screen.queryByRole('radio', { name: dependentName })).toBeNull();
+  mocked.releaseHold.mockResolvedValue(undefined);
+  mocked.holdSlot.mockResolvedValue({ reservation_id: 'r2', slot_id: 'slot2', starts_at: '2030-01-15T02:00:00Z', ends_at: '2030-01-15T02:20:00Z', expires_at: new Date(Date.now() + 600_000).toISOString(), skew: 0 });
+  mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_id: 'r2' }));
+  await tap('Choose another time');
+  await tap('10:00 AM', 'radio');
+  await tap(dependentName, 'radio');
+  await tap('Hold this time');
+  fact('When: 15 January 2030, 10:00 AM (Philippine time)');
+  fact(`Patient: ${dependentName}`);
+  await tap(/Pay the reservation fee now/, 'radio');
+  await tap('Reserve this time');
+  expect(sent().reservation_id).toBe('r2');
+});
