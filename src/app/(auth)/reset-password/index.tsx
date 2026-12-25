@@ -28,6 +28,8 @@ export default function ResetPasswordRequest() {
   });
 
   const submit = handleSubmit((values) => {
+    // Enter and Done still submit while the button is off.
+    if (mutation.isPending) return;
     setFormError(null);
     mutation.mutate(values);
   });

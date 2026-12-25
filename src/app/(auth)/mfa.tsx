@@ -35,6 +35,8 @@ export default function Mfa() {
   }
 
   const submit = handleSubmit((values) => {
+    // Enter and Done still submit while the button is off.
+    if (mutation.isPending) return;
     setFormError(null);
     setMfaSetup(null);
     mutation.mutate(values);

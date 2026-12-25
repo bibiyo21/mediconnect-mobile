@@ -82,6 +82,8 @@ export default function ChangeContact() {
 
   if (!challenge) {
     const submit = step1.handleSubmit((values) => {
+      // Enter and Done still submit while the button is off.
+      if (request.isPending) return;
       setFormError(null);
       request.mutate(values);
     });
@@ -129,6 +131,7 @@ export default function ChangeContact() {
   }
 
   const submitCode = step2.handleSubmit((values) => {
+    if (confirm.isPending) return;
     setFormError(null);
     confirm.mutate(values.code);
   });

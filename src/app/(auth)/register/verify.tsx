@@ -45,6 +45,8 @@ export default function RegisterVerify() {
   }
 
   const submit = handleSubmit((values) => {
+    // Enter and Done still submit while the button is off.
+    if (verify.isPending) return;
     setFormError(null);
     verify.mutate(values);
   });
