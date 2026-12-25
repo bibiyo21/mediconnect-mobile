@@ -11,6 +11,7 @@ import { AccessibilityInfo, AppState, Platform, StyleSheet, Text, View } from 'r
 import { Button, Card, ChoiceGroup, Notice, StateView } from '@/components/ui';
 import { visitKeys, type AppointmentDetail } from '@/features/appointments/api';
 import { fee, when } from '@/features/appointments/copy';
+import { paysAtClinic } from '@/features/appointments/money';
 import { Outcome, type Note, type Result } from '@/features/appointments/Outcome';
 import { countdownText, inDoubt, keepsKey, secondsLeft } from '@/features/booking/flow';
 import { focusElement } from '@/features/hmo/focus';
@@ -249,7 +250,8 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
 
   // Not the payer (the server refuses): nothing to show here.
   if (read.error instanceof ApiError && read.error.status === 403) return null;
-  const relevant = unpaid || visit.status === 'EXPIRED';
+  // A visit paid at the clinic has no payment to make; money that still arrived for one is shown.
+  const relevant = (unpaid || visit.status === 'EXPIRED') && !paysAtClinic(visit);
   if (payment === null && !relevant) return null;
   if (payment === undefined) {
     if (!relevant && !read.isError) return null;
@@ -281,11 +283,13 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
   const holdPassed = visit.hold_expires_at !== null && Date.parse(visit.hold_expires_at) <= now + skew;
   const bookAgain = ended && !canPay && (visit.status === 'EXPIRED' || (unpaid && holdPassed));
   const unavailable = unpaid && !canPay && !open && ended && !holdPassed;
-  const amount = fee(payment && !ended ? payment.amount : visit.fee);
+  // The server's online part while one is due (a reservation fee alone); the fee where the answer has no online amounts.
+  const due = visit.due_online ? (unpaid ? visit.due_online : null) : visit.fee;
+  const amount = payment && !ended ? payment.amount : due;
 
   return (
     <Card title="Payment">
-      <Text style={styles.amount}>{`Amount: ${amount}`}</Text>
+      {amount ? <Text style={styles.amount}>{`Amount: ${fee(amount)}`}</Text> : null}
       {status ? (
         <View ref={statusRef} accessible tabIndex={-1}>
           <Notice tone={status.tone} message={status.text} />
@@ -326,7 +330,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
           <Text style={styles.meta}>You approve the payment and enter any wallet or card details on the provider&apos;s page, not in this app.</Text>
           <Text style={styles.meta}>To change the method after you start, cancel that payment first.</Text>
           <Button
-            label={unknown ? 'Try again' : `Continue to pay ${fee(visit.fee)}`}
+            label={unknown ? 'Try again' : `Continue to pay ${fee(visit.due_online ?? visit.fee)}`}
             loading={busy}
             disabled={offline}
             onPress={() => (method ? void start(method) : setMethodError('Choose how to pay.'))}

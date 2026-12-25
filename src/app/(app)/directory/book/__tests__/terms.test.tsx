@@ -1,0 +1,238 @@
+/** Booking with the clinic's terms (booking fees increment 19). Every amount is the server's. Synthetic data only. */
+import { ApiError } from '@mediconnect/api-client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+import { View } from 'react-native';
+import * as appointments from '@/features/appointments/api';
+import * as booking from '@/features/booking/api';
+import * as terms from '@/features/booking/terms';
+import * as directory from '@/features/directory/api';
+import * as hmo from '@/features/hmo/api';
+import * as patients from '@/features/patients/api';
+import * as scheduling from '@/features/scheduling/api';
+import BookVisit from '../[doctorId]';
+import { aCard, aDependent, aMyProfile, anAppointment, someTerms } from '../../../../../../testing/contract';
+
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn() },
+  useLocalSearchParams: () => ({ doctorId: 'd1' }),
+  usePreventRemove: () => undefined,
+  useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]),
+}));
+jest.mock('@/components/ui/Screen', () => {
+  const { Text: T, View: V } = jest.requireActual('react-native');
+  return { Screen: ({ title, children }: { title: string; children: React.ReactNode }) => <V><T accessibilityRole="header">{title}</T>{children}</V> };
+});
+jest.mock('@/features/realtime/useRefetchOnFocus', () => ({ useRefetchOnFocus: () => undefined }));
+jest.mock('@/features/presence/hooks', () => ({ useOffline: () => false }));
+jest.mock('@/lib/api', () => ({ session: { mode: 'token', signOut: jest.fn() }, api: {}, prepareWrites: jest.fn() }));
+jest.mock('@/features/appointments/api', () => ({ ...jest.requireActual('@/features/appointments/api'), fetchVisits: jest.fn() }));
+jest.mock('@/features/booking/api', () => ({ ...jest.requireActual('@/features/booking/api'), holdSlot: jest.fn(), releaseHold: jest.fn(), bookAppointment: jest.fn() }));
+jest.mock('@/features/booking/terms', () => ({ ...jest.requireActual('@/features/booking/terms'), fetchTerms: jest.fn() }));
+jest.mock('@/features/directory/api', () => ({ fetchDoctor: jest.fn(), fetchDoctorServices: jest.fn() }));
+jest.mock('@/features/hmo/api', () => ({ ...jest.requireActual('@/features/hmo/api'), fetchCards: jest.fn() }));
+jest.mock('@/features/patients/api', () => ({ fetchDependents: jest.fn(), fetchMyProfile: jest.fn() }));
+jest.mock('@/features/scheduling/api', () => ({ ...jest.requireActual('@/features/scheduling/api'), fetchOpenTimes: jest.fn() }));
+
+const mocked = jest.mocked({ ...appointments, ...booking, ...terms, ...directory, ...hmo, ...patients, ...scheduling });
+const php = (amount: number) => ({ amount, currency: 'PHP' });
+
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const tap = async (name: string | RegExp, role: 'button' | 'radio' = 'button') => {
+  await act(async () => { fireEvent.press(screen.getByRole(role, { name })); });
+  await settle();
+};
+const see = (text: string | RegExp) => expect(screen.getByText(text)).toBeTruthy();
+/** A labelled value is read as one. */
+const fact = (text: string) => expect(screen.getByLabelText(text)).toBeTruthy();
+const notSee = (text: string | RegExp) => expect(screen.queryByText(text)).toBeNull();
+const disabled = (name: string) => screen.getByRole('button', { name }).props.accessibilityState.disabled;
+
+let client: QueryClient;
+/** To the review step: a time is held. */
+async function held() {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  await render(<QueryClientProvider client={client}><View><BookVisit /></View></QueryClientProvider>);
+  await settle();
+  await tap('9:00 AM', 'radio');
+  await tap('Hold this time');
+}
+const sent = (n = 0) => mocked.bookAppointment.mock.calls[n][0];
+const keyOf = (n: number) => mocked.bookAppointment.mock.calls[n][1];
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  mocked.fetchDoctor.mockResolvedValue({ id: 'd1', display_name: 'Dr. Test', practice_locations: [{ clinic_location_id: 'loc1', clinic_name: 'Test Clinic', location_name: 'Makati branch' }] } as never);
+  mocked.fetchDoctorServices.mockResolvedValue([{ id: 's1', name: 'Consultation', duration_minutes: 20, fee: php(65000) }] as never);
+  mocked.fetchOpenTimes.mockResolvedValue([{ slot_id: 'slot1', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:20:00Z', local_date: '2030-01-15', timezone: 'Asia/Manila', clinic_location_id: 'loc1', doctor_service_id: 's1', service_name: 'Consultation', consultation_type: 'IN_PERSON', doctor_service_mode_id: 'm1' }]);
+  mocked.fetchMyProfile.mockResolvedValue(aMyProfile());
+  mocked.fetchDependents.mockResolvedValue([aDependent()]);
+  mocked.fetchVisits.mockResolvedValue({ items: [], next: null });
+  mocked.fetchCards.mockResolvedValue([aCard()]);
+  mocked.holdSlot.mockResolvedValue({ reservation_id: 'r1', slot_id: 'slot1', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:20:00Z', expires_at: new Date(Date.now() + 600_000).toISOString(), skew: 0 });
+  mocked.fetchTerms.mockResolvedValue(someTerms());
+  mocked.bookAppointment.mockResolvedValue(anAppointment({ status: 'PENDING_PAYMENT', hold_expires_at: '2030-01-15T00:00:00Z', due_at_clinic: php(45000), paid_online: php(0), due_online: php(20000) }));
+});
+afterEach(async () => {
+  await cleanup();
+  client.clear();
+});
+
+it('with the settings off (no terms) the screen and the booking are as before', async () => {
+  mocked.fetchTerms.mockResolvedValue(null);
+  await held();
+  fact('Listed fee: ₱650.00');
+  see(/Reserving does not confirm your visit; payment does\./);
+  notSee(/Reservation fee/);
+  await tap('Reserve this time');
+  expect(sent()).toStrictEqual({ reservation_id: 'r1', payer_type: 'SELF_PAY' });
+});
+
+it('a failed read of the terms is an error with a retry, never the old flow', async () => {
+  mocked.fetchTerms.mockRejectedValue(new ApiError(500, { code: 'SERVER_ERROR' }));
+  await held();
+  see('Something went wrong on our side. Please try again.');
+  notSee(/Reserving does not confirm/);
+  expect(disabled('Book this time')).toBe(true);
+  mocked.fetchTerms.mockResolvedValue(someTerms());
+  await tap('Try again');
+  see('How much do you pay now?');
+});
+
+it('says it is loading the price, and cannot book meanwhile', async () => {
+  mocked.fetchTerms.mockReturnValue(new Promise(() => undefined));
+  await held();
+  see('Getting the price and payment rules');
+  expect(disabled('Book this time')).toBe(true);
+});
+
+it('shows the server amounts and rules, asks how to pay, and sends both', async () => {
+  await held();
+  fact('Consultation fee: ₱650.00');
+  fact('Reservation fee: ₱200.00');
+  see('The reservation fee is part of the consultation fee.');
+  see(/Free cancellation until 14 January 2030, 9:00 AM .* After that, cancelling does not open a refund\. A refund is a request that staff approve\./);
+  await tap('Book this time');
+  see('Choose how to pay.');
+  expect(mocked.bookAppointment).not.toHaveBeenCalled();
+  await tap('Pay the reservation fee now: ₱200.00 online, then ₱450.00 at the clinic', 'radio');
+  see(/Reserving does not confirm your visit; payment does\./);
+  await tap('Reserve this time');
+  expect(sent()).toStrictEqual({ reservation_id: 'r1', payer_type: 'SELF_PAY', accepted_terms: 'hash-1', payment_choice: 'RESERVATION_FEE' });
+  see('Payment needed');
+  fact('Still to pay online: ₱200.00');
+  fact('To pay at the clinic: ₱450.00');
+  notSee(/Paid online/);
+  expect(screen.getByRole('button', { name: 'Pay ₱200.00' })).toBeTruthy();
+});
+
+it('one way to pay is stated, not asked', async () => {
+  mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_fee: php(0), payment_options: [{ choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) }] }));
+  await held();
+  expect(screen.queryAllByRole('radio', { name: /online/ })).toHaveLength(0);
+  fact('You pay now, online: ₱650.00');
+  notSee(/Reservation fee/);
+  notSee(/₱0\.00/);
+  await tap('Reserve this time');
+  expect(sent().payment_choice).toBe('FULL_ONLINE');
+});
+
+it('paying at a clinic that approves by hand: says so, and the result waits with the deadline', async () => {
+  mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_fee: php(0), payment_options: [{ choice: 'CLINIC', online_due: php(0), at_clinic_due: php(65000), approval_mode: 'MANUAL' }, { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) }] }));
+  mocked.bookAppointment.mockResolvedValue(anAppointment({ status: 'PENDING_CONFIRMATION', confirm_by: '2030-01-14T03:00:00Z', due_at_clinic: php(65000) }));
+  await held();
+  await tap('Pay at the clinic: nothing now, ₱650.00 at the clinic', 'radio');
+  see(/The clinic must accept your request before your visit is confirmed/);
+  see(/Nothing is paid online, so cancelling moves no money/);
+  notSee(/Reserving does not confirm/);
+  await tap('Send request');
+  expect(sent().payment_choice).toBe('CLINIC');
+  see('Waiting for the clinic');
+  see(/The clinic has until 14 January 2030, 11:00 AM .* to answer/);
+  notSee('Your visit is booked.');
+  fact('To pay at the clinic: ₱650.00');
+});
+
+it('a follow-up label says only what the server says', async () => {
+  mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_fee: php(0), follow_up_reduction: php(20000), payment_options: [{ choice: 'CLINIC', online_due: php(0), at_clinic_due: php(65000), approval_mode: 'AUTO' }, { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) }] }));
+  await held();
+  see('Follow-up visit: the reservation fee of ₱200.00 is waived, because our records show an earlier completed visit.');
+});
+
+it('a reduced follow-up fee says how much was taken off', async () => {
+  mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_fee: php(10000), follow_up_reduction: php(10000) }));
+  await held();
+  see('Follow-up visit: ₱100.00 was taken off the reservation fee, because our records show an earlier completed visit.');
+});
+
+it('changed terms book nothing: they are read again, the change is shown and asked again', async () => {
+  mocked.bookAppointment.mockRejectedValueOnce(new ApiError(409, { code: 'INVALID_STATE_TRANSITION', reason_code: 'terms_changed' }));
+  await held();
+  await tap(/Pay the reservation fee now/, 'radio');
+  mocked.fetchTerms.mockResolvedValue(someTerms({ terms_hash: 'hash-2', consultation_fee: php(70000), total_due: php(70000), payment_options: [{ choice: 'RESERVATION_FEE', online_due: php(20000), at_clinic_due: php(50000) }, { choice: 'FULL_ONLINE', online_due: php(70000), at_clinic_due: php(0) }] }));
+  await tap('Reserve this time');
+  see('The price or rules changed, so nothing was booked. Check them below and choose again.');
+  see('Consultation fee was ₱650.00, now ₱700.00.');
+  expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
+  // The earlier choice is not carried over.
+  await tap('Book this time');
+  see('Choose how to pay.');
+  expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
+  await tap(/Pay the reservation fee now/, 'radio');
+  await tap('Reserve this time');
+  expect(sent(1).accepted_terms).toBe('hash-2');
+  expect(keyOf(1)).not.toBe(keyOf(0));
+});
+
+it('a second press sends one booking; an unanswered one is resent unchanged with the same key', async () => {
+  let fail!: (e: unknown) => void;
+  mocked.bookAppointment.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+  await held();
+  await tap(/Pay the reservation fee now/, 'radio');
+  await tap('Reserve this time');
+  await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Reserve this time' })); });
+  expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
+  await act(async () => fail(new TypeError('network')));
+  await settle();
+  see(/We do not know whether your booking was made/);
+  expect(screen.getByRole('radio', { name: /Pay all online/ }).props.accessibilityState.disabled).toBe(true);
+  await tap('Reserve this time');
+  expect(sent(1)).toStrictEqual(sent(0));
+  expect(keyOf(1)).toBe(keyOf(0));
+});
+
+it('a changed choice after a refusal gets a new key, and the limit is said plainly', async () => {
+  const limit = 'This patient already has 3 upcoming appointments to pay at the clinic. Cancel one, or pay for this one online.';
+  mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_fee: php(0), payment_options: [{ choice: 'CLINIC', online_due: php(0), at_clinic_due: php(65000), approval_mode: 'AUTO' }, { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) }] }));
+  mocked.bookAppointment.mockRejectedValueOnce(new ApiError(422, { code: 'VALIDATION_FAILED', errors: { payment_choice: [limit] } }));
+  await held();
+  await tap(/Pay at the clinic/, 'radio');
+  await tap('Book this time');
+  see(limit);
+  await tap(/Pay all online/, 'radio');
+  await tap('Reserve this time');
+  expect(sent(1).payment_choice).toBe('FULL_ONLINE');
+  expect(keyOf(1)).not.toBe(keyOf(0));
+});
+
+it('an HMO visit sends the accepted terms and no way to pay, and shows no amount as due', async () => {
+  mocked.fetchTerms.mockImplementation(async (_id, payer) => (payer === 'HMO' ? someTerms({ payer_type: 'HMO', terms_hash: 'hmo-hash', reservation_fee: php(0), payment_options: [] }) : someTerms()));
+  mocked.bookAppointment.mockResolvedValue(anAppointment({ payer_type: 'HMO' }));
+  await held();
+  await tap('Use an HMO card', 'radio');
+  await tap(/Sample HMO/, 'radio');
+  notSee(/Reservation fee/);
+  notSee(/You pay now/);
+  await tap('Book this time');
+  expect(sent()).toStrictEqual({ reservation_id: 'r1', payer_type: 'HMO', hmo_membership_id: 'c1', accepted_terms: 'hmo-hash' });
+});
+
+it('a free visit of a clinic that approves by hand sends a request with the terms only', async () => {
+  mocked.fetchDoctorServices.mockResolvedValue([{ id: 's1', name: 'Consultation', duration_minutes: 20, fee: php(0) }] as never);
+  mocked.fetchTerms.mockResolvedValue(someTerms({ consultation_fee: php(0), total_due: php(0), reservation_fee: php(0), payment_options: [], approval_mode: 'MANUAL' }));
+  mocked.bookAppointment.mockResolvedValue(anAppointment({ status: 'PENDING_CONFIRMATION', fee: php(0) }));
+  await held();
+  see(/The clinic must accept your request before your visit is confirmed/);
+  await tap('Send request');
+  expect(sent()).toStrictEqual({ reservation_id: 'r1', payer_type: 'SELF_PAY', accepted_terms: 'hash-1' });
+});

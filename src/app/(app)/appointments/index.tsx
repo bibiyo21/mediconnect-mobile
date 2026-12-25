@@ -5,6 +5,7 @@ import { StyleSheet, Text } from 'react-native';
 import { Button, Card, ChoiceGroup, Notice, Screen, StateView } from '@/components/ui';
 import { fetchVisits, visitKeys, type VisitPageParam, type VisitView } from '@/features/appointments/api';
 import { placeName, STATUS_LABELS, when } from '@/features/appointments/copy';
+import { moneyLines, stateText } from '@/features/appointments/money';
 import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
@@ -49,6 +50,8 @@ export default function Visits() {
           {v.has_open_reschedule_proposal ? <Notice tone="warning" message="A new time was proposed. This visit has not moved. Open it to answer." /> : null}
           <Text style={styles.body}>{`${v.doctor.display_name} · ${v.service.name}`}</Text>
           <Text style={styles.body}>{placeName(v.location)}</Text>
+          {stateText(v) ? <Text style={styles.body}>{stateText(v)}</Text> : null}
+          {moneyLines(v).map((line) => <Text key={line.label} style={styles.body}>{`${line.label}: ${line.value}`}</Text>)}
           <Text style={styles.meta}>{`For ${v.patient.first_name} ${v.patient.last_name} · Reference ${v.reference_code}`}</Text>
           <Button label="View visit" accessibilityLabel={`View visit ${v.reference_code}`} variant="secondary" onPress={() => router.push({ pathname: '/appointments/[id]', params: { id: v.id } })} />
         </Card>

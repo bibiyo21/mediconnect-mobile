@@ -128,3 +128,17 @@ export const aPreview = (over: Partial<Schema<'JoinPreviewResource'>> = {}): Sch
  */
 export const answered = <T = never>(data: NoInfer<T>, status = 200, meta: object = {}) =>
   ({ data: { success: true as const, data, meta, message: null }, response: new Response(null, { status }) }) as never;
+
+/** Booking terms of a held time: a fee of ₱200.00 that is part of ₱650.00, with all three ways to pay. Synthetic. */
+export const someTerms = (over: Partial<Schema<'HoldTermsResource'>> = {}): Schema<'HoldTermsResource'> => {
+  const php = (amount: number) => ({ amount, currency: 'PHP' });
+  return {
+    reservation_id: 'r1', payer_type: 'SELF_PAY', terms_hash: 'hash-1', consultation_fee: php(65000), reservation_fee: php(20000), reservation_fee_deductible: true,
+    follow_up_reduction: php(0), total_due: php(65000),
+    payment_options: [
+      { choice: 'RESERVATION_FEE', online_due: php(20000), at_clinic_due: php(45000) },
+      { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) },
+    ],
+    approval_mode: 'AUTO', cancellation: { rule: 'DEADLINE', free_cancellation_hours: 24, free_cancel_until: '2030-01-14T01:00:00Z' }, hold_expires_at: '2030-01-15T00:00:00Z', ...over,
+  };
+};

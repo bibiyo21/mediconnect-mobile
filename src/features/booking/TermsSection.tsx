@@ -1,0 +1,57 @@
+/** What the visit costs and how it can be paid, as the server's terms say. For a self-pay visit; an HMO visit shows none. */
+import { StyleSheet, Text } from 'react-native';
+import { ChoiceGroup, Notice } from '@/components/ui';
+import { Fact } from '@/features/appointments/Fact';
+import { fee as peso } from '@/features/appointments/copy';
+import { typography } from '@/theme/tokens';
+import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
+import { APPROVAL_NOTE, byHand, cancellationText, chosenOption, followUpText, optionLabel, PAYMENT_CONFIRMS, type Choice, type Terms } from './terms';
+
+interface Props {
+  terms: Terms;
+  choice: Choice | null;
+  onChoice: (choice: Choice) => void;
+  /** An unanswered booking locks the choice: only the same request may be sent again. */
+  locked: boolean;
+  error?: string;
+  /** The server's clock, where it can be read. */
+  now: number;
+}
+
+export function TermsSection({ terms, choice, onChoice, locked, error, now }: Props) {
+  const styles = useThemedStyles(createStyles);
+  const options = terms.payment_options;
+  const option = chosenOption(terms, choice);
+  const followUp = followUpText(terms);
+  const reservation = terms.reservation_fee.amount > 0;
+  return (
+    <>
+      {followUp ? <Notice tone="info" message={followUp} /> : null}
+      {reservation ? (
+        <>
+          <Fact label="Reservation fee" value={peso(terms.reservation_fee)} />
+          <Text style={styles.meta}>{terms.reservation_fee_deductible ? 'The reservation fee is part of the consultation fee.' : 'The reservation fee is charged on top of the consultation fee.'}</Text>
+        </>
+      ) : null}
+      {terms.total_due.amount !== terms.consultation_fee.amount ? <Fact label="Total for this visit" value={peso(terms.total_due)} /> : null}
+      {options.length > 1 ? (
+        <ChoiceGroup<Choice> label="How much do you pay now?" variant="list" disabled={locked} value={option?.choice ?? null} onChange={onChoice} error={error} options={options.map((o) => ({ value: o.choice, label: optionLabel(o) }))} />
+      ) : null}
+      {options.length === 1 ? (
+        <>
+          <Fact label="You pay now, online" value={option!.online_due.amount > 0 ? peso(option!.online_due) : 'Nothing'} />
+          {option!.at_clinic_due.amount > 0 ? <Fact label="You pay at the clinic" value={peso(option!.at_clinic_due)} /> : null}
+        </>
+      ) : null}
+      {byHand(terms, option) ? <Notice tone="warning" message={APPROVAL_NOTE} /> : null}
+      {options.length ? <Text style={styles.body}>{cancellationText(terms, option, now)}</Text> : null}
+      {option && option.choice !== 'CLINIC' ? <Notice tone="warning" message={PAYMENT_CONFIRMS} /> : null}
+    </>
+  );
+}
+
+const createStyles = (c: ThemeColors) =>
+  StyleSheet.create({
+    body: { ...typography.body, color: c.textPrimary },
+    meta: { ...typography.small, color: c.textMuted },
+  });

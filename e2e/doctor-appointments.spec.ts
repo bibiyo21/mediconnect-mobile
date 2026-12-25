@@ -104,6 +104,8 @@ for (const scheme of ['light', 'dark'] as const) {
       const asked: (string | null)[][] = [];
       await page.route(/\/api\/v1\/appointments\?.*$/, (route) => {
         const url = new URL(route.request().url());
+        // The waiting requests are a second read, with no week in it (booking fees increment 19).
+        if (url.searchParams.get('status')) return route.fulfill(reply<Data<'/appointments'>>([]));
         asked.push([url.searchParams.get('from'), url.searchParams.get('to')]);
         const visit = appointment('1', 0, { starts_at: '2026-12-24T07:30:00+08:00', ends_at: '2026-12-24T07:50:00+08:00', payer_type: 'HMO', refund_eligibility: 'FULL', status: 'CANCELLED', cancellation_reason: 'Synthetic reason' });
         return route.fulfill(reply<Data<'/appointments'>>([visit]));

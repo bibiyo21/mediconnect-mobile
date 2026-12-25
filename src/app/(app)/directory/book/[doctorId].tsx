@@ -1,13 +1,17 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ChoiceGroup, Notice, Screen, StateView } from '@/components/ui';
 import { fetchVisits } from '@/features/appointments/api';
 import { fee as peso, STATUS_LABELS, when } from '@/features/appointments/copy';
+import { Fact } from '@/features/appointments/Fact';
+import { moneyLines, paysAtClinic, stateText } from '@/features/appointments/money';
 import type { Appointment } from '@/features/booking/api';
 import { countdownText, COVERAGE_PENDING, PAYMENT_NEEDED, reservedText, secondsLeft, stillAhead } from '@/features/booking/flow';
 import { PayerChoice, type Payer } from '@/features/booking/PayerChoice';
+import { byHand, CHOOSE_PAYMENT, chosenOption, fetchTerms, PAYMENT_CONFIRMS, termChanges, termsKey, type Choice, type Terms } from '@/features/booking/terms';
+import { TermsSection } from '@/features/booking/TermsSection';
 import { useBooking, type Held, type Message } from '@/features/booking/useBooking';
 import { fetchDoctor, fetchDoctorServices } from '@/features/directory/api';
 import { focusElement } from '@/features/hmo/focus';
@@ -262,9 +266,37 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
   const styles = useThemedStyles(createStyles);
   const offline = useOffline();
   const hmo = payer === 'HMO';
+  const queryClient = useQueryClient();
+  // Read once for this hold: the server compares at booking, and a change is then shown, not slipped in.
+  const read = useQuery({ queryKey: termsKey(hold.reservation_id, payer), queryFn: () => fetchTerms(hold.reservation_id, payer), staleTime: Infinity });
+  const terms = read.data;
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [choiceError, setChoiceError] = useState('');
+  // The terms the patient had accepted when the server said they changed.
+  const [was, setWas] = useState<Terms | null>(null);
+  const option = terms && !hmo ? chosenOption(terms, choice) : undefined;
+  const asks = !hmo && (terms?.payment_options.length ?? 0) > 1;
+  // 404 (`null`): booking is as it was before the clinic's settings.
   const paid = !hmo && fee?.amount !== 0;
-  const button = paid && fee ? 'Reserve this time' : 'Book this time';
-  const body = hmo ? { reservation_id: hold.reservation_id, payer_type: 'HMO' as const, hmo_membership_id: cardId } : { reservation_id: hold.reservation_id, payer_type: 'SELF_PAY' as const };
+  const sendsRequest = !!terms && !hmo && (!asks || !!option) && byHand(terms, option) && (!option || option.choice === 'CLINIC');
+  const reserves = terms ? !!option && option.choice !== 'CLINIC' : terms === null && paid && !!fee;
+  const button = sendsRequest ? 'Send request' : reserves ? 'Reserve this time' : 'Book this time';
+  const accepted = terms ? { accepted_terms: terms.terms_hash } : {};
+  const body = hmo
+    ? { reservation_id: hold.reservation_id, payer_type: 'HMO' as const, hmo_membership_id: cardId, ...accepted }
+    : { reservation_id: hold.reservation_id, payer_type: 'SELF_PAY' as const, ...accepted, ...(option ? { payment_choice: option.choice } : {}) };
+  const press = () => {
+    if (asks && !option && !flow.bookUnknown) return setChoiceError(CHOOSE_PAYMENT);
+    setChoiceError('');
+    void flow.book(body, button, {
+      termsChanged: () => {
+        setWas(terms ?? null);
+        setChoice(null);
+        void queryClient.resetQueries({ queryKey: ['booking-terms', hold.reservation_id] });
+      },
+    });
+  };
+  const changes = was && terms && !hmo ? termChanges(was, terms) : [];
 
   // Its own short screen, so it is in view wherever the patient had scrolled to when they pressed back.
   if (leaving) {
@@ -289,18 +321,42 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
         <Fact label="Where" value={place} />
         <Fact label="Service" value={service} />
         <Fact label="Patient" value={patientName} />
-        <Fact label="Listed fee" value={fee ? peso(fee) : 'Not listed'} />
+        {terms && !hmo ? <Fact label="Consultation fee" value={peso(terms.consultation_fee)} /> : <Fact label="Listed fee" value={fee ? peso(fee) : 'Not listed'} />}
       </Card>
       <Card title="Payment">
         <PayerChoice patientId={patientId} date={slot.local_date} payer={payer} cardId={cardId} locked={flow.busy || flow.bookUnknown} onPayer={onPayer} onCard={onCard} />
-        {paid ? <Notice tone="warning" message={`${fee ? '' : 'If this service has a fee: '}Reserving does not confirm your visit; payment does. You can pay on the next screens. An unpaid time is released and you will not have a visit.`} /> : null}
+        {changes.map((change) => <Notice key={change} tone="warning" message={change} />)}
+        {terms === undefined ? (
+          read.isError ? (
+            <StateView state="error" message={userMessage(read.error)} onRetry={() => void read.refetch()} />
+          ) : offline ? (
+            <StateView state="error" message="You are offline. Connect to see the price and payment rules." />
+          ) : (
+            <StateView state="loading" message="Getting the price and payment rules" />
+          )
+        ) : null}
+        {terms && !hmo ? (
+          <TermsSection
+            terms={terms}
+            choice={choice}
+            locked={flow.busy || flow.bookUnknown}
+            error={choiceError || undefined}
+            now={read.dataUpdatedAt + hold.skew}
+            onChoice={(c) => {
+              setChoice(c);
+              setChoiceError('');
+              flow.clearMessage();
+            }}
+          />
+        ) : null}
+        {terms === null && paid ? <Notice tone="warning" message={`${fee ? '' : 'If this service has a fee: '}${PAYMENT_CONFIRMS}`} /> : null}
         <Text style={styles.meta}>Nothing is charged when you press {button}.</Text>
       </Card>
       {offline ? <Notice tone="warning" message="You are offline. Connect to book." /> : null}
       {/* Beside the buttons: at the top of this screen it would be out of view. */}
       <Feedback message={flow.message} />
       {flow.bookUnknown && !flow.message?.visits ? <Button label="Open My visits" variant="secondary" onPress={() => router.push('/appointments')} /> : null}
-      <Button label={button} loading={flow.busy} disabled={offline || (hmo && !cardId)} onPress={() => flow.book(body, button)} />
+      <Button label={button} loading={flow.busy} disabled={offline || (hmo && !cardId) || terms === undefined} onPress={press} />
       <Button label="Choose another time" variant="secondary" disabled={flow.busy || offline} onPress={() => flow.release(hold, body, button)} />
     </Screen>
   );
@@ -332,14 +388,17 @@ function Countdown({ hold, waiting, onExpired }: { hold: Held; waiting: boolean;
 function Result({ booked, listedFee, note, onBack }: { booked: Appointment; listedFee: { amount: number } | null; note?: string; onBack: () => void }) {
   const confirmed = booked.status === 'CONFIRMED';
   const unpaid = booked.status === 'PENDING_PAYMENT';
-  const title = confirmed ? 'Appointment confirmed' : unpaid ? 'Payment needed' : 'Booking received';
+  const waiting = booked.status === 'PENDING_CONFIRMATION';
+  const title = confirmed ? 'Appointment confirmed' : unpaid ? 'Payment needed' : waiting ? 'Waiting for the clinic' : 'Booking received';
   return (
     <Screen title={title}>
       {note ? <Notice tone="info" message={note} /> : null}
       <StepStart>
         {confirmed ? <Notice tone="success" message="Your visit is booked." /> : null}
         {unpaid ? <Notice tone="warning" message={`${PAYMENT_NEEDED}${reservedText(booked.hold_expires_at, booked.hold_expires_at ? when(booked.hold_expires_at) : '')}`} /> : null}
-        {!confirmed && !unpaid ? <Notice tone="warning" message="This visit is not confirmed yet. Ask the clinic." /> : null}
+        {confirmed && paysAtClinic(booked) ? <Notice tone="info" message="Nothing was paid online. You pay at the clinic." /> : null}
+        {waiting ? <Notice tone="warning" message={`Your request was sent. ${stateText(booked)}`} /> : null}
+        {!confirmed && !unpaid && !waiting ? <Notice tone="warning" message="This visit is not confirmed yet. Ask the clinic." /> : null}
       </StepStart>
       {listedFee && listedFee.amount !== booked.fee.amount ? <Notice tone="warning" message={`The fee for this visit is ${peso(booked.fee)}. The listed fee was ${peso(listedFee)} when you held the time.`} /> : null}
       <Card title="Details">
@@ -349,22 +408,13 @@ function Result({ booked, listedFee, note, onBack }: { booked: Appointment; list
         {booked.location ? <Fact label="Where" value={`${booked.location.clinic_name}, ${booked.location.name}`} /> : null}
         <Fact label="Patient" value={`${booked.patient.first_name} ${booked.patient.last_name}`} />
         <Fact label="Fee" value={peso(booked.fee)} />
+        {moneyLines(booked).map((line) => <Fact key={line.label} label={line.label} value={line.value} />)}
         <Fact label="Payment" value={booked.payer_type === 'HMO' ? 'HMO' : 'Self-pay'} />
       </Card>
       {booked.payer_type === 'HMO' ? <Notice tone="warning" message={COVERAGE_PENDING} /> : null}
-      <Button label={unpaid ? `Pay ${peso(booked.fee)}` : 'View this visit'} onPress={() => router.replace({ pathname: '/appointments/[id]', params: { id: booked.id } })} />
+      <Button label={unpaid ? `Pay ${peso(booked.due_online ?? booked.fee)}` : 'View this visit'} onPress={() => router.replace({ pathname: '/appointments/[id]', params: { id: booked.id } })} />
       <Button label="Back to doctor" variant="secondary" onPress={onBack} />
     </Screen>
-  );
-}
-
-function Fact({ label, value }: { label: string; value: string }) {
-  const styles = useThemedStyles(createStyles);
-  return (
-    <View accessible accessibilityLabel={`${label}: ${value}`}>
-      <Text style={styles.meta}>{label}</Text>
-      <Text style={styles.body}>{value}</Text>
-    </View>
   );
 }
 

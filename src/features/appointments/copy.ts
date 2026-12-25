@@ -3,6 +3,7 @@ import { formatManilaTime } from '@/features/scheduling/format';
 import { formatManilaDate } from '@/lib/dates';
 import { centavosToPesos } from '@/lib/money';
 import type { Appointment, AppointmentDetail } from './api';
+import { paysAtClinic } from './money';
 
 export type Coverage = NonNullable<AppointmentDetail['coverage']>;
 export type CancellationPreview = NonNullable<AppointmentDetail['cancellation_preview']>;
@@ -59,11 +60,12 @@ export function nextSteps(coverage: Coverage, canPay: boolean, canCancel: boolea
 }
 
 /** What cancelling would do about money. Worded only from `refund_request_amount`: a request staff decide, never money sent. */
-export function cancellationOutcome(preview: CancellationPreview, visitFee: { amount: number }): string {
+export function cancellationOutcome(preview: CancellationPreview, visitFee: { amount: number }, atClinic = false): string {
   if (preview.refund_request_amount) {
     return `Cancelling will open a refund request for ${fee(preview.refund_request_amount)}. Staff must approve it before any money is returned.`;
   }
   if (visitFee.amount === 0) return 'This visit has no fee.';
+  if (atClinic) return 'Nothing was paid online for this visit, so cancelling moves no money.';
   const ended = preview.refund_eligibility === 'NONE' ? 'The free cancellation period has ended. ' : '';
   return `${ended}Cancelling will not open a refund request. If you have paid, contact the clinic.`;
 }
@@ -105,8 +107,9 @@ export const moveNote = (selfPayConsented: boolean) =>
     : 'Moving keeps your visit booked. The clinic is asked to check your HMO coverage again. A coverage the clinic had confirmed is not confirmed for the new time until the clinic records it.';
 
 /** The server counts free cancellation from the new start, and a clinic's request to move ends with the move. */
-export function moveCancelNote(visit: Pick<AppointmentDetail, 'fee' | 'payer_type' | 'needs_rescheduling'>): string {
+export function moveCancelNote(visit: Pick<AppointmentDetail, 'fee' | 'payer_type' | 'needs_rescheduling' | 'due_at_clinic' | 'paid_online'>): string {
   if (visit.fee.amount === 0 || visit.payer_type === 'HMO') return '';
+  if (paysAtClinic(visit)) return 'Nothing was paid online for this visit. Moving does not change that: you pay at the clinic.';
   const clinic = visit.needs_rescheduling ? ' The free cancellation you have because the clinic asked for a new time ends when you move.' : '';
   return `Free cancellation is counted from the new time, so after moving to a closer time you may no longer cancel for free.${clinic}`;
 }
@@ -120,6 +123,8 @@ export const MOVE_REFUSALS: Record<string, { text: string; again?: boolean }> = 
   reschedule_patient_only: { text: 'Only the patient or their guardian can move this visit here. Contact the clinic.' },
   reschedule_not_confirmed: { text: 'Only a confirmed visit can be moved. Its current status is shown on this screen.' },
   reschedule_started: { text: 'This visit has already started, so it cannot be moved. Contact the clinic.' },
+  reschedule_needs_approval: { text: 'The clinic approved this time, so only the clinic can change it. Ask the clinic for a new time, or cancel and book again.' },
+  reschedule_terms_changed: { text: 'The clinic’s payment or approval rules for that time are different, so your visit was not moved. Choose another time, ask the clinic, or cancel and book again.', again: true },
   reschedule_window_closed: { text: 'It is now too close to the visit to move this paid visit here. Contact the clinic.' },
   reschedule_other_patient: { text: 'The held time was for a different patient. Please choose a time again.', again: true },
   reschedule_other_service: { text: 'That time is for a different service. Choose another time. To change the service, contact the clinic.', again: true },

@@ -75,6 +75,8 @@ export async function mockApi(page: Page, { signedIn, doctor = null }: { signedI
   await page.route(/\/api\/v1\/notifications(\?.*)?$/, (route) => route.fulfill(ok<Data<'/notifications'>>([], 200, { next_cursor: null, unread_count: 0 })));
   await page.route('**/api/v1/notifications/unread-count', (route) => route.fulfill(ok<Data<'/notifications/unread-count'>>({ unread_count: 0 })));
   await page.route('**/api/v1/auth/change-password', (route) => route.fulfill(bare(200)));
+  // Booking terms of a held time: 404 is what a server with the clinic booking settings off answers (every server today).
+  await page.route(/\/api\/v1\/availability\/holds\/[^/]+\/terms(\?.*)?$/, (route) => route.fulfill(refused(404, 'NOT_FOUND', 'Not found.')));
   // Saved HMO cards are read when "I have an HMO" is chosen; none by default, so no spec reaches a real server (whose 401 starts a session check).
   await page.route(/\/api\/v1\/patients\/me\/hmo-memberships(\?.*)?$/, (route) => route.fulfill(ok<Data<'/patients/me/hmo-memberships'>>([])));
   await page.route('**/api/v1/auth/devices', (route) =>

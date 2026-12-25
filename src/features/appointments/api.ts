@@ -43,6 +43,21 @@ export async function fetchVisit(id: string): Promise<AppointmentDetail> {
   return { ...take<AppointmentDetail>(result), skew: clockSkew(result.response?.headers.get('date'), Date.now()) };
 }
 
+/** Bookings of the signed-in doctor that wait for an answer, soonest visit first. */
+export async function fetchWaiting(cursor?: string): Promise<{ items: Appointment[]; next: string | null }> {
+  const result = await api.GET('/appointments', { params: { query: { as: 'doctor', status: 'PENDING_CONFIRMATION', cursor } } });
+  const items = take<Appointment[]>(result);
+  const meta = (result.data as { meta?: { next_cursor?: string | null } | string } | undefined)?.meta;
+  return { items, next: typeof meta === 'object' ? (meta.next_cursor ?? null) : null };
+}
+
+/** Approve or decline; the server takes no body. */
+export async function answerBooking(id: string, answer: 'approve' | 'decline', idempotencyKey: string): Promise<void> {
+  await prepareWrites();
+  const params = { path: { id }, header: { 'Idempotency-Key': idempotencyKey } };
+  take(answer === 'approve' ? await api.POST('/appointments/{id}/approve', { params }) : await api.POST('/appointments/{id}/decline', { params }));
+}
+
 export async function cancelVisit(id: string, body: CancelBody, idempotencyKey: string): Promise<void> {
   await prepareWrites();
   take(await api.POST('/appointments/{id}/cancel', { body, params: { path: { id }, header: { 'Idempotency-Key': idempotencyKey } } }));
@@ -76,5 +91,6 @@ export const visitKeys = {
   all: ['appointments'] as const,
   list: (view: VisitView) => ['appointments', 'list', view] as const,
   doctor: (from: string) => ['appointments', 'doctor', from] as const,
+  waiting: ['appointments', 'waiting'] as const,
   one: (id: string) => ['appointments', 'one', id] as const,
 };

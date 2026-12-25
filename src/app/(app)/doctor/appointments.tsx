@@ -5,6 +5,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
 import { fetchDoctorAppointments, visitKeys, type Appointment } from '@/features/appointments/api';
 import { placeName, STATUS_LABELS } from '@/features/appointments/copy';
+import { moneyLines } from '@/features/appointments/money';
+import { WaitingRequests } from '@/features/appointments/WaitingRequests';
 import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
@@ -19,7 +21,7 @@ import { useScreenInterval } from '@/features/realtime/useScreenInterval';
 const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400 * 1000).toISOString().slice(0, 10);
 const dayTitle = (day: string) => formatManilaDate(`${day}T00:00:00+08:00`);
 
-/** The doctor's appointments, a week at a time (read only). Names and times only; nothing is stored on the device. */
+/** The doctor's appointments, a week at a time, and the requests that wait for an answer. Names and times only; nothing is stored on the device. */
 export default function DoctorAppointments() {
   const styles = useThemedStyles(createStyles);
   const offline = useOffline();
@@ -55,6 +57,7 @@ export default function DoctorAppointments() {
       <Text style={styles.time}>{when}</Text>
       <Text style={styles.body}>{`${a.patient.first_name} ${a.patient.last_name} · ${a.service.name}`}</Text>
       <Text style={styles.meta}>{`${placeName(a.location)} · ${STATUS_LABELS[a.status]}`}</Text>
+      {moneyLines(a).map((line) => <Text key={line.label} style={styles.meta}>{`${line.label}: ${line.value}`}</Text>)}
       <Text style={styles.meta}>{`Reference ${a.reference_code}${a.needs_rescheduling && a.status !== 'CANCELLED' ? ' · needs a new time' : ''}`}</Text>
     </View>
   );
@@ -67,6 +70,7 @@ export default function DoctorAppointments() {
         {week === 0 ? null : <Button label="This week" variant="secondary" onPress={() => setWeek(0)} />}
         <Button label="Later week" variant="secondary" onPress={() => setWeek(week + 1)} />
       </View>
+      <WaitingRequests />
       {offline && list.data ? <Notice tone="warning" message="You are offline. This may be out of date." /> : null}
       {!list.data && !list.isError ? (
         offline ? <StateView state="error" message="You are offline. Connect to the internet to see your appointments." onRetry={() => list.refetch()} /> : <StateView state="loading" message="Loading appointments" />

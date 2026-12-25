@@ -13,6 +13,7 @@ import { IntentKeys } from '@/features/walkins/idempotency';
 import { userMessage } from '@/lib/errors';
 import { bookAppointment, holdSlot, releaseHold, type Appointment, type BookBody, type Hold } from './api';
 import { CHECK_FIRST, HOLD_ENDED, inDoubt, keepsKey, refusalText, UNKNOWN_HOLD } from './flow';
+import { TERMS_CHANGED } from './terms';
 
 export type Held = Hold & {
   /** Server clock minus device clock, in milliseconds. */
@@ -37,6 +38,11 @@ export function useBooking(refetchTimes: () => unknown) {
   // An unanswered request: the same one is the only one that may be sent again.
   const [holdUnknown, setHoldUnknown] = useState(false);
   const [bookUnknown, setBookUnknown] = useState(false);
+
+  // What the unanswered booking sent: the retry is that request, whatever the screen reads in between.
+  const sent = useRef<BookBody | null>(null);
+  // A second press in the same frame, before the button is shown as busy.
+  const inFlight = useRef(false);
 
   // A hold that was asked for after the screen is gone is given back. Unanswered, asking again returns it.
   const gone = useRef(false);
@@ -99,9 +105,16 @@ export function useBooking(refetchTimes: () => unknown) {
     }
   };
 
-  /** `leaving`: the hold turned out to be booked already, so the same request is sent again only to show that booking. */
-  const book = async (body: BookBody, button: string, leaving = false) => {
-    const intent = `book|${body.reservation_id}|${body.payer_type}|${body.hmo_membership_id ?? ''}`;
+  /**
+   * `leaving`: the hold turned out to be booked already, so the same request is sent again only to show that booking.
+   * `termsChanged`: nothing was booked because the accepted terms are no longer in force.
+   */
+  const book = async (next: BookBody, button: string, { leaving = false, termsChanged }: { leaving?: boolean; termsChanged?: () => void } = {}) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const body = bookUnknown && sent.current ? sent.current : next;
+    sent.current = body;
+    const intent = `book|${body.reservation_id}|${body.payer_type}|${body.hmo_membership_id ?? ''}|${body.payment_choice ?? ''}|${body.accepted_terms ?? ''}`;
     setBusy(true);
     setSending(true);
     setMessage(null);
@@ -113,7 +126,11 @@ export function useBooking(refetchTimes: () => unknown) {
       void queryClient.invalidateQueries({ queryKey: visitKeys.all });
     } catch (error) {
       keys.settle(intent, keepsKey(error));
-      if (error instanceof ApiError && (error.code === 'SLOT_UNAVAILABLE' || error.status === 404)) {
+      if (error instanceof ApiError && error.reasonCode === 'terms_changed') {
+        setBookUnknown(false);
+        fail(TERMS_CHANGED);
+        termsChanged?.();
+      } else if (error instanceof ApiError && (error.code === 'SLOT_UNAVAILABLE' || error.status === 404)) {
         const why = error.status === 404 ? HOLD_ENDED : error.message;
         const check = bookUnknown || why.includes('already used');
         startAgain(check ? `${why} ${CHECK_FIRST}` : why, 'error', check);
@@ -131,6 +148,7 @@ export function useBooking(refetchTimes: () => unknown) {
         fail(`That time was busy for a moment. Please press "${button}" again.`);
       } else fail(userMessage(error));
     } finally {
+      inFlight.current = false;
       setBusy(false);
       setSending(false);
     }
@@ -151,7 +169,7 @@ export function useBooking(refetchTimes: () => unknown) {
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
       // 422: this hold is already a booking.
-      if (status === 422 && unanswered && body) await book(body, button, true);
+      if (status === 422 && unanswered && body) await book(body, button, { leaving: true });
       else if (status === 422) fail(`${refusalText(error as ApiError)} ${CHECK_FIRST}`, true);
       else if (unanswered && status === 404) startAgain(`${HOLD_ENDED} ${CHECK_FIRST}`, 'error', true);
       else if (unanswered) fail(`We still do not know whether your booking was made, so this time was not released. ${CHECK_FIRST}`, true);

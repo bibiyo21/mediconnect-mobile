@@ -2,13 +2,14 @@ import { ApiError } from '@mediconnect/api-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
 import { fetchVisit, visitKeys, type AppointmentDetail } from '@/features/appointments/api';
 import { CancelPanel } from '@/features/appointments/CancelPanel';
 import { CheckInCard } from '@/features/appointments/CheckInCard';
 import { fee, payerName, placeName, PROPOSAL_CHANGED, PROPOSAL_CLOSED, STATUS_LABELS, when } from '@/features/appointments/copy';
 import { CoveragePanel } from '@/features/appointments/CoveragePanel';
+import { Fact } from '@/features/appointments/Fact';
+import { moneyLines, stateText } from '@/features/appointments/money';
 import { MovePanel } from '@/features/appointments/MovePanel';
 import type { ActionName, Note } from '@/features/appointments/Outcome';
 import { ProposalPanel } from '@/features/appointments/ProposalPanel';
@@ -19,8 +20,6 @@ import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 import { userMessage } from '@/lib/errors';
 import { viewingVisit } from '@/lib/pendingLink';
-import { typography } from '@/theme/tokens';
-import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 import { useScreenInterval } from '@/features/realtime/useScreenInterval';
 
 const TITLE = 'Your visit';
@@ -63,6 +62,7 @@ export default function Visit() {
   }
 
   const v = visit.data;
+  const waiting = stateText(v);
   // Not refetch(): the query library holds a read while the phone is offline, so a write waiting on it would be sent on
   // reconnect, long after the press. This read fails at once.
   const reload = async (): Promise<AppointmentDetail | undefined> => {
@@ -113,6 +113,8 @@ export default function Visit() {
       {v.status === 'PENDING_PAYMENT' && !underReview ? (
         <Notice tone="warning" message={`This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '', serverNow(v.skew))} ${v.allowed_actions.includes('pay') ? 'Pay below, or contact the clinic.' : 'Contact the clinic.'}`} />
       ) : null}
+      {waiting ? <Notice tone={v.status === 'PENDING_CONFIRMATION' ? 'warning' : 'info'} message={waiting} /> : null}
+      {waiting && v.status !== 'PENDING_CONFIRMATION' ? <Button label="Book another time" variant="secondary" onPress={() => router.push({ pathname: '/directory/book/[doctorId]', params: { doctorId: v.doctor.id } })} /> : null}
       {v.needs_rescheduling ? (
         <Notice tone="warning" message={`The clinic changed its schedule and this visit needs a new time. ${v.reschedule_proposal ? 'See the proposed time below.' : v.allowed_actions.includes('reschedule') ? 'Move it below, or contact the clinic.' : 'Contact the clinic.'}`} />
       ) : null}
@@ -127,6 +129,7 @@ export default function Visit() {
         <Fact label="Patient" value={`${v.patient.first_name} ${v.patient.last_name}`} />
         <Fact label="Payment" value={payerName(v)} />
         <Fact label="Fee" value={fee(v.fee)} />
+        {moneyLines(v).map((line) => <Fact key={line.label} label={line.label} value={line.value} />)}
       </Card>
       {v.payer_type === 'SELF_PAY' && v.fee.amount > 0 ? <PaymentPanel key={v.id} visit={v} offline={offline} reload={reload} blocked={active !== null} onReview={setUnderReview} /> : null}
       <CheckInCard visit={v} offline={offline} onRefresh={reload} />
@@ -139,19 +142,3 @@ export default function Visit() {
     </Screen>
   );
 }
-
-function Fact({ label, value }: { label: string; value: string }) {
-  const styles = useThemedStyles(createStyles);
-  return (
-    <View accessible accessibilityLabel={`${label}: ${value}`}>
-      <Text style={styles.meta}>{label}</Text>
-      <Text style={styles.body}>{value}</Text>
-    </View>
-  );
-}
-
-const createStyles = (c: ThemeColors) =>
-  StyleSheet.create({
-    body: { ...typography.body, color: c.textPrimary },
-    meta: { ...typography.small, color: c.textMuted },
-  });

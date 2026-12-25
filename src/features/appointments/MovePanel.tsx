@@ -21,6 +21,7 @@ import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 import { moveVisit, visitKeys, type AppointmentDetail } from './api';
 import type { PanelProps } from './CancelPanel';
+import { Fact } from './Fact';
 import { fee, MOVE_CHECK, MOVE_CLOSED, MOVE_REFUSALS, MOVE_UNKNOWN, moveCancelNote, moveNote, movedText, placeName, TIMES_STALE, when } from './copy';
 import { Heading, Outcome, type Result } from './Outcome';
 
@@ -348,16 +349,6 @@ export function MovePanel({ visit, offline, reload, open, blocked, onOpen, note,
       {list.length > 0 || holdUnknown ? <Button label={holdUnknown ? 'Try again' : 'Hold this time'} loading={busy} disabled={offline || !target} onPress={holdTime} /> : null}
       <Button label="Keep current time" variant="secondary" disabled={busy} onPress={keep} />
     </Card>
-  );
-}
-
-function Fact({ label, value }: { label: string; value: string }) {
-  const styles = useThemedStyles(createStyles);
-  return (
-    <View accessible accessibilityLabel={`${label}: ${value}`}>
-      <Text style={styles.meta}>{label}</Text>
-      <Text style={styles.body}>{value}</Text>
-    </View>
   );
 }
 
