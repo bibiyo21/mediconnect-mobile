@@ -24,7 +24,7 @@ export async function fetchTerms(reservationId: string, payer: Terms['payer_type
   return take<Terms>(result);
 }
 
-export const TERMS_CHANGED = 'The price or rules changed, so nothing was booked. Check them below and choose again.';
+export const TERMS_CHANGED = 'The price or rules changed, so nothing was booked. Check the changes, then try again.';
 export const CHOOSE_PAYMENT = 'Choose how to pay.';
 export const APPROVAL_NOTE = 'The clinic must accept your request before your visit is confirmed. If it does not answer in time, the request expires and the time is released.';
 export const PAYMENT_CONFIRMS = 'Reserving does not confirm your visit; payment does. You can pay on the next screens. An unpaid time is released and you will not have a visit.';

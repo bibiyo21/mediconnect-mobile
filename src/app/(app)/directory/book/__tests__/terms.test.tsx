@@ -171,7 +171,7 @@ it('changed terms book nothing: they are read again, the change is shown and ask
   await tap(/Pay the reservation fee now/, 'radio');
   mocked.fetchTerms.mockResolvedValue(someTerms({ terms_hash: 'hash-2', consultation_fee: php(70000), total_due: php(70000), payment_options: [{ choice: 'RESERVATION_FEE', online_due: php(20000), at_clinic_due: php(50000) }, { choice: 'FULL_ONLINE', online_due: php(70000), at_clinic_due: php(0) }] }));
   await tap('Reserve this time');
-  see('The price or rules changed, so nothing was booked. Check them below and choose again.');
+  see('The price or rules changed, so nothing was booked. Check the changes, then try again.');
   see('Consultation fee was ₱650.00, now ₱700.00.');
   expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
   // The earlier choice is not carried over.
