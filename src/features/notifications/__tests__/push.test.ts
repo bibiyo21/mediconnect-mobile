@@ -1,9 +1,11 @@
 import { api, session } from '@/lib/api';
 import { noPushTokens, registerForPush } from '../push';
+import type { Data } from '../../../../testing/contract';
 
+type mockSaved = Data<'/notifications/device-tokens', 'post'>;
 jest.mock('@/lib/api', () => {
   const { answered } = jest.requireActual<typeof import('../../../../testing/contract')>('../../../../testing/contract');
-  return { api: { POST: jest.fn(async () => answered<import('../../../../testing/contract').Data<'/notifications/device-tokens', 'post'>>({})) }, session: { mode: 'token' } };
+  return { api: { POST: jest.fn(async () => answered<mockSaved>({})) }, session: { mode: 'token' } };
 });
 
 const source = { getToken: jest.fn(async () => ({ provider: 'FCM' as const, token: 'synthetic-token' })) };
