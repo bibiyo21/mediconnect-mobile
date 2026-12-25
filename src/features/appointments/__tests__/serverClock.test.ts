@@ -3,14 +3,16 @@ import { fetchVisit } from '../api';
 import { acceptRule, nextSteps, type Coverage } from '../copy';
 import { fetchPayment } from '@/features/payments/api';
 import { api } from '@/lib/api';
+import { aPayment, anAppointment } from '../../../../testing/contract';
 
 jest.mock('@/lib/api', () => ({ api: { GET: jest.fn() }, prepareWrites: jest.fn() }));
 
 const HOUR = 3_600_000;
-const reply = (date: number) => ({ data: { success: true, data: { id: 'x' } }, response: new Response(null, { status: 200, headers: { Date: new Date(date).toUTCString() } }) });
+/** `GET /appointments/{id}` or `/payments/{id}` with a Date header: only the clock is read here. */
+const reply = <T,>(data: T, date: number) => ({ data: { success: true, data }, response: new Response(null, { status: 200, headers: { Date: new Date(date).toUTCString() } }) }) as never;
 
-it.each([['visit', fetchVisit], ['payment', fetchPayment]] as const)('reads the clock difference of the %s from the Date header', async (_, read) => {
-  jest.mocked(api.GET).mockResolvedValue(reply(Date.now() + HOUR) as never);
+it.each([['visit', fetchVisit, anAppointment()], ['payment', fetchPayment, aPayment()]] as const)('reads the clock difference of the %s from the Date header', async (_, read, body) => {
+  jest.mocked(api.GET).mockResolvedValue(reply(body, Date.now() + HOUR));
   const found = await read('ap1');
   expect(Math.abs((found?.skew ?? 0) - HOUR)).toBeLessThan(5_000);
 });

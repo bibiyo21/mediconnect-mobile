@@ -14,6 +14,7 @@ import { WalkInError } from '@/features/walkins/api';
 import * as patientApi from '@/features/walkins/patientApi';
 import { fetchCards } from '@/features/hmo/api';
 import JoinScreen from '../[serviceId]';
+import { aCard, aDependent, aMyProfile, aPatientEntry } from '../../../../../../testing/contract';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, useLocalSearchParams: () => ({ serviceId: 's1' }) }));
 jest.mock('@/components/ui/Screen', () => {
@@ -27,7 +28,7 @@ jest.mock('@/features/hmo/api', () => ({ ...jest.requireActual('@/features/hmo/a
 jest.mock('@/features/patients/api', () => ({ fetchMyProfile: jest.fn(), fetchDependents: jest.fn() }));
 jest.mock('@/features/walkins/patientApi', () => ({ ...jest.requireActual('@/features/walkins/patientApi'), fetchJoinPreview: jest.fn(), joinQueue: jest.fn() }));
 
-const mocked = patientApi as unknown as Record<string, jest.Mock>;
+const mocked = jest.mocked(patientApi);
 
 function preview(overrides: Partial<patientApi.JoinPreview> = {}): patientApi.JoinPreview {
   return {
@@ -37,7 +38,7 @@ function preview(overrides: Partial<patientApi.JoinPreview> = {}): patientApi.Jo
     ...overrides,
   };
 }
-const entry = { id: 'en1', label: 'A-07' } as patientApi.MyEntry;
+const entry = aPatientEntry();
 const refused = (code: string, extra: Record<string, unknown> = {}) => new WalkInError(409, { success: false, message: 'x', errors: {}, code, ...extra } as never);
 
 async function renderScreen() {
@@ -53,8 +54,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(useOffline).mockReturnValue(false);
   jest.mocked(useRealtimeStatus).mockReturnValue({ live: true, refetchInterval: false, statusChanged: false, clearStatusChanged: () => {} });
-  jest.mocked(fetchMyProfile).mockResolvedValue({ id: 'p1', first_name: 'Ana', last_name: 'Reyes' } as never);
-  jest.mocked(fetchDependents).mockResolvedValue([{ id: 'p2', first_name: 'Lia', last_name: 'Reyes' }] as never);
+  jest.mocked(fetchMyProfile).mockResolvedValue(aMyProfile());
+  jest.mocked(fetchDependents).mockResolvedValue([aDependent({ id: 'p2' })]);
   mocked.fetchJoinPreview.mockResolvedValue(preview());
   jest.mocked(fetchCards).mockResolvedValue([]);
 });
@@ -205,10 +206,7 @@ describe('answers that are screens, not errors', () => {
 });
 
 describe('a saved HMO card', () => {
-  const card = (over: object = {}) => ({
-    id: 'c1', patient_profile_id: 'p1', hmo: { id: 'h1', name: 'Sample HMO', listed: true, regulator_not_listed: false }, submission: null, plan: null,
-    membership_number_masked: '••••4321', valid_from: null, valid_until: null, ...over,
-  });
+  const card = aCard;
   const chooseHmo = async () => {
     await tap(screen.getByRole('radio', { name: 'I have an HMO' }));
     // The card list is read only now.
@@ -217,7 +215,7 @@ describe('a saved HMO card', () => {
   const cardRadio = () => screen.getByRole('radio', { name: 'Sample HMO · ••••4321' });
 
   it('is offered only for its owner and only while usable on the day', async () => {
-    jest.mocked(fetchCards).mockResolvedValue([card({ patient_profile_id: 'p2' }), card({ id: 'c2', valid_until: '2026-11-01' })] as never);
+    jest.mocked(fetchCards).mockResolvedValue([card({ patient_profile_id: 'p2' }), card({ id: 'c2', valid_until: '2026-11-01' })]);
     await renderScreen();
     await chooseHmo();
     expect(screen.queryByRole('radio', { name: /Sample HMO/ })).toBeNull();
@@ -225,7 +223,7 @@ describe('a saved HMO card', () => {
   });
 
   it('is sent without a typed name', async () => {
-    jest.mocked(fetchCards).mockResolvedValue([card()] as never);
+    jest.mocked(fetchCards).mockResolvedValue([card()]);
     mocked.joinQueue.mockResolvedValue(entry);
     await renderScreen();
     await chooseHmo();
@@ -235,7 +233,7 @@ describe('a saved HMO card', () => {
   });
 
   it('a refusal unchooses it, says so and keeps the typed name as a way in', async () => {
-    jest.mocked(fetchCards).mockResolvedValue([card()] as never);
+    jest.mocked(fetchCards).mockResolvedValue([card()]);
     mocked.joinQueue.mockRejectedValue(new WalkInError(422, { success: false, message: 'x', errors: { hmo_membership_id: ['Refused here.'] }, code: 'VALIDATION_FAILED' } as never));
     await renderScreen();
     await chooseHmo();
@@ -268,7 +266,7 @@ describe('a saved HMO card', () => {
   });
 
   it('a chosen card does not follow the next person, nor come back with the first', async () => {
-    jest.mocked(fetchCards).mockResolvedValue([card()] as never);
+    jest.mocked(fetchCards).mockResolvedValue([card()]);
     mocked.joinQueue.mockResolvedValue(entry);
     await renderScreen();
     await chooseHmo();
@@ -280,7 +278,7 @@ describe('a saved HMO card', () => {
   });
 
   it('a lost answer keeps the key for the same card and takes a new one once the card changes', async () => {
-    jest.mocked(fetchCards).mockResolvedValue([card(), card({ id: 'c2', membership_number_masked: '••••9999' })] as never);
+    jest.mocked(fetchCards).mockResolvedValue([card(), card({ id: 'c2', membership_number_masked: '••••9999' })]);
     mocked.joinQueue.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(entry);
     await renderScreen();
     await chooseHmo();
@@ -295,7 +293,7 @@ describe('a saved HMO card', () => {
   });
 
   it('says why a saved card cannot be used', async () => {
-    jest.mocked(fetchCards).mockResolvedValue([card({ valid_until: '2026-11-01' })] as never);
+    jest.mocked(fetchCards).mockResolvedValue([card({ valid_until: '2026-11-01' })]);
     await renderScreen();
     await chooseHmo();
     expect(screen.getByText('Sample HMO · ••••4321 cannot be used: it has expired by that date.')).toBeTruthy();

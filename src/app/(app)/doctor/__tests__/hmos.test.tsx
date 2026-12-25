@@ -10,6 +10,8 @@ import { fetchPlans, searchHmos } from '@/features/hmo/api';
 import { focusElement } from '@/features/hmo/focus';
 import { useOffline } from '@/features/presence/hooks';
 import HmosScreen from '../hmos';
+import { aDoctorProfile } from '../../../../../testing/contract';
+import type { Schema } from '../../../../../testing/contract';
 
 jest.mock('@/components/ui/Screen', () => {
   const { Text: T, View: V } = jest.requireActual('react-native');
@@ -21,10 +23,10 @@ jest.mock('@/features/doctors/api', () => ({ fetchMyDoctorProfile: jest.fn() }))
 jest.mock('@/features/hmo/api', () => ({ ...jest.requireActual('@/features/hmo/api'), searchHmos: jest.fn(), fetchPlans: jest.fn() }));
 jest.mock('@/features/acceptances/api', () => ({ fetchAcceptances: jest.fn(), addOnlineAcceptance: jest.fn(), endAcceptance: jest.fn() }));
 
-const mocked = api as unknown as Record<string, jest.Mock>;
-const row = (over: object = {}) => ({
-  id: 'ac1', consultation_type: 'ONLINE', hmo: { id: 'h1', name: 'Sample HMO', regulator_not_listed: false }, plan: null, loa_required: null,
-  effective_from: '2026-01-15', effective_until: null, expired: false, verification_status: 'VERIFIED', review_note: null, ...over,
+const mocked = jest.mocked(api);
+const row = (over: Partial<Schema<'AcceptanceResource'>> = {}): Schema<'AcceptanceResource'> => ({
+  id: 'ac1', doctor_id: 'doc1', doctor_name: 'Dr. Test', clinic_name: null, location_name: null, hmo: { id: 'h1', name: 'Sample HMO', regulator_not_listed: false }, plan: null, clinic_location_id: null,
+  consultation_type: 'ONLINE', loa_required: null, effective_from: '2026-01-15', effective_until: null, expired: false, verification_status: 'VERIFIED', review_note: null, ...over,
 });
 const failure = (status: number, message = 'x') => new ApiError(status, { success: false, message, errors: {}, code: 'X' } as never);
 
@@ -44,8 +46,8 @@ async function renderScreen() {
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(useOffline).mockReturnValue(false);
-  jest.mocked(fetchMyDoctorProfile).mockResolvedValue({ id: 'doc1', onboarding_status: 'VERIFIED' } as never);
-  jest.mocked(searchHmos).mockResolvedValue([{ id: 'h1', name: 'Sample HMO' }] as never);
+  jest.mocked(fetchMyDoctorProfile).mockResolvedValue(aDoctorProfile({ id: 'doc1', onboarding_status: 'VERIFIED' }));
+  jest.mocked(searchHmos).mockResolvedValue([{ id: 'h1', name: 'Sample HMO' }]);
   jest.mocked(fetchPlans).mockResolvedValue([]);
   mocked.fetchAcceptances.mockResolvedValue([row()]);
 });

@@ -1,5 +1,7 @@
 /** Request shape of the patient's walk-in calls: what is sent, and what is never sent. */
 import { cancelMyEntry, fetchMyEntries, fetchJoinPreview, joinQueue } from '../patientApi';
+import { aPatientEntry, answered, aPreview } from '../../../../testing/contract';
+import type { Data } from '../../../../testing/contract';
 
 const mockPost = jest.fn();
 const mockGet = jest.fn();
@@ -8,7 +10,7 @@ jest.mock('@/lib/api', () => ({
   prepareWrites: async () => undefined,
 }));
 
-const ok = (data: unknown) => ({ data: { data }, response: new Response(null, { status: 200 }) });
+const ok = () => answered<Data<'/walk-ins', 'post'>>(aPatientEntry());
 const base = { doctorServiceId: 's1', patientProfileId: 'p1', hmoCardName: '', acknowledgeLateRisk: false } as const;
 
 beforeEach(() => {
@@ -18,7 +20,7 @@ beforeEach(() => {
 
 describe('joinQueue', () => {
   it('SELF_PAY sends the service, the profile and the payer only, with the key in the header', async () => {
-    mockPost.mockResolvedValue(ok({ id: 'en1' }));
+    mockPost.mockResolvedValue(ok());
     await joinQueue({ ...base, payerType: 'SELF_PAY', hmoCardName: 'stale text' }, 'key-1');
     const [path, init] = mockPost.mock.calls[0];
     expect(path).toBe('/walk-ins');
@@ -27,13 +29,13 @@ describe('joinQueue', () => {
   });
 
   it('HMO sends the typed card name, trimmed, and nothing about membership', async () => {
-    mockPost.mockResolvedValue(ok({ id: 'en1' }));
+    mockPost.mockResolvedValue(ok());
     await joinQueue({ ...base, payerType: 'HMO', hmoCardName: '  Acme Health  ' }, 'key-2');
     expect(mockPost.mock.calls[0][1].body).toEqual({ doctor_service_id: 's1', patient_profile_id: 'p1', payer_type: 'HMO', hmo_card_name_text: 'Acme Health' });
   });
 
   it('sends acknowledge_late_risk only when ticked, and never a price, channel, priority or privacy version', async () => {
-    mockPost.mockResolvedValue(ok({ id: 'en1' }));
+    mockPost.mockResolvedValue(ok());
     await joinQueue({ ...base, payerType: 'SELF_PAY', acknowledgeLateRisk: true }, 'key-3');
     const body = mockPost.mock.calls[0][1].body;
     expect(body.acknowledge_late_risk).toBe(true);
@@ -51,16 +53,16 @@ describe('joinQueue', () => {
 
 describe('reads and cancel', () => {
   it('the preview asks by service; the own list sends no location', async () => {
-    mockGet.mockResolvedValue(ok({}));
+    mockGet.mockResolvedValue(answered<Data<'/walk-ins/join-preview'>>(aPreview()));
     await fetchJoinPreview('s1');
     expect(mockGet.mock.calls[0]).toEqual(['/walk-ins/join-preview', { params: { query: { doctor_service_id: 's1' } } }]);
-    mockGet.mockResolvedValue(ok([]));
+    mockGet.mockResolvedValue(answered<Data<'/walk-ins/queue'>>([]));
     await fetchMyEntries();
     expect(mockGet.mock.calls[1]).toEqual(['/walk-ins/queue', {}]);
   });
 
   it('cancel sends a fixed reason code and the key', async () => {
-    mockPost.mockResolvedValue(ok({ id: 'en1' }));
+    mockPost.mockResolvedValue(ok());
     await cancelMyEntry('en1', 'key-5');
     const [path, init] = mockPost.mock.calls[0];
     expect(path).toBe('/walk-ins/{id}/cancel');

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render } from '@testing-library/react-native';
 import { bookAppointment, holdSlot, releaseHold } from '../api';
 import { useBooking } from '../useBooking';
+import { anAppointment } from '../../../../testing/contract';
 
 jest.mock('../api', () => ({ bookAppointment: jest.fn(), holdSlot: jest.fn(), releaseHold: jest.fn() }));
 jest.mock('@/lib/api', () => ({ session: { mode: 'token', signOut: jest.fn() } }));
@@ -54,7 +55,7 @@ it('releases the hold and sends no second booking', async () => {
 it('shows the booking with the same key when the hold was already booked', async () => {
   await unanswered();
   release.mockRejectedValue(refused);
-  book.mockResolvedValueOnce({ id: 'ap1' } as never);
+  book.mockResolvedValueOnce(anAppointment());
   await leave();
   expect(book.mock.calls[1][1]).toBe(book.mock.calls[0][1]);
   expect(flow.booked).toMatchObject({ id: 'ap1' });

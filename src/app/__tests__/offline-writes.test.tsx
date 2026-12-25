@@ -11,6 +11,8 @@ import DeleteAccount from '../(app)/delete-account';
 import DoctorStart from '../(app)/doctor/start';
 import Services from '../(app)/doctor/services';
 import EditFamilyMember from '../(app)/family/[id]';
+import { aDependent } from '../../../testing/contract';
+import type { Schema } from '../../../testing/contract';
 
 jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove: () => undefined }) }));
 jest.mock('expo-router', () => ({
@@ -27,13 +29,16 @@ jest.mock('@/features/doctors/api', () => ({ ...jest.requireActual('@/features/d
 jest.mock('@/features/patients/api', () => ({ ...jest.requireActual('@/features/patients/api'), fetchDependent: jest.fn(), removeDependent: jest.fn() }));
 
 const NO_NETWORK = 'We could not reach MediConnect. Check your connection and try again.';
-const service = { id: 's1', name: 'Consultation', duration_minutes: 20, is_follow_up: false, consultation_type: 'ONLINE', clinic_location_id: null, fee: { amount: 65000, formatted: '₱650.00' } };
+const service: Schema<'DoctorServiceResource'> = {
+  id: 's1', name: 'Consultation', consultation_type: 'ONLINE', clinic_location_id: null, location_name: null, clinic_service_id: null, is_follow_up: false, duration_minutes: 20, buffer_minutes: 5,
+  fee: { amount: 65000, currency: 'PHP', formatted: '₱650.00' }, is_hmo_eligible: false, status: 'ACTIVE', effective_from: '2026-11-19T02:00:00Z', effective_until: null,
+};
 
 let client: QueryClient;
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, networkMode: 'always' }, mutations: { ...queryClient.getDefaultOptions().mutations, gcTime: Infinity } } });
-  jest.mocked(patients.fetchDependent).mockResolvedValue({ id: 'dep1', first_name: 'Lia', middle_name: null, last_name: 'Reyes', date_of_birth: '2018-03-10', sex: 'FEMALE', relationship: 'CHILD' } as never);
-  jest.mocked(doctors.fetchMyServices).mockResolvedValue([service] as never);
+  jest.mocked(patients.fetchDependent).mockResolvedValue(aDependent());
+  jest.mocked(doctors.fetchMyServices).mockResolvedValue([service]);
   jest.mocked(doctors.fetchMyAssignments).mockResolvedValue([]);
 });
 afterEach(async () => {

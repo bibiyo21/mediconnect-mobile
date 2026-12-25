@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-
 import { View } from 'react-native';
 import { addDependent, fetchDependents } from '@/features/patients/api';
 import AddFamilyMember from '../new';
+import { aDependent } from '../../../../../testing/contract';
 
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), replace: jest.fn(), canGoBack: () => true } }));
 jest.mock('@/components/ui/Screen', () => {
@@ -35,7 +36,7 @@ beforeEach(() => {
 afterEach(async () => { await cleanup(); });
 
 it('a refusal ends the attempt: the corrected form goes with a new key', async () => {
-  add.mockRejectedValueOnce(refused(422, { first_name: ['That name is not allowed.'] })).mockResolvedValueOnce({} as never);
+  add.mockRejectedValueOnce(refused(422, { first_name: ['That name is not allowed.'] })).mockResolvedValueOnce(aDependent());
   await fillIn();
   await tap('Add family member');
   expect(await screen.findByText('That name is not allowed.')).toBeTruthy();
@@ -46,7 +47,7 @@ it('a refusal ends the attempt: the corrected form goes with a new key', async (
 });
 
 it.each([['no answer', new TypeError('Network request failed')], ['a 504', refused(504)]])('after %s the form is locked and only the same request can be sent again', async (_name, failure) => {
-  add.mockRejectedValueOnce(failure).mockRejectedValueOnce(refused(429)).mockResolvedValueOnce({} as never);
+  add.mockRejectedValueOnce(failure).mockRejectedValueOnce(refused(429)).mockResolvedValueOnce(aDependent());
   await fillIn();
   await tap('Add family member');
   expect(await screen.findByText(/We do not know whether they were added/)).toBeTruthy();
@@ -62,7 +63,7 @@ it.each([['no answer', new TypeError('Network request failed')], ['a 504', refus
 
 it('after an unknown outcome the family list is read again and shown before another add (review-6m5d m-2)', async () => {
   add.mockRejectedValueOnce(refused(504));
-  jest.mocked(fetchDependents).mockResolvedValue([{ id: 'dep1', first_name: 'Lia', last_name: 'Sample', relationship: 'CHILD' } as never]);
+  jest.mocked(fetchDependents).mockResolvedValue([aDependent({ id: 'dep1', last_name: 'Sample' })]);
   await fillIn();
   await tap('Add family member');
   expect(await screen.findByText('Your family list now')).toBeTruthy();

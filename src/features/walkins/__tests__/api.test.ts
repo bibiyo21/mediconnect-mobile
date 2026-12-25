@@ -1,5 +1,7 @@
 /** Request shape of the queue writes: the Idempotency-Key sits in the header, and only a reason code is sent. */
 import { callEntry, setEntryPriority } from '../api';
+import { aStaffEntry, answered } from '../../../../testing/contract';
+import type { Data } from '../../../../testing/contract';
 
 const mockPost = jest.fn();
 jest.mock('@/lib/api', () => ({
@@ -7,13 +9,13 @@ jest.mock('@/lib/api', () => ({
   prepareWrites: async () => undefined,
 }));
 
-const ok = (data: unknown) => ({ data: { data }, response: new Response(null, { status: 200 }) });
+const ok = () => answered<Data<'/walk-ins/{id}/call', 'post'>>(aStaffEntry());
 
 beforeEach(() => mockPost.mockReset());
 
 describe('queue write requests', () => {
   it('a normal call sends the key and no override', async () => {
-    mockPost.mockResolvedValue(ok({ id: 'e1' }));
+    mockPost.mockResolvedValue(ok());
     await callEntry('e1', 'key-1', null);
     const [path, init] = mockPost.mock.calls[0];
     expect(path).toBe('/walk-ins/{id}/call');
@@ -22,13 +24,13 @@ describe('queue write requests', () => {
   });
 
   it('an urgent override sends only the reason code', async () => {
-    mockPost.mockResolvedValue(ok({ id: 'e1' }));
+    mockPost.mockResolvedValue(ok());
     await callEntry('e1', 'key-2', 'PREGNANT');
     expect(mockPost.mock.calls[0][1].body).toEqual({ override_reason_code: 'PREGNANT' });
   });
 
   it('a priority change sends codes only, and no reason for NORMAL', async () => {
-    mockPost.mockResolvedValue(ok({ id: 'e1' }));
+    mockPost.mockResolvedValue(ok());
     await setEntryPriority('e1', 'key-3', 'NORMAL', 'OTHER');
     expect(mockPost.mock.calls[0][1].body).toEqual({ priority_level: 'NORMAL' });
     await setEntryPriority('e1', 'key-4', 'URGENT', 'STAFF_CONCERN');

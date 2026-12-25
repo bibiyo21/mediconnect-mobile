@@ -8,6 +8,7 @@ import { fetchMe } from '@/features/auth/api';
 import { fetchMyDoctorProfile } from '@/features/doctors/api';
 import { fetchNotifications, markAllRead, markRead } from '@/features/notifications/api';
 import Notifications from '../notifications';
+import { anAccount, anAppointment } from '../../../../testing/contract';
 
 const mockBlur: { current: (() => void) | void } = { current: undefined };
 jest.mock('expo-router', () => ({
@@ -45,7 +46,7 @@ const renderScreen = async () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(fetchMe).mockResolvedValue({ roles: ['PATIENT'] } as never);
+  jest.mocked(fetchMe).mockResolvedValue(anAccount({ roles: ['PATIENT'] }));
 });
 afterEach(async () => { await cleanup(); });
 
@@ -77,8 +78,8 @@ it('pages, marks one and all read, and opens the visit', async () => {
 });
 
 it.each([['d1', '/doctor/appointments'], ['d2', '/appointments/ap1']])('a doctor account: the visit of doctor %s opens %s', async (doctor, route) => {
-  jest.mocked(fetchMe).mockResolvedValue({ roles: ['PATIENT', 'DOCTOR'] } as never);
-  jest.mocked(fetchVisit).mockResolvedValue({ doctor: { id: doctor } } as never);
+  jest.mocked(fetchMe).mockResolvedValue(anAccount({ roles: ['PATIENT', 'DOCTOR'] }));
+  jest.mocked(fetchVisit).mockResolvedValue(anAppointment({ doctor: { id: doctor, display_name: 'Dr. Test' } }));
   jest.mocked(fetchNotifications).mockResolvedValue({ items: [note('a')], next: null, unread: 1 });
   await renderScreen();
   await waitFor(() => expect(fetchMe).toHaveBeenCalled());
@@ -96,7 +97,7 @@ it('a failed load can be retried', async () => {
 });
 
 const account = async (roles = ['PATIENT', 'DOCTOR']) => {
-  jest.mocked(fetchMe).mockResolvedValue({ roles } as never);
+  jest.mocked(fetchMe).mockResolvedValue(anAccount({ roles }));
   jest.mocked(fetchNotifications).mockResolvedValue({ items: [note('a')], next: null, unread: 25 });
   await renderScreen();
   await screen.findByText('Title a');
@@ -109,7 +110,7 @@ it('shows the unread total of the server, not the number of items loaded', async
 });
 
 it('a doctor whose profile cannot be read stays here, unread, and can press again', async () => {
-  jest.mocked(fetchVisit).mockResolvedValue({ doctor: { id: 'd1' } } as never);
+  jest.mocked(fetchVisit).mockResolvedValue(anAppointment({ doctor: { id: 'd1', display_name: 'Dr. Test' } }));
   jest.mocked(fetchMyDoctorProfile).mockRejectedValueOnce(new TypeError('x'));
   await account();
   await tap(/^Open: Title a/);
@@ -121,21 +122,21 @@ it('a doctor whose profile cannot be read stays here, unread, and can press agai
 });
 
 it('a second press is ignored, and leaving before the answer goes nowhere', async () => {
-  let answer!: (v: unknown) => void;
-  jest.mocked(fetchVisit).mockReturnValue(new Promise((r) => (answer = r)) as never);
+  let answer!: (v: ReturnType<typeof anAppointment>) => void;
+  jest.mocked(fetchVisit).mockReturnValue(new Promise((r) => (answer = r)));
   await account();
   await tap(/^Open: Title a/);
   await tap(/^Open: Title a/);
   expect(fetchVisit).toHaveBeenCalledTimes(1);
   await act(async () => {
     mockBlur.current?.();
-    answer({ doctor: { id: 'd1' } });
+    answer(anAppointment({ doctor: { id: 'd1', display_name: 'Dr. Test' } }));
   });
   expect(router.push).not.toHaveBeenCalled();
 });
 
 it('"Open" on a visit waits until the account is known', async () => {
-  jest.mocked(fetchMe).mockReturnValue(new Promise(() => {}) as never);
+  jest.mocked(fetchMe).mockReturnValue(new Promise(() => {}));
   jest.mocked(fetchNotifications).mockResolvedValue({ items: [note('a')], next: null, unread: 1 });
   await renderScreen();
   await screen.findByText('Title a');

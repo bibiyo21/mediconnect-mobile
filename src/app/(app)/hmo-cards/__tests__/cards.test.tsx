@@ -9,6 +9,7 @@ import * as patientsApi from '@/features/patients/api';
 import EditHmoCard from '../[id]';
 import HmoCards from '../index';
 import AddHmoCard from '../new';
+import { aCard, aDependent, aMyProfile } from '../../../../../testing/contract';
 
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => false },
@@ -25,13 +26,10 @@ jest.mock('@/features/hmo/api', () => ({
 }));
 jest.mock('@/features/patients/api', () => ({ fetchMyProfile: jest.fn(), fetchDependents: jest.fn() }));
 
-const hmo = hmoApi as unknown as Record<string, jest.Mock>;
-const patients = patientsApi as unknown as Record<string, jest.Mock>;
+const hmo = jest.mocked(hmoApi);
+const patients = jest.mocked(patientsApi);
 
-const card = {
-  id: 'c1', patient_profile_id: 'd1', hmo: { id: 'h1', name: 'Sample HMO', listed: true, regulator_not_listed: false }, submission: null, plan: null,
-  membership_number_masked: '••••4321', member_name: 'Lia Reyes', valid_until: null, expired: false,
-};
+const card = aCard({ patient_profile_id: 'd1', member_name: 'Lia Reyes' });
 
 let client: QueryClient;
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -48,8 +46,8 @@ const type = async (label: string, value: string) => act(async () => { fireEvent
 
 beforeEach(() => {
   jest.clearAllMocks();
-  patients.fetchMyProfile.mockResolvedValue({ id: 'p1' });
-  patients.fetchDependents.mockResolvedValue([{ id: 'd1', first_name: 'Lia', last_name: 'Reyes' }]);
+  patients.fetchMyProfile.mockResolvedValue(aMyProfile());
+  patients.fetchDependents.mockResolvedValue([aDependent({ id: 'd1' })]);
   hmo.fetchCards.mockResolvedValue([card]);
   hmo.searchHmos.mockResolvedValue([{ id: 'h1', name: 'Sample HMO' }]);
   hmo.fetchPlans.mockResolvedValue([]);

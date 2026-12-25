@@ -48,7 +48,7 @@ it('says when the earnings could not be read', async () => {
 const summary = { withdrawable: { amount: 0, currency: 'PHP', completed: 0, kept: 0 }, on_hold: { amount: 0, currency: 'PHP' }, open_refunds: { amount: 0, currency: 'PHP' }, minimum_amount: { amount: 50000, currency: 'PHP' }, hold_days_after_completion: 3, account: null };
 
 it.each([['FAILED', 'Failed'], ['CANCELLED', 'Cancelled']] as const)('a %s payout shows its state and no bank reference', async (status, label) => {
-  jest.mocked(fetchEarnings).mockResolvedValue(summary as never);
+  jest.mocked(fetchEarnings).mockResolvedValue(summary);
   jest.mocked(fetchPayouts).mockResolvedValue({ items: [{ id: 'p1', status, amount: { amount: 90000, currency: 'PHP' }, account: null, created_at: '2026-12-01T02:00:00Z', paid_at: null, bank_reference: 'REF-000009' }] as never, next: null });
   await renderScreen();
   expect(await screen.findByText(label)).toBeTruthy();
@@ -58,7 +58,7 @@ it.each([['FAILED', 'Failed'], ['CANCELLED', 'Cancelled']] as const)('a %s payou
 });
 
 it('marks the amount that stays after a failed refresh as possibly out of date', async () => {
-  jest.mocked(fetchEarnings).mockResolvedValueOnce(summary as never).mockRejectedValue(new TypeError('x'));
+  jest.mocked(fetchEarnings).mockResolvedValueOnce(summary).mockRejectedValue(new TypeError('x'));
   jest.mocked(fetchPayouts).mockResolvedValue({ items: [], next: null });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   await render(<QueryClientProvider client={client}><View><Earnings /></View></QueryClientProvider>);

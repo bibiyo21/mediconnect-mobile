@@ -2,13 +2,14 @@
 import { api, prepareWrites, session } from '@/lib/api';
 import * as config from '@/lib/config';
 import { fetchDownloadUrl, removeCredential, submitForReview, uploadCredential } from '../api';
+import { answered } from '../../../../testing/contract';
+import type { Data } from '../../../../testing/contract';
 
 jest.mock('expo-file-system', () => ({ Paths: { cache: 'file:///cache' }, File: class { bytes() { return Promise.resolve(new Uint8Array()); } }, Directory: class {} }));
 jest.mock('expo-document-picker', () => ({}));
 jest.mock('expo-image-picker', () => ({}));
 jest.mock('@/lib/api', () => ({ api: { GET: jest.fn(), POST: jest.fn(), DELETE: jest.fn() }, prepareWrites: jest.fn(), session: { epoch: 1 } }));
 
-const ok = (data: unknown) => ({ data: { success: true, data }, response: { ok: true, status: 200 } });
 const file = { uri: 'file:///cache/DocumentPicker/1.pdf', name: 'a.pdf', type: 'application/pdf' as const, size: 3 };
 
 // What React Native's FormData keeps (Node's would turn a phone's file part into a string).
@@ -24,7 +25,7 @@ afterAll(() => { globalThis.FormData = real; });
 beforeEach(() => {
   jest.clearAllMocks();
   (session as { epoch: number }).epoch = 1;
-  jest.mocked(api.POST).mockResolvedValue(ok({ id: 'c1' }) as never);
+  jest.mocked(api.POST).mockResolvedValue(answered<Data<'/doctors/me/credentials', 'post'>>({ id: 'c1', credential_type: 'PRC_ID', status: 'SUBMITTED', uploaded_at: '2026-12-22T01:00:00Z', expires_on: null, original_filename: 'a.pdf', review_note: null, mime_type: 'application/pdf', size_bytes: 3, scan_status: 'PENDING_SCAN', downloadable: false }));
 });
 
 it('sends the type, the file and the expiry as multipart form data', async () => {
@@ -59,8 +60,8 @@ it('sends nothing once somebody else is signed in', async () => {
 });
 
 it('removes, submits and asks for a download link', async () => {
-  jest.mocked(api.DELETE).mockResolvedValue(ok(null) as never);
-  jest.mocked(api.GET).mockResolvedValue(ok({ url: 'https://api.example.test/f', expires_at: 'x' }) as never);
+  jest.mocked(api.DELETE).mockResolvedValue(answered<Data<'/doctors/me/credentials/{credentialId}', 'delete'>>({}));
+  jest.mocked(api.GET).mockResolvedValue(answered<Data<'/doctors/me/credentials/{credentialId}/download-url'>>({ url: 'https://api.example.test/f', expires_at: 'x' }));
   await removeCredential('c1');
   await submitForReview();
   expect(await fetchDownloadUrl('c1')).toMatchObject({ url: 'https://api.example.test/f' });

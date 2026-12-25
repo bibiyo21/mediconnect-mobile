@@ -22,7 +22,7 @@ jest.mock('@/features/realtime/RealtimeProvider', () => ({ useRealtimeStatus: je
 jest.mock('@/features/presence/hooks', () => ({ useOffline: jest.fn() }));
 jest.mock('@/features/walkins/patientApi', () => ({ ...jest.requireActual('@/features/walkins/patientApi'), fetchMyEntry: jest.fn(), cancelMyEntry: jest.fn() }));
 
-const mocked = patientApi as unknown as Record<string, jest.Mock>;
+const mocked = jest.mocked(patientApi);
 
 function entry(overrides: Partial<patientApi.MyEntry> = {}): patientApi.MyEntry {
   return {

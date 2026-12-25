@@ -2,10 +2,12 @@
 import { Platform } from 'react-native';
 import { api } from '@/lib/api';
 import { cancelPayment, fetchLatestPayment, startPayment } from '../api';
+import { aPayment, answered } from '../../../../testing/contract';
+import type { Data } from '../../../../testing/contract';
 
 jest.mock('@/lib/api', () => ({ api: { POST: jest.fn(), GET: jest.fn() }, prepareWrites: jest.fn(async () => undefined) }));
 
-beforeEach(() => jest.mocked(api.POST).mockResolvedValue({ data: { success: true, data: { id: 'p1' } }, response: new Response(null, { status: 200 }) } as never));
+beforeEach(() => jest.mocked(api.POST).mockResolvedValue(answered<Data<'/payments', 'post'>>(aPayment())));
 afterEach(() => jest.restoreAllMocks());
 
 it.each([['ios', 'APP'], ['android', 'APP'], ['web', 'WEB']] as const)('%s asks to be sent back as %s and sends no address', async (os, client) => {

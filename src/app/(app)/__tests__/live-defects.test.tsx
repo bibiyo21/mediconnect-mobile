@@ -8,6 +8,7 @@ import { searchDoctors } from '@/features/search/api';
 import Devices from '../devices';
 import Family from '../family';
 import Search from '../search';
+import type { Schema } from '../../../../testing/contract';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useLocalSearchParams: () => ({}) }));
 jest.mock('@/components/ui/Screen', () => {
@@ -50,8 +51,8 @@ it('D-3: a search typed offline says so instead of "Searching…"', async () => 
 });
 
 it('D-4: each sign-out button names its device', async () => {
-  const device = { platform: 'WEB', app_version: null, current: false, last_seen_at: '2026-12-22T01:00:00Z' };
-  jest.mocked(fetchDevices).mockResolvedValue([{ ...device, id: 'a', device_name: 'Work laptop' }, { ...device, id: 'b', device_name: null }] as never);
+  const device: Omit<Schema<'DeviceResource'>, 'id' | 'device_name'> = { platform: 'WEB', created_at: '2026-12-01T01:00:00Z', app_version: null, current: false, last_seen_at: '2026-12-22T01:00:00Z' };
+  jest.mocked(fetchDevices).mockResolvedValue([{ ...device, id: 'a', device_name: 'Work laptop' }, { ...device, id: 'b', device_name: null }]);
   await show(<Devices />);
   expect(screen.getByRole('button', { name: /^Sign out this device: Work laptop, last active / })).toBeTruthy();
   expect(screen.getByRole('button', { name: /^Sign out this device: Web browser, last active / })).toBeTruthy();

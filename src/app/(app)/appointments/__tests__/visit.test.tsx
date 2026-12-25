@@ -9,6 +9,7 @@ import * as booking from '@/features/booking/api';
 import * as scheduling from '@/features/scheduling/api';
 import { WalkInError } from '@/features/walkins/api';
 import VisitScreen from '../[id]';
+import { anAppointment } from '../../../../../testing/contract';
 
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn() },
@@ -30,7 +31,7 @@ jest.mock('@/features/payments/PaymentPanel', () => {
 });
 jest.mock('@/features/scheduling/api', () => ({ ...jest.requireActual('@/features/scheduling/api'), fetchOpenTimes: jest.fn() }));
 
-const mocked = { ...api, ...booking, ...scheduling } as unknown as Record<string, jest.Mock>;
+const mocked = jest.mocked({ ...api, ...booking, ...scheduling });
 
 const visit = (over: Partial<api.AppointmentDetail> = {}): api.AppointmentDetail => ({
   id: 'ap1', reference_code: 'MC-TEST-0001', status: 'CONFIRMED', consultation_type: 'IN_PERSON', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:20:00Z', timezone: 'Asia/Manila',
@@ -227,7 +228,7 @@ const holdNewTime = async () => {
 
 it('moving: only the same service is offered, the hold is for the patient, and the move says the new time', async () => {
   mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['cancel', 'reschedule'] }));
-  mocked.moveVisit.mockResolvedValue({ starts_at: hold.starts_at });
+  mocked.moveVisit.mockResolvedValue(anAppointment({ starts_at: hold.starts_at }));
   await holdNewTime();
   expect(mocked.holdSlot).toHaveBeenCalledWith({ slot_id: 'new', patient_profile_id: 'p1' }, expect.any(String));
   expect(screen.getByText(/The clinic is asked to check your HMO coverage again/)).toBeTruthy();
@@ -277,7 +278,7 @@ const accepted = () => offered({ starts_at: proposal.starts_at, reschedule_propo
 
 it('a proposal is read again before accepting, and accepting moves the visit', async () => {
   mocked.fetchVisit.mockResolvedValue(offered());
-  mocked.answerProposal.mockResolvedValue({ starts_at: proposal.starts_at });
+  mocked.answerProposal.mockResolvedValue(anAppointment({ starts_at: proposal.starts_at }));
   await renderScreen();
   await tap('Accept new time');
   mocked.fetchVisit.mockResolvedValueOnce(offered()).mockResolvedValue(accepted());

@@ -1,6 +1,8 @@
 import { confirmContactChange, signOut, requestAccountDeletion, register, requestContactChangeCode, requestPasswordResetCode, resetPassword, signIn } from '../api';
 import { api, session } from '@/lib/api';
 import { tellOtherTabs } from '@/lib/tabs';
+import { anAccount, answered } from '../../../../testing/contract';
+import type { Cookie, Data } from '../../../../testing/contract';
 
 jest.mock('@/lib/tabs', () => ({ tellOtherTabs: jest.fn() }));
 
@@ -10,8 +12,15 @@ jest.mock('@/lib/api', () => ({
   session: { newAttempt: jest.fn(() => ({ signal: new AbortController().signal, stale: false })), endUnused: jest.fn(), getState: jest.fn(() => ({ status: 'signedOut' })), signIn: jest.fn(async () => true), signOut: jest.fn(async () => undefined), signOutAndRevoke: jest.fn(async () => undefined) },
 }));
 
-const user = { id: 'u1', email: 'a@example.test', mobile_masked: null, email_verified: true, mobile_verified: false, status: 'ACTIVE', locale: 'en', roles: ['PATIENT'], profile: null };
-const ok = (data: unknown, status = 200) => ({ data: { success: true, data }, response: new Response(null, { status }) });
+const user = anAccount({ email: 'a@example.test' });
+type Login = Data<'/auth/login', 'post'>;
+type Owed = Extract<Login, { mfa_challenge_id: string }>;
+const registered = (data: Cookie<Data<'/auth/register', 'post'>>, status = 200) => answered<Cookie<Data<'/auth/register', 'post'>>>(data, status);
+const loggedIn = (data: Login | Cookie<Login>) => answered<Login | Cookie<Login>>(data);
+const otp: Owed = { mfa_required: true, mfa_challenge_id: 'c1', mfa_challenge_expires_at: 'x' };
+const tokens = (access_token: string, refresh_token: string | null) => ({ token_type: 'Bearer' as const, access_token, refresh_token, access_token_expires_at: null, refresh_token_expires_at: null });
+const nothing = () => answered<Data<'/auth/logout', 'post'>>({});
+const verifiedCode = (letter: string) => answered<Data<'/auth/otp/verify', 'post'>>({ verification_token: letter.repeat(64), expires_in_minutes: 10 });
 
 const registration = { contact: 'a@example.test', verificationToken: 't', first_name: 'A', last_name: 'B', date_of_birth: '1990-05-17', password: 'abcdefgh12', password_confirmation: 'abcdefgh12' };
 
@@ -19,21 +28,21 @@ describe('auth api', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('signs in a cookie (web) session whose response has no tokens', async () => {
-    jest.mocked(api.POST).mockResolvedValue(ok({ user, device_id: 'd1', mfa: { setup_required: false } }, 201) as never);
+    jest.mocked(api.POST).mockResolvedValue(registered({ user, device_id: 'd1', mfa: { setup_required: false } }, 201));
 
     await expect(register(registration)).resolves.toEqual({ kind: 'signedIn', user });
     expect(session.signIn).toHaveBeenCalledWith(null, expect.anything());
   });
 
   it('hands native tokens to the session', async () => {
-    jest.mocked(api.POST).mockResolvedValue(ok({ user, device_id: 'd1', mfa: { setup_required: false }, tokens: { access_token: 'a', refresh_token: 'r' } }) as never);
+    jest.mocked(api.POST).mockResolvedValue(loggedIn({ user, device_id: 'd1', mfa: { setup_required: false, setup_url: null }, tokens: tokens('a', 'r') }));
 
     await signIn('a@example.test', 'pw');
     expect(session.signIn).toHaveBeenCalledWith({ access_token: 'a', refresh_token: 'r', device_id: 'd1' }, expect.anything());
   });
 
   it('tells the other tabs that who is signed in changed, and not before', async () => {
-    jest.mocked(api.POST).mockResolvedValueOnce(ok({ mfa_required: true, mfa_challenge_id: 'c1', mfa_challenge_expires_at: 'x' }) as never).mockResolvedValue(ok({ user, device_id: 'd1', mfa: { setup_required: false } }) as never);
+    jest.mocked(api.POST).mockResolvedValueOnce(loggedIn(otp)).mockResolvedValue(loggedIn({ user, device_id: 'd1', mfa: { setup_required: false, setup_url: null } }));
     await signIn('a@example.test', 'pw');
     expect(tellOtherTabs).not.toHaveBeenCalled();
     await signIn('a@example.test', 'pw');
@@ -41,14 +50,14 @@ describe('auth api', () => {
   });
 
   it('returns the MFA challenge without signing in', async () => {
-    jest.mocked(api.POST).mockResolvedValue(ok({ mfa_required: true, mfa_challenge_id: 'c1', mfa_challenge_expires_at: 'x' }) as never);
+    jest.mocked(api.POST).mockResolvedValue(loggedIn(otp));
 
     await expect(signIn('a@example.test', 'pw')).resolves.toEqual({ kind: 'mfaRequired', challengeId: 'c1' });
     expect(session.signIn).not.toHaveBeenCalled();
   });
 
   it('does not sign in a privileged account that still needs MFA setup', async () => {
-    jest.mocked(api.POST).mockResolvedValue(ok({ user, device_id: 'd1', mfa: { setup_required: true, setup_url: null }, tokens: { access_token: 'limited', refresh_token: null } }) as never);
+    jest.mocked(api.POST).mockResolvedValue(loggedIn({ user, device_id: 'd1', mfa: { setup_required: true, setup_url: null }, tokens: tokens('limited', null) }));
 
     await expect(signIn('admin@example.test', 'pw')).resolves.toEqual({ kind: 'mfaSetupRequired', leftOpen: false, setupUrl: null });
     expect(session.signIn).not.toHaveBeenCalled();
@@ -58,7 +67,7 @@ describe('auth api', () => {
 
   it.each([['cookie', true], ['token', false]] as const)('%s: an unanswered end of the limited session is left open only on the web', async (mode, leftOpen) => {
     Object.assign(session, { mode });
-    jest.mocked(api.POST).mockResolvedValueOnce(ok({ user, device_id: 'd1', mfa: { setup_required: true, setup_url: 'https://console.example.test/mfa/setup' } }) as never).mockRejectedValueOnce(new TypeError('offline'));
+    jest.mocked(api.POST).mockResolvedValueOnce(loggedIn({ user, device_id: 'd1', mfa: { setup_required: true, setup_url: 'https://console.example.test/mfa/setup' } })).mockRejectedValueOnce(new TypeError('offline'));
     await expect(signIn('admin@example.test', 'pw')).resolves.toEqual({ kind: 'mfaSetupRequired', leftOpen, setupUrl: 'https://console.example.test/mfa/setup' });
     Object.assign(session, { mode: undefined });
   });
@@ -66,7 +75,7 @@ describe('auth api', () => {
   it.each([['cookie', 1], ['token', 0]] as const)('%s: a two-step setup answer while someone is signed in ends their session only where it was replaced', async (mode, ends) => {
     Object.assign(session, { mode });
     jest.mocked(session.getState).mockReturnValue({ status: 'signedIn', signOutReason: null });
-    jest.mocked(api.POST).mockResolvedValueOnce(ok({ user, device_id: 'd1', mfa: { setup_required: true, setup_url: null } }) as never).mockResolvedValue(ok({}) as never);
+    jest.mocked(api.POST).mockResolvedValueOnce(loggedIn({ user, device_id: 'd1', mfa: { setup_required: true, setup_url: null } })).mockResolvedValue(nothing());
     await signIn('admin@example.test', 'pw');
     expect(session.signOut).toHaveBeenCalledTimes(ends);
     // Before the limited session is ended: that request must not name the earlier account.
@@ -76,7 +85,7 @@ describe('auth api', () => {
   });
 
   it('sends the displayed legal versions and normalizes a mobile number', async () => {
-    jest.mocked(api.POST).mockResolvedValue(ok({ user, device_id: 'd1', mfa: { setup_required: false } }, 201) as never);
+    jest.mocked(api.POST).mockResolvedValue(registered({ user, device_id: 'd1', mfa: { setup_required: false } }, 201));
 
     await register({ ...registration, contact: '0917 123 4567' });
     const body = (jest.mocked(api.POST).mock.calls[0] as unknown as [string, { body: Record<string, unknown> }])[1].body;
@@ -89,7 +98,7 @@ describe('password reset', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('requests a reset code for a normalised mobile number', async () => {
-    jest.mocked(api.POST).mockResolvedValue({ data: { success: true, data: { challenge_id: 'c1', channel: 'SMS', destination_masked: '•••4567', expires_at: 'x' } }, response: new Response(null, { status: 202 }) } as never);
+    jest.mocked(api.POST).mockResolvedValue(answered<Data<'/auth/contact/otp', 'post'>>({ challenge_id: 'c1', channel: 'SMS', destination_masked: '•••4567', expires_at: 'x' }, 202));
 
     await expect(requestPasswordResetCode('0917 123 4567')).resolves.toMatchObject({ challenge_id: 'c1' });
     expect(jest.mocked(api.POST).mock.calls[0]).toEqual(['/auth/forgot-password', { body: { mobile: '09171234567' } }]);
@@ -98,8 +107,8 @@ describe('password reset', () => {
   it('verifies the code first, then resets with the verification token, without signing in', async () => {
     jest
       .mocked(api.POST)
-      .mockResolvedValueOnce(ok({ verification_token: 'v'.repeat(64), expires_in_minutes: 10 }) as never)
-      .mockResolvedValueOnce(ok({}) as never);
+      .mockResolvedValueOnce(verifiedCode('v'))
+      .mockResolvedValueOnce(nothing());
 
     await resetPassword({ contact: 'a@example.test', challengeId: 'c1', code: '123456', password: 'abcdefgh12', password_confirmation: 'abcdefgh12' });
 
@@ -110,12 +119,12 @@ describe('password reset', () => {
   });
 
   it('reuses the checked code on a retry instead of sending the used code again', async () => {
-    const weak = { error: { success: false, message: 'Validation failed', code: 'VALIDATION_FAILED', errors: { password: ['The given password has appeared in a data leak.'] } }, response: new Response(null, { status: 422 }) };
+    const weak = { error: { success: false, message: 'Validation failed', code: 'VALIDATION_FAILED', errors: { password: ['The given password has appeared in a data leak.'] } }, response: new Response(null, { status: 422 }) } as never;
     jest
       .mocked(api.POST)
-      .mockResolvedValueOnce(ok({ verification_token: 't'.repeat(64), expires_in_minutes: 10 }) as never)
-      .mockResolvedValueOnce(weak as never)
-      .mockResolvedValueOnce(ok({}) as never);
+      .mockResolvedValueOnce(verifiedCode('t'))
+      .mockResolvedValueOnce(weak)
+      .mockResolvedValueOnce(nothing());
     const verified = {};
     const input = { contact: 'a@example.test', challengeId: 'c1', code: '123456', password: 'leakedpass1', password_confirmation: 'leakedpass1' };
 
@@ -128,13 +137,13 @@ describe('password reset', () => {
   });
 
   it('checks the code again when it changes or when the token was rejected', async () => {
-    const expired = { error: { success: false, message: 'This verification has expired.', code: 'VALIDATION_FAILED', errors: { verification_token: ['This verification has expired.'] } }, response: new Response(null, { status: 422 }) };
+    const expired = { error: { success: false, message: 'This verification has expired.', code: 'VALIDATION_FAILED', errors: { verification_token: ['This verification has expired.'] } }, response: new Response(null, { status: 422 }) } as never;
     jest
       .mocked(api.POST)
-      .mockResolvedValueOnce(ok({ verification_token: 'a'.repeat(64), expires_in_minutes: 10 }) as never)
-      .mockResolvedValueOnce(expired as never)
-      .mockResolvedValueOnce(ok({ verification_token: 'b'.repeat(64), expires_in_minutes: 10 }) as never)
-      .mockResolvedValueOnce(ok({}) as never);
+      .mockResolvedValueOnce(verifiedCode('a'))
+      .mockResolvedValueOnce(expired)
+      .mockResolvedValueOnce(verifiedCode('b'))
+      .mockResolvedValueOnce(nothing());
     const verified = {};
     const input = { contact: 'a@example.test', challengeId: 'c1', code: '123456', password: 'abcdefgh12', password_confirmation: 'abcdefgh12' };
 
@@ -147,7 +156,7 @@ describe('password reset', () => {
   });
 
   it('does not call reset when the code is wrong', async () => {
-    jest.mocked(api.POST).mockResolvedValueOnce({ error: { success: false, message: 'The code is invalid.', code: 'VALIDATION_FAILED', errors: { code: ['The code is invalid.'] } }, response: new Response(null, { status: 422 }) } as never);
+    jest.mocked(api.POST).mockResolvedValueOnce({ error: { success: false, message: 'The code is invalid.', code: 'VALIDATION_FAILED', errors: { code: ['The code is invalid.'] } }, response: new Response(null, { status: 422 }) });
 
     await expect(resetPassword({ contact: 'a@example.test', challengeId: 'c1', code: '000000', password: 'abcdefgh12', password_confirmation: 'abcdefgh12' })).rejects.toThrow('The code is invalid.');
     expect(api.POST).toHaveBeenCalledTimes(1);
@@ -158,16 +167,16 @@ describe('contact change', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('sends the new mobile (normalised) with the current password', async () => {
-    jest.mocked(api.POST).mockResolvedValue({ data: { success: true, data: { challenge_id: 'c1', channel: 'SMS', destination_masked: '•••4567', expires_at: 'x' } }, response: new Response(null, { status: 202 }) } as never);
+    jest.mocked(api.POST).mockResolvedValue(answered<Data<'/auth/contact/otp', 'post'>>({ challenge_id: 'c1', channel: 'SMS', destination_masked: '•••4567', expires_at: 'x' }, 202));
 
     await requestContactChangeCode('0918 123 4567', 'my-password-1');
     expect(jest.mocked(api.POST).mock.calls[0]).toEqual(['/auth/contact/otp', { body: { mobile: '09181234567', current_password: 'my-password-1' } }]);
   });
 
   it('verifies once and reuses the token when saving is retried', async () => {
-    const clash = { error: { success: false, message: 'Validation failed', code: 'VALIDATION_FAILED', errors: { email: ['This address cannot be used.'] } }, response: new Response(null, { status: 422 }) };
-    jest.mocked(api.POST).mockResolvedValueOnce(ok({ verification_token: 'k'.repeat(64), expires_in_minutes: 10 }) as never);
-    jest.mocked(api.PUT).mockResolvedValueOnce(clash as never).mockResolvedValueOnce(ok(user) as never);
+    const clash = { error: { success: false, message: 'Validation failed', code: 'VALIDATION_FAILED', errors: { email: ['This address cannot be used.'] } }, response: new Response(null, { status: 422 }) } as never;
+    jest.mocked(api.POST).mockResolvedValueOnce(verifiedCode('k'));
+    jest.mocked(api.PUT).mockResolvedValueOnce(clash).mockResolvedValueOnce(answered<Data<'/auth/contact', 'put'>>(user));
     const verified = {};
     const input = { contact: 'new@example.test', challengeId: 'c1', code: '123456' };
 
@@ -187,7 +196,7 @@ describe('account deletion', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('sends the password and ends the local session with the deletion date', async () => {
-    jest.mocked(api.POST).mockResolvedValue({ data: { success: true, data: { deletion_scheduled_for: '2026-12-18T03:00:00Z' } }, response: new Response(null, { status: 202 }) } as never);
+    jest.mocked(api.POST).mockResolvedValue(answered<Data<'/auth/account/deletion-request', 'post'>>({ deletion_scheduled_for: '2026-12-18T03:00:00Z' }, 202));
 
     await expect(requestAccountDeletion('my-password-1')).resolves.toBe('2026-12-18T03:00:00Z');
     expect(jest.mocked(api.POST).mock.calls[0]).toEqual(['/auth/account/deletion-request', { body: { current_password: 'my-password-1', receipt: expect.any(String) }, signal: expect.any(AbortSignal) }]);
@@ -195,7 +204,7 @@ describe('account deletion', () => {
   });
 
   it('keeps the session when the password is wrong', async () => {
-    jest.mocked(api.POST).mockResolvedValue({ error: { success: false, message: 'Validation failed', code: 'VALIDATION_FAILED', errors: { current_password: ['The password is incorrect.'] } }, response: new Response(null, { status: 422 }) } as never);
+    jest.mocked(api.POST).mockResolvedValue({ error: { success: false, message: 'Validation failed', code: 'VALIDATION_FAILED', errors: { current_password: ['The password is incorrect.'] } }, response: new Response(null, { status: 422 }) });
 
     await expect(requestAccountDeletion('wrong')).rejects.toThrow('Validation failed');
     expect(session.signOut).not.toHaveBeenCalled();
@@ -210,14 +219,14 @@ describe('sign out', () => {
 
   it.each([200, 401])('web: a %i answer signs out', async (status) => {
     as('cookie');
-    jest.mocked(api.POST).mockResolvedValue(answer(status) as never);
+    jest.mocked(api.POST).mockResolvedValue(answer(status));
     await signOut();
     expect(session.signOut).toHaveBeenCalledWith('user');
   });
 
   it.each([419, 500])('web: a %i answer keeps the person signed in', async (status) => {
     as('cookie');
-    jest.mocked(api.POST).mockResolvedValue(answer(status) as never);
+    jest.mocked(api.POST).mockResolvedValue(answer(status));
     await expect(signOut()).rejects.toMatchObject({ status });
     expect(session.signOut).not.toHaveBeenCalled();
   });
@@ -242,8 +251,8 @@ it('review-6m7 M-1: a deletion answered after someone else signed in does not en
   Object.assign(session, { epoch: 1, getState: () => ({ status: 'signedIn' }) });
   jest.mocked(api.POST).mockImplementation((async () => {
     Object.assign(session, { epoch: 2 });
-    return { data: { success: true, data: { deletion_scheduled_for: '2026-12-18T03:00:00Z' } }, response: new Response(null, { status: 202 }) };
-  }) as never);
+    return answered<Data<'/auth/account/deletion-request', 'post'>>({ deletion_scheduled_for: '2026-12-18T03:00:00Z' }, 202);
+  }));
   await requestAccountDeletion('my-password-1');
   expect(session.signOut).not.toHaveBeenCalled();
 });

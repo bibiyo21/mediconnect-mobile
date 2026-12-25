@@ -11,6 +11,7 @@ import { fetchLatestPayment, fetchPayment } from '@/features/payments/api';
 import Visit from '../appointments/[id]';
 import DoctorEarnings from '../doctor/earnings';
 import PaymentReturn from '../payments/return';
+import { anAppointment, aPayment } from '../../../../testing/contract';
 
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn(() => true) },
@@ -45,16 +46,14 @@ afterEach(async () => {
   client?.clear();
 });
 
-const visit = (actions: string[]) => ({
-  id: 'ap1', reference_code: 'SYN-1', status: 'PENDING_PAYMENT', payer_type: 'SELF_PAY', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: null,
-  allowed_actions: actions, starts_at: '2027-01-05T02:00:00Z', doctor: { id: 'd1', display_name: 'Dr. Synthetic' }, location: null, service: { name: 'Consultation' },
-  patient: { first_name: 'Test', last_name: 'Person' }, needs_rescheduling: false, reschedule_proposal: null, coverage: null,
+const visit = (allowed_actions: ReturnType<typeof anAppointment>['allowed_actions']) => anAppointment({
+  reference_code: 'SYN-1', status: 'PENDING_PAYMENT', allowed_actions, starts_at: '2027-01-05T02:00:00Z', doctor: { id: 'd1', display_name: 'Dr. Synthetic' }, location: null,
 });
 jest.mock('@/features/appointments/copy', () => ({ ...jest.requireActual('@/features/appointments/copy'), placeName: () => 'Online', payerName: () => 'Self-pay' }));
 
 it('m-2: under review, nothing on the visit says to pay', async () => {
-  jest.mocked(fetchVisit).mockResolvedValue(visit(['cancel']) as never);
-  jest.mocked(fetchPayment).mockResolvedValue({ id: 'p1', under_review: true, status: 'FAILED', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, appointment_status: 'PENDING_PAYMENT', next_action: null, refund: null, expires_at: null } as never);
+  jest.mocked(fetchVisit).mockResolvedValue(visit(['cancel']));
+  jest.mocked(fetchPayment).mockResolvedValue(aPayment({ under_review: true, status: 'FAILED' }));
   await show(<Visit />);
   expect(await screen.findByText(/Please do not pay again/)).toBeTruthy();
   expect(screen.queryByText(/Pay below/)).toBeNull();
@@ -62,7 +61,7 @@ it('m-2: under review, nothing on the visit says to pay', async () => {
 });
 
 it('m-2: without the pay action the notice does not say "Pay below"', async () => {
-  jest.mocked(fetchVisit).mockResolvedValue(visit(['cancel']) as never);
+  jest.mocked(fetchVisit).mockResolvedValue(visit(['cancel']));
   jest.mocked(fetchPayment).mockResolvedValue(null);
   await show(<Visit />);
   expect(await screen.findByText(/until it is paid. Contact the clinic./)).toBeTruthy();
@@ -70,8 +69,8 @@ it('m-2: without the pay action the notice does not say "Pay below"', async () =
 
 const money = (held: number) => ({ amount: held, currency: 'PHP' });
 it.each([[0, 0], [5000, 2]])('m-4: the held amounts of %d centavos show %d lines', async (held, lines) => {
-  jest.mocked(fetchEarnings).mockResolvedValue({ withdrawable: { ...money(100000), completed: 100000, kept: 0 }, minimum_amount: money(50000), hold_days_after_completion: 3, on_hold: money(held), open_refunds: money(held), account: null } as never);
-  jest.mocked(fetchPayouts).mockResolvedValue({ items: [], next: undefined } as never);
+  jest.mocked(fetchEarnings).mockResolvedValue({ withdrawable: { ...money(100000), completed: 100000, kept: 0 }, minimum_amount: money(50000), hold_days_after_completion: 3, on_hold: money(held), open_refunds: money(held), account: null });
+  jest.mocked(fetchPayouts).mockResolvedValue({ items: [], next: null });
   await show(<DoctorEarnings />);
   expect(screen.queryAllByText(/^(Not ready yet|Held for open refunds)/)).toHaveLength(lines);
 });
@@ -86,17 +85,17 @@ it('m-4, n-3: the return screen closes the iOS browser and goes back to the page
   platform.restore();
 });
 
-const latest = (extra: object = {}) => ({ id: 'p1', payable_id: 'ap1', under_review: false, status: 'PENDING', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, appointment_status: 'PENDING_PAYMENT', next_action: null, refund: null, ...extra });
+const latest = (extra: Parameters<typeof aPayment>[0] = {}) => aPayment(extra);
 
 describe('the return screen asks for the latest payment', () => {
   beforeEach(() => {
     mockOffline = false;
-    jest.mocked(fetchVisit).mockReset().mockResolvedValue(visit([]) as never);
+    jest.mocked(fetchVisit).mockReset().mockResolvedValue(visit([]));
     jest.mocked(fetchLatestPayment).mockReset();
   });
 
   it('shows it with the visit, and never says paid before the server does', async () => {
-    jest.mocked(fetchLatestPayment).mockResolvedValue(latest() as never);
+    jest.mocked(fetchLatestPayment).mockResolvedValue(latest());
     await show(<PaymentReturn />);
     expect(await screen.findByText(/payment of .*650.00 is not confirmed yet. If you have paid, do not pay again./)).toBeTruthy();
     expect(await screen.findByText(/Dr. Synthetic/)).toBeTruthy();
@@ -121,7 +120,7 @@ describe('the return screen asks for the latest payment', () => {
 
   it('keeps the payment when the visit cannot be read, and says when offline', async () => {
     mockOffline = true;
-    jest.mocked(fetchLatestPayment).mockResolvedValue(latest() as never);
+    jest.mocked(fetchLatestPayment).mockResolvedValue(latest());
     jest.mocked(fetchVisit).mockRejectedValue(new Error('down'));
     await show(<PaymentReturn />);
     expect(await screen.findByText('We could not load the visit details just now.')).toBeTruthy();
@@ -129,7 +128,7 @@ describe('the return screen asks for the latest payment', () => {
   });
 
   it('a cancelled payment whose money came late is being returned, and the visit is not confirmed', async () => {
-    jest.mocked(fetchLatestPayment).mockResolvedValue(latest({ status: 'PAID', refund: { status: 'PROCESSING', reason_code: 'PAYMENT_CANCELLED_BY_PAYER', amount: { amount: 65000, currency: 'PHP' } } }) as never);
+    jest.mocked(fetchLatestPayment).mockResolvedValue(latest({ status: 'PAID', refund: { status: 'PROCESSING', reason_code: 'PAYMENT_CANCELLED_BY_PAYER', amount: { amount: 65000, currency: 'PHP' } } }));
     await show(<PaymentReturn />);
     expect(await screen.findByText(/This payment had been cancelled. It is being returned in full. Your visit is not confirmed./)).toBeTruthy();
   });

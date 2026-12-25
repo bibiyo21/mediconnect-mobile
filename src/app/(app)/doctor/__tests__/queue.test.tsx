@@ -45,7 +45,7 @@ jest.mock('@/features/walkins/api', () => {
   };
 });
 
-const mocked = walkinApi as unknown as Record<string, jest.Mock>;
+const mocked = jest.mocked(walkinApi);
 
 /** Synthetic entries only: no real names, phones or HMO numbers. */
 function entry(overrides: Partial<walkinApi.WalkInEntry>): walkinApi.WalkInEntry {
@@ -98,12 +98,14 @@ async function renderScreen() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // The answer is checked; the rest of the query result is only what the screen reads.
+  const presence: NonNullable<ReturnType<typeof usePresenceState>['data']> = { clinic_location_id: 'loc1', status: 'IN', effective_status: 'IN', session_id: 'ps1', checked_in_at: '2026-11-28T00:00:00Z', break_expected_end_at: null, version: 1 };
   jest.mocked(usePresenceState).mockReturnValue({
-    data: { clinic_location_id: 'loc1', status: 'IN', effective_status: 'IN' },
+    data: presence,
     isPending: false,
     isError: false,
     refetch: jest.fn(),
-  } as never);
+  } as unknown as ReturnType<typeof usePresenceState>);
   jest.mocked(useRealtimeStatus).mockReturnValue({ live: true, refetchInterval: false, statusChanged: false, clearStatusChanged: () => {} });
 });
 
@@ -175,7 +177,7 @@ describe('pause and open the queue', () => {
   it('a paused queue shows the calls-still-work copy, offers Open, and keeps Call next enabled', async () => {
     mocked.fetchBoard.mockResolvedValue(board([entry({ id: 'p2', label: 'A-21' })], 'PAUSED'));
     mocked.openQueue.mockResolvedValue({});
-    mocked.callNext.mockResolvedValue({});
+    mocked.callNext.mockResolvedValue(entry({ status: 'CALLED' }));
     await renderScreen();
 
     expect(await screen.findByText(PAUSED_COPY)).toBeTruthy();
@@ -211,7 +213,7 @@ describe('pause and open the queue', () => {
 describe('idempotency keys on a retry', () => {
   it('a network failure keeps the key, so the retry replays the same Idempotency-Key', async () => {
     mocked.fetchBoard.mockResolvedValue(board([entry({ id: 'k1', label: 'A-30', status: 'CALLED' })]));
-    mocked.recallEntry.mockRejectedValueOnce(new TypeError('Network request failed')).mockResolvedValueOnce({});
+    mocked.recallEntry.mockRejectedValueOnce(new TypeError('Network request failed')).mockResolvedValueOnce(entry({ status: 'CALLED' }));
     await renderScreen();
     await tap(await screen.findByRole('button', { name: 'Recall A-30' }));
     await waitFor(() => expect(mocked.recallEntry).toHaveBeenCalledTimes(1));
@@ -224,7 +226,7 @@ describe('idempotency keys on a retry', () => {
     mocked.fetchBoard.mockResolvedValue(board([entry({ id: 'k2', label: 'A-31', status: 'CALLED' })]));
     mocked.recallEntry
       .mockRejectedValueOnce(new WalkInError(409, { code: 'INVALID_STATE_TRANSITION', message: 'x' } as never))
-      .mockResolvedValueOnce({});
+      .mockResolvedValueOnce(entry({ status: 'CALLED' }));
     await renderScreen();
     await tap(await screen.findByRole('button', { name: 'Recall A-31' }));
     await waitFor(() => expect(mocked.recallEntry).toHaveBeenCalledTimes(1));
@@ -235,7 +237,7 @@ describe('idempotency keys on a retry', () => {
 
   it('a 5xx keeps the key: the call may already have happened (m-2)', async () => {
     mocked.fetchBoard.mockResolvedValue(board([entry({ id: 'k4', label: 'A-33', status: 'CALLED' })]));
-    mocked.recallEntry.mockRejectedValueOnce(new WalkInError(504, { code: 'SERVER_ERROR', message: 'x' } as never)).mockResolvedValueOnce({});
+    mocked.recallEntry.mockRejectedValueOnce(new WalkInError(504, { code: 'SERVER_ERROR', message: 'x' })).mockResolvedValueOnce(entry({ status: 'CALLED' }));
     await renderScreen();
     await tap(await screen.findByRole('button', { name: 'Recall A-33' }));
     await waitFor(() => expect(mocked.recallEntry).toHaveBeenCalledTimes(1));
@@ -248,7 +250,7 @@ describe('idempotency keys on a retry', () => {
     mocked.fetchBoard.mockResolvedValue(board([entry({ id: 'k3', label: 'A-32', status: 'CALLED' })]));
     mocked.recallEntry
       .mockRejectedValueOnce(new WalkInError(409, { code: 'IDEMPOTENCY_IN_PROGRESS', message: 'x' } as never))
-      .mockResolvedValueOnce({});
+      .mockResolvedValueOnce(entry({ status: 'CALLED' }));
     await renderScreen();
     await tap(await screen.findByRole('button', { name: 'Recall A-32' }));
     expect(await screen.findByText(/still going through/)).toBeTruthy();
@@ -271,7 +273,7 @@ describe('priority dialog', () => {
 
   it('has no free-text field and sends the level with a reason code only', async () => {
     mocked.fetchBoard.mockResolvedValue(board([entry({ id: 'e4', label: 'A-04', status: 'SKIPPED' })]));
-    mocked.setEntryPriority.mockResolvedValue({});
+    mocked.setEntryPriority.mockResolvedValue(entry({ status: 'CALLED' }));
     await renderScreen();
     await tap(await screen.findByRole('button', { name: 'Change priority for A-04' }));
 
@@ -376,7 +378,7 @@ describe('a lost answer and the next press (review-6m5d m-1)', () => {
       entries = [{ ...ana, status: 'CALLED' }, ben];
       throw lost();
     });
-    mocked.callNext.mockResolvedValueOnce({});
+    mocked.callNext.mockResolvedValueOnce(entry({ status: 'CALLED' }));
     await renderScreen();
     await tap(await screen.findByRole('button', { name: 'Call next patient' }));
     expect(await screen.findByText(LANDED)).toBeTruthy();
@@ -401,7 +403,7 @@ describe('a lost answer and the next press (review-6m5d m-1)', () => {
       down = true;
       throw lost();
     });
-    mocked.callNext.mockResolvedValueOnce({});
+    mocked.callNext.mockResolvedValueOnce(entry({ status: 'CALLED' }));
     await renderScreen();
     await tap(await screen.findByRole('button', { name: 'Call next patient' }));
     await waitFor(() => expect(mocked.callNext).toHaveBeenCalledTimes(1));
@@ -428,7 +430,7 @@ describe('a lost answer and the next press (review-6m5d m-1)', () => {
       entries = [ben, ana];
       throw lost();
     });
-    mocked.callNext.mockResolvedValueOnce({});
+    mocked.callNext.mockResolvedValueOnce(entry({ status: 'CALLED' }));
     await renderScreen();
     await tap(await screen.findByRole('button', { name: 'Call next patient' }));
     expect(await screen.findByText(NOBODY_CALLED)).toBeTruthy();
@@ -452,7 +454,7 @@ describe('a lost answer and the next press (review-6m5d m-1)', () => {
 
   it('pausing the queue does not drop the key of an unanswered call', async () => {
     mocked.fetchBoard.mockResolvedValue(board([ana, ben]));
-    mocked.callNext.mockRejectedValueOnce(lost()).mockResolvedValueOnce({});
+    mocked.callNext.mockRejectedValueOnce(lost()).mockResolvedValueOnce(entry({ status: 'CALLED' }));
     mocked.pauseQueue.mockResolvedValue({});
     await renderScreen();
     await tap(await screen.findByRole('button', { name: 'Call next patient' }));
@@ -466,7 +468,7 @@ describe('a lost answer and the next press (review-6m5d m-1)', () => {
 
   it('a queue that has not moved is retried with the same key', async () => {
     mocked.fetchBoard.mockResolvedValue(board([ana, ben]));
-    mocked.callNext.mockRejectedValueOnce(lost()).mockResolvedValueOnce({});
+    mocked.callNext.mockRejectedValueOnce(lost()).mockResolvedValueOnce(entry({ status: 'CALLED' }));
     await renderScreen();
     await tap(await screen.findByRole('button', { name: 'Call next patient' }));
     await waitFor(() => expect(mocked.callNext).toHaveBeenCalledTimes(1));
@@ -494,6 +496,7 @@ describe.each([
   it('sends the consultation id (not the queue entry) with an Idempotency-Key, then shows the server state', async () => {
     mocked[send].mockImplementationOnce(async () => {
       status = to;
+      return { id: 'c9', status: to, walkin_queue_entry_id: 'e9' };
     });
     await renderScreen();
     await tap(await screen.findByRole('button', { name: press }));
@@ -515,7 +518,7 @@ describe.each([
   });
 
   it('a lost answer with nothing changed is explained, and the retry replays the same key', async () => {
-    mocked[send].mockRejectedValueOnce(lost()).mockResolvedValueOnce({});
+    mocked[send].mockRejectedValueOnce(lost()).mockResolvedValueOnce({ id: 'c9', status: to, walkin_queue_entry_id: 'e9' });
     await renderScreen();
     await tap(await screen.findByRole('button', { name: press }));
     expect(await screen.findByText('Something went wrong on our side. Please try again.')).toBeTruthy();

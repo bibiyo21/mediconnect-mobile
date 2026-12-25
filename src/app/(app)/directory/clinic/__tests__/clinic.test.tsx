@@ -15,12 +15,12 @@ jest.mock('@/features/directory/api', () => ({ ...jest.requireActual('@/features
 const closure = { date: '2030-01-25', is_closed: true, special_opens_at: null, special_closes_at: null };
 
 it('dials digits and "+" only, and hides a closure of an unlisted branch', async () => {
-  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   jest.mocked(api.fetchClinicDoctors).mockResolvedValue([]);
   jest.mocked(api.fetchClinic).mockResolvedValue({
-    id: 'c1', name: 'Sample Clinic', slug: 's', description: null, organization_name: 'Sample Group', locations: [{ id: 'loc1', name: 'Makati branch', phone: '+63 (2) 8123-4567', operating_hours: [], services: [] }],
+    id: 'c1', name: 'Sample Clinic', slug: 's', description: null, organization_name: 'Sample Group', locations: [{ id: 'loc1', name: 'Makati branch', address_line1: '1 Sample Street', address_line2: null, barangay: null, city: 'Makati', province: null, postal_code: null, latitude: null, longitude: null, timezone: 'Asia/Manila', phone: '+63 (2) 8123-4567', hospital_name: null, operating_hours: [], services: [] }],
     upcoming_closures: [{ ...closure, clinic_location_id: 'hidden', name: 'Renovation' }, { ...closure, clinic_location_id: null, name: 'Holiday' }],
-  } as never);
+  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   await render(<QueryClientProvider client={client}><ClinicScreen /></QueryClientProvider>);
 

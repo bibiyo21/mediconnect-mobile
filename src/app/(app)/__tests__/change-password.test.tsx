@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-
 import { AccessibilityInfo, View } from 'react-native';
 import { api, prepareWrites } from '@/lib/api';
 import ChangePassword from '../change-password';
+import { answered } from '../../../../testing/contract';
+import type { Data } from '../../../../testing/contract';
 
 let mockOffline = false;
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), replace: jest.fn(), canGoBack: () => true } }));
@@ -18,7 +20,7 @@ jest.mock('@/lib/tabs', () => ({ tellOtherTabs: jest.fn() }));
 const post = jest.mocked(api.POST);
 const respond = (status: number, errors: Record<string, string[]> = {}) =>
   (status < 300
-    ? { data: { success: true, data: null }, response: new Response(null, { status }) }
+    ? answered<Data<'/auth/change-password', 'post'>>({}, status)
     : { error: { success: false, code: 'X', message: 'Nope.', errors }, response: new Response(null, { status }) }) as never;
 
 const fill = async (current = 'old-password-1', next = 'new-password-2') => {
@@ -62,7 +64,7 @@ it('puts a wrong current password on its field', async () => {
 it.each([['no network', () => Promise.reject(new TypeError('offline'))], ['a server error', () => Promise.resolve(respond(500))]])(
   'after %s it claims neither outcome and empties the form, so one press cannot repeat it',
   async (_name, answer) => {
-    post.mockImplementation(answer as never);
+    post.mockImplementation(answer);
     await fill();
     expect(await screen.findByText(/may or may not have changed/)).toBeTruthy();
     await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Change password' })); });

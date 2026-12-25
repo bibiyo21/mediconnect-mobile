@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { fetchMe } from '@/features/auth/api';
 import { acceptInvitation, declineInvitation, fetchInvitations, type Invitation } from '@/features/invitations/api';
 import ClinicInvitations from '../clinic-invitations';
+import { anAccount } from '../../../../testing/contract';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), dismissTo: jest.fn() } }));
 jest.mock('@/components/ui/Screen', () => {
@@ -34,7 +35,7 @@ const renderScreen = async () => {
 beforeEach(() => {
   jest.resetAllMocks();
   mockOffline.current = false;
-  jest.mocked(fetchMe).mockResolvedValue({ roles: ['PATIENT'] } as never);
+  jest.mocked(fetchMe).mockResolvedValue(anAccount({ roles: ['PATIENT'] }));
 });
 afterEach(async () => { await cleanup(); });
 

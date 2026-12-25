@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render } from '@testing-library/react-native';
 import { fetchJoinPreview } from '../patientApi';
 import { useJoinPreview } from '../patientHooks';
+import { aPreview } from '../../../../testing/contract';
 
 jest.mock('@/features/realtime/RealtimeProvider', () => ({ useRealtimeStatus: () => ({ live: true, refetchInterval: false }) }));
 jest.mock('../patientApi', () => ({ fetchJoinPreview: jest.fn(), fetchMyEntries: jest.fn(), fetchMyEntry: jest.fn() }));
@@ -33,7 +34,7 @@ afterEach(async () => {
 });
 
 it('refreshes every 60 s even while the socket is live', async () => {
-  fetched.mockResolvedValue({} as never);
+  fetched.mockResolvedValue(aPreview());
   client = await mount();
   await advance(60_000);
   expect(fetched).toHaveBeenCalledTimes(2);

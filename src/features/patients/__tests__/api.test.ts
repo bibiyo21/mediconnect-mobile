@@ -1,5 +1,7 @@
 import { addDependent, dependentToForm, removeDependent, toForm, toUpdate, updateMyProfile, type Dependent, type MyPatientProfile } from '../api';
 import { api } from '@/lib/api';
+import { answered } from '../../../../testing/contract';
+import type { Data } from '../../../../testing/contract';
 
 jest.mock('@/lib/api', () => ({ api: { PATCH: jest.fn(), GET: jest.fn(), POST: jest.fn(), DELETE: jest.fn() }, prepareWrites: jest.fn(async () => undefined) }));
 
@@ -24,7 +26,7 @@ describe('patient profile mapping', () => {
   });
 
   it('normalises the emergency mobile and PATCHes /patients/me', async () => {
-    jest.mocked(api.PATCH).mockResolvedValue({ data: { success: true, data: profile }, response: new Response(null, { status: 200 }) } as never);
+    jest.mocked(api.PATCH).mockResolvedValue(answered<Data<'/patients/me', 'patch'>>(profile));
 
     await updateMyProfile({ ...toForm(profile), emergency_phone: '0917-765 4321' });
 
@@ -39,7 +41,7 @@ describe('dependents', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('adds with the attestation, its version and the given Idempotency-Key', async () => {
-    jest.mocked(api.POST).mockResolvedValue({ data: { success: true, data: child }, response: new Response(null, { status: 201 }) } as never);
+    jest.mocked(api.POST).mockResolvedValue(answered<Data<'/patients/me/dependents', 'post'>>(child, 201));
 
     await addDependent(dependentToForm(child), 'key-1');
 
@@ -58,7 +60,7 @@ describe('dependents', () => {
   });
 
   it('removes through DELETE on the dependent id', async () => {
-    jest.mocked(api.DELETE).mockResolvedValue({ data: { success: true, data: {} }, response: new Response(null, { status: 200 }) } as never);
+    jest.mocked(api.DELETE).mockResolvedValue(answered<Data<'/patients/me/dependents/{dependentId}', 'delete'>>({}));
     await removeDependent('d1');
     expect(jest.mocked(api.DELETE).mock.calls[0]).toEqual(['/patients/me/dependents/{dependentId}', { params: { path: { dependentId: 'd1' } } }]);
   });
