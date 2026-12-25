@@ -1,7 +1,7 @@
 /**
  * Choosing a licence document. The pickers leave a copy in the app's own storage: every copy is deleted
- * after the upload, when the screen is left, at sign-out and at the next start. The files are personal
- * data: nothing here is logged, and no error carries a name or a path.
+ * after the upload, when the screen is left, at sign-out and, if the app was closed or crashed first, at
+ * the next start. The files are personal data: nothing here is logged, and no error carries a name or a path.
  */
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -35,7 +35,7 @@ const NOT_OPENED = 'We could not open that file. Try again, or choose another on
 
 /** Where the two pickers put their copies on a phone. */
 const CACHE_FOLDERS = ['DocumentPicker', 'ImagePicker'];
-/** Copies handed out in this run: iOS keeps a picked file outside the cache folders. */
+/** Copies handed out in this run: iOS keeps a picked file outside the cache folders (see `inboxFolders`). */
 const copies = new Set<string>();
 
 const extensionOf = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '');
@@ -110,17 +110,36 @@ export function discardPicked(file: { uri: string }): void {
   remove(file.uri);
 }
 
+/**
+ * iOS puts the file picker's copy in `tmp/<bundle id>-Inbox/` of the app's own container, under its real
+ * name, and keeps it across runs. Found by listing that folder, never from a picked file's path.
+ */
+function inboxFolders(): Directory[] {
+  if (Platform.OS !== 'ios') return [];
+  try {
+    // The cache folder is <container>/Library/Caches.
+    const tmp = new Directory(Paths.cache.parentDirectory.parentDirectory, 'tmp');
+    return tmp.list().filter((entry): entry is Directory => entry instanceof Directory && entry.name.endsWith('-Inbox'));
+  } catch {
+    return [];
+  }
+}
+
 /** Every copy, also those an earlier run left behind. */
 export function clearPickedFiles(): void {
   [...copies].forEach((uri) => discardPicked({ uri }));
   if (Platform.OS === 'web') return;
-  for (const name of CACHE_FOLDERS) {
-    try {
-      const folder = new Directory(Paths.cache, name);
-      if (folder.exists) folder.delete();
-    } catch {
-      // As above.
-    }
+  CACHE_FOLDERS.forEach((name) => removeFolder(() => new Directory(Paths.cache, name)));
+  inboxFolders().forEach((folder) => removeFolder(() => folder));
+}
+
+/** One folder's failure does not keep the others, and nothing is thrown: this also runs at start-up. */
+function removeFolder(at: () => Directory): void {
+  try {
+    const folder = at();
+    if (folder.exists) folder.delete();
+  } catch {
+    // As above.
   }
 }
 
