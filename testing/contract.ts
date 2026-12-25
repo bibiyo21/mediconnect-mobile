@@ -74,7 +74,7 @@ export const anAppointment = (over: Partial<Data<'/appointments/{id}'>> = {}): D
   id: 'ap1', reference_code: 'MC-TEST', status: 'CONFIRMED', consultation_type: 'IN_PERSON', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:20:00Z', timezone: 'Asia/Manila',
   patient: { id: 'p1', first_name: 'Ana', last_name: 'Reyes' }, doctor: { id: 'd1', display_name: 'Dr. Test' }, location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' },
   service: { id: 's1', name: 'Consultation' }, payer_type: 'SELF_PAY', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: null, cancelled_by_party: null, cancellation_reason: null,
-  refund_eligibility: null, needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, history: [], allowed_actions: [], reschedule_proposal: null,
+  refund_eligibility: null, needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, reservation_fee_waived_by_clinic: false, history: [], allowed_actions: [], reschedule_proposal: null,
   cancellation_preview: null, coverage: null, clinic_payment: null, doctor_service_mode_id: 'm1', ...over,
 });
 

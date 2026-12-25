@@ -13,7 +13,7 @@ const appointment = (id: string, days: number, over: Partial<Schema<'Appointment
   patient: { id: 'p1', first_name: 'Pat', last_name: `Sample ${id}` }, doctor: { id: 'doc1', display_name: 'Dr. Ana Reyes' },
   location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' }, service: { id: 's1', name: 'Consultation' },
   payer_type: 'SELF_PAY', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: null, cancelled_by_party: null, cancellation_reason: null, refund_eligibility: null,
-  needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, ...over,
+  needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, reservation_fee_waived_by_clinic: false, ...over,
 });
 
 for (const scheme of ['light', 'dark'] as const) {

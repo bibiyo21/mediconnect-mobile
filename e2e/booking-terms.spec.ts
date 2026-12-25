@@ -14,7 +14,7 @@ const appointment = (over: Partial<Schema<'AppointmentResource'>>): Schema<'Appo
   patient: { id: patientProfile.id, first_name: 'Ana', last_name: 'Reyes' }, doctor: { id: DOCTOR, display_name: 'Dr. Ana Reyes' },
   location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' }, service: { id: 'ps1', name: 'Consultation' },
   payer_type: 'SELF_PAY', fee: php(65000), hold_expires_at: null, cancelled_by_party: null, cancellation_reason: null, refund_eligibility: null,
-  needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, ...over,
+  needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, reservation_fee_waived_by_clinic: false, ...over,
 });
 
 const clinicOrOnline = someTerms({

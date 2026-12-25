@@ -13,7 +13,7 @@ const detail = (over: Partial<Data<'/appointments/{id}'>> = {}): Data<'/appointm
   patient: { id: patientProfile.id, first_name: 'Lia', last_name: 'Reyes' }, doctor: { id: 'd1', display_name: 'Dr. Ana Reyes' },
   location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' }, service: { id: 's1', name: 'Consultation' },
   payer_type: 'HMO', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: null, cancelled_by_party: null, cancellation_reason: null, refund_eligibility: null,
-  needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, history: [], allowed_actions: ['cancel', 'reschedule'], reschedule_proposal: null, doctor_service_mode_id: 'm1',
+  needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, reservation_fee_waived_by_clinic: false, history: [], allowed_actions: ['cancel', 'reschedule'], reschedule_proposal: null, doctor_service_mode_id: 'm1',
   cancellation_preview: { refund_eligibility: null, refund_request_amount: null, free_cancel_until: null },
   coverage: { id: 'cov1', status: 'PENDING', loa_required: null, checked_at: null, self_pay_consented: false, blocking_reason: null }, clinic_payment: null, ...over,
 });
