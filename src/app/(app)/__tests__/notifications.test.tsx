@@ -7,7 +7,8 @@ import { fetchVisit } from '@/features/appointments/api';
 import { fetchMe } from '@/features/auth/api';
 import { fetchMyDoctorProfile } from '@/features/doctors/api';
 import { ApiError } from '@mediconnect/api-client';
-import { fetchNotifications, markAllRead, markRead, type Notification } from '@/features/notifications/api';
+import { fetchNotifications, markAllRead, markRead, notificationKeys, type Notification } from '@/features/notifications/api';
+import { session } from '@/lib/api';
 import Notifications from '../notifications';
 import { anAccount, anAppointment } from '../../../../testing/contract';
 
@@ -294,5 +295,52 @@ describe('mark as read is shown at once (debt row 17)', () => {
     await screen.findByText('3 unread');
     await tap('Mark all as read');
     expect(screen.getByText('3 unread')).toBeTruthy();
+  });
+});
+
+describe('an answer to a mark sent by one person changes nothing in the next person\'s list (check-clients26 F-1)', () => {
+  const signIn = (who: string) => act(async () => { await session.signIn({ access_token: who, refresh_token: null, device_id: 'd' }); });
+
+  it.each([
+    ['one', 'success'], ['one', 'refusal'], ['one', 'a lost answer'],
+    ['all', 'success'], ['all', 'refusal'], ['all', 'a lost answer'],
+  ])('mark %s: %s', async (mark, outcome) => {
+    let yes!: (v: unknown) => void;
+    let no!: (e: unknown) => void;
+    const answer = new Promise((a, b) => { yes = a; no = b; });
+    // Ben's own mark stays on its way.
+    jest.mocked(markRead).mockImplementation((id) => (id === 'z' ? new Promise(() => {}) : (answer as Promise<Notification>)));
+    jest.mocked(markAllRead).mockReturnValue(answer as Promise<number | null>);
+    // Ana. For "mark all", the unread ones are on later pages: nothing loaded says whose count it was.
+    jest.mocked(fetchNotifications).mockResolvedValueOnce(
+      mark === 'one' ? { items: [note('a')], next: null, unread: 1 } : { items: [note('p', { read_at: '2026-12-22T03:00:00Z' })], next: 'c2', unread: 3 },
+    );
+    await signIn('ana');
+    await renderScreen();
+    await screen.findByText(mark === 'one' ? 'Title a' : 'Title p');
+    await tap(mark === 'one' ? /^Mark as read: Title a/ : 'Mark all as read');
+    const client = clientInUse;
+
+    // Ana signs out (the app drops every cached answer, and her screens), and Ben signs in.
+    await cleanup();
+    await act(async () => { await session.signOut('user'); });
+    client.clear();
+    await signIn('ben');
+    jest.mocked(fetchNotifications).mockResolvedValue({ items: [note('z')], next: null, unread: 1 });
+    await render(<QueryClientProvider client={client}><View><Notifications /></View></QueryClientProvider>);
+    await screen.findByText('1 unread');
+    await tap(/^Mark as read: Title z/);
+    const bens = client.getQueryData(notificationKeys.list);
+    const reads = jest.mocked(fetchNotifications).mock.calls.length;
+
+    await act(async () => {
+      if (outcome === 'success') yes(mark === 'one' ? note('a', { read_at: '2026-12-22T04:00:00Z' }) : 5);
+      else no(outcome === 'refusal' ? new ApiError(404, { success: false, code: 'NOT_FOUND', message: 'Gone.', errors: {} }) : new TypeError('Network request failed'));
+    });
+
+    expect(client.getQueryData(notificationKeys.list)).toBe(bens);
+    // Nor is Ben's list read again under his own mark, which would put "New" back.
+    expect(fetchNotifications).toHaveBeenCalledTimes(reads);
+    expect(screen.queryByText(/marked as read/)).toBeNull();
   });
 });

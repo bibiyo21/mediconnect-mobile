@@ -5,13 +5,16 @@
 import { ApiError } from '@mediconnect/api-client';
 import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { session } from '@/lib/api';
 import { userMessage } from '@/lib/errors';
 import { markAllRead, markRead, notificationKeys, type Notification, type NotificationPage } from './api';
 
 const MARK = ['notifications', 'mark'] as const;
 type List = InfiniteData<NotificationPage, string | null>;
 /** What one press changed, so that only that is taken back. */
-type Change = { ids: string[]; at: string; count: number };
+type Change = { ids: string[]; at: string; count: number; epoch: number };
+/** Pressed under an earlier sign-in: the list is somebody else's by now, so its answer changes nothing. */
+const theirs = (change: Change | undefined) => !!change && change.epoch !== session.epoch;
 
 /** Every loaded notice through `change`; `delta` moves the server's unread total, which sits on the first page. */
 const edit = (list: List | undefined, change: (n: Notification) => Notification, delta: (unread: number) => number): List | undefined =>
@@ -36,16 +39,18 @@ export function useMarkRead() {
   /** Cancels running reads (a late one would show the old state), then marks `wanted` read. */
   async function show(wanted: (n: Notification) => boolean, unread: (ids: string[], was: number) => number): Promise<Change> {
     setFailure(null);
+    const epoch = session.epoch;
     await queryClient.cancelQueries({ queryKey: notificationKeys.all });
     const at = new Date().toISOString();
     const ids = list()?.pages.flatMap((p) => p.items).filter((n) => !n.read_at && wanted(n)).map((n) => n.id) ?? [];
     const was = list()?.pages[0]?.unread ?? 0;
     const now = unread(ids, was);
     write((old) => edit(old, (n) => (ids.includes(n.id) ? { ...n, read_at: at } : n), () => now));
-    return { ids, at, count: was - now };
+    return { ids, at, count: was - now, epoch };
   }
 
   function takeBack(error: unknown, change: Change | undefined) {
+    if (theirs(change)) return;
     // A newer read of the list has no stamp of ours, and its count is the server's own: left alone.
     const ours = (n: Notification) => !!change && change.ids.includes(n.id) && n.read_at === change.at;
     // With no loaded row to go by (the unread ones are on later pages), the count we left behind is the sign.
@@ -56,20 +61,22 @@ export function useMarkRead() {
   }
 
   // Read the truth once the last mark has answered; earlier, it would undo one still on its way.
-  const settle = () => {
-    if (queryClient.isMutating({ mutationKey: MARK }) === 1) void queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+  const settle = (change: Change | undefined) => {
+    if (!theirs(change) && queryClient.isMutating({ mutationKey: MARK }) === 1) void queryClient.invalidateQueries({ queryKey: notificationKeys.all });
   };
 
   const one = useMutation({
     mutationKey: [...MARK, 'one'],
     mutationFn: markRead,
     onMutate: (id) => show((n) => n.id === id, (ids, was) => was - ids.length),
-    onSuccess: (server) => void write((old) => edit(old, (n) => (n.id === server.id ? server : n), (count) => count)),
+    onSuccess: (server, _id, change) => {
+      if (!theirs(change)) write((old) => edit(old, (n) => (n.id === server.id ? server : n), (count) => count));
+    },
     onError: (error, _id, change) => takeBack(error, change),
-    onSettled: (_server, _error, id) => {
+    onSettled: (_server, _error, id, change) => {
       sent.current.delete(id);
       setPending(new Set(sent.current));
-      settle();
+      settle(change);
     },
   });
   const all = useMutation({
@@ -78,11 +85,12 @@ export function useMarkRead() {
     onMutate: () => show(() => true, () => 0),
     onError: (error, _upTo, change) => takeBack(error, change),
     // A "mark all" that works also answers an earlier single failure.
-    onSuccess: (unread) => {
+    onSuccess: (unread, _upTo, change) => {
+      if (theirs(change)) return;
       setFailure(null);
       if (unread !== null) write((old) => edit(old, (n) => n, () => unread));
     },
-    onSettled: settle,
+    onSettled: (_unread, _error, _upTo, change) => settle(change),
   });
 
   return {
