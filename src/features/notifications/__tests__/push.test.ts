@@ -1,7 +1,10 @@
 import { api, session } from '@/lib/api';
 import { noPushTokens, registerForPush } from '../push';
 
-jest.mock('@/lib/api', () => ({ api: { POST: jest.fn(async () => ({ data: { success: true, data: '' }, response: { ok: true, status: 200 } })) }, session: { mode: 'token' } }));
+jest.mock('@/lib/api', () => {
+  const { answered } = jest.requireActual<typeof import('../../../../testing/contract')>('../../../../testing/contract');
+  return { api: { POST: jest.fn(async () => answered<import('../../../../testing/contract').Data<'/notifications/device-tokens', 'post'>>({})) }, session: { mode: 'token' } };
+});
 
 const source = { getToken: jest.fn(async () => ({ provider: 'FCM' as const, token: 'synthetic-token' })) };
 beforeEach(() => jest.clearAllMocks());

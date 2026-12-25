@@ -23,7 +23,10 @@ jest.mock('@/components/ui/Screen', () => {
 jest.mock('@/features/realtime/useRefetchOnFocus', () => ({ useRefetchOnFocus: () => undefined }));
 jest.mock('@/features/realtime/RealtimeProvider', () => ({ useRealtimeStatus: jest.fn() }));
 jest.mock('@/features/presence/hooks', () => ({ usePresenceState: jest.fn(), useOffline: () => false }));
-jest.mock('@/features/doctors/api', () => ({ fetchMyDoctorProfile: jest.fn(async () => ({ id: 'd1' })) }));
+jest.mock('@/features/doctors/api', () => {
+  const { aDoctorProfile } = jest.requireActual<typeof import('../../../../../testing/contract')>('../../../../../testing/contract');
+  return { fetchMyDoctorProfile: jest.fn(async () => aDoctorProfile()) };
+});
 jest.mock('@/features/walkins/api', () => {
   const actual = jest.requireActual('@/features/walkins/api');
   return {

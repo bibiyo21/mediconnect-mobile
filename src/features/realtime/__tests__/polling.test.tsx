@@ -21,7 +21,10 @@ jest.mock('expo-router', () => ({
   },
 }));
 jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove: () => undefined }) }));
-jest.mock('@/features/auth/api', () => ({ fetchMe: jest.fn(async () => ({ id: 'u1', roles: ['PATIENT'] })) }));
+jest.mock('@/features/auth/api', () => {
+  const { anAccount } = jest.requireActual<typeof import('../../../../testing/contract')>('../../../../testing/contract');
+  return { fetchMe: jest.fn(async () => anAccount()) };
+});
 jest.mock('@/features/doctors/api', () => ({ fetchMyDoctorProfile: jest.fn() }));
 jest.mock('@/features/walkins/patientApi', () => ({ ...jest.requireActual('@/features/walkins/patientApi'), fetchMyEntries: jest.fn(async () => []) }));
 jest.mock('@/lib/realtime', () => ({ createAppRealtime: () => null }));

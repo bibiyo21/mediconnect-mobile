@@ -13,7 +13,10 @@ jest.mock('@/components/ui/Screen', () => {
   return { Screen: ({ children }: { children: React.ReactNode }) => <V>{children}</V> };
 });
 jest.mock('@/features/realtime/RealtimeProvider', () => ({ useRealtimeStatus: () => ({ refetchInterval: false }) }));
-jest.mock('@/features/auth/api', () => ({ fetchMe: jest.fn(async () => ({ roles: ['PATIENT'] })) }));
+jest.mock('@/features/auth/api', () => {
+  const { anAccount } = jest.requireActual<typeof import('../../../../../testing/contract')>('../../../../../testing/contract');
+  return { fetchMe: jest.fn(async () => anAccount({ roles: ['PATIENT'] })) };
+});
 jest.mock('@/features/walkins/patientHooks', () => ({ useMyEntries: () => ({ data: [] }) }));
 jest.mock('@/features/notifications/api', () => ({ ...jest.requireActual('@/features/notifications/api'), fetchUnreadCount: jest.fn() }));
 

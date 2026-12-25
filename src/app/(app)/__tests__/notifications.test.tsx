@@ -31,7 +31,10 @@ jest.mock('@/features/realtime/RealtimeProvider', () => ({ useRealtimeStatus: ()
 jest.mock('@/features/presence/hooks', () => ({ useOffline: () => false }));
 jest.mock('@/features/auth/api', () => ({ fetchMe: jest.fn() }));
 jest.mock('@/features/appointments/api', () => ({ fetchVisit: jest.fn() }));
-jest.mock('@/features/doctors/api', () => ({ fetchMyDoctorProfile: jest.fn(async () => ({ id: 'd1' })) }));
+jest.mock('@/features/doctors/api', () => {
+  const { aDoctorProfile } = jest.requireActual<typeof import('../../../../testing/contract')>('../../../../testing/contract');
+  return { fetchMyDoctorProfile: jest.fn(async () => aDoctorProfile()) };
+});
 jest.mock('@/features/notifications/api', () => ({
   ...jest.requireActual('@/features/notifications/api'),
   fetchNotifications: jest.fn(),
