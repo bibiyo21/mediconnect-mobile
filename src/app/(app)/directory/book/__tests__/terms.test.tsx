@@ -113,7 +113,7 @@ it('shows the server amounts and rules, asks how to pay, and sends both', async 
   fact('Reservation fee: ₱200.00');
   see('The reservation fee is part of the consultation fee.');
   see(/Free cancellation until 14 January 2030, 9:00 AM .* After that, cancelling does not open a refund\. A refund is a request that staff approve\./);
-  await tap('Book this time');
+  await tap('Reserve this time');
   see('Choose how to pay.');
   expect(mocked.bookAppointment).not.toHaveBeenCalled();
   await tap('Pay the reservation fee now: ₱200.00 online, then ₱450.00 at the clinic', 'radio');
@@ -176,7 +176,7 @@ it('changed terms book nothing: they are read again, the change is shown and ask
   see('Consultation fee was ₱650.00, now ₱700.00.');
   expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
   // The earlier choice is not carried over.
-  await tap('Book this time');
+  await tap('Reserve this time');
   see('Choose how to pay.');
   expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
   await tap(/Pay the reservation fee now/, 'radio');
@@ -280,4 +280,18 @@ it('a reservation fee that appeared or went is compared with "none", not "Free"'
   expect(termChanges(some, none)).toEqual(expect.arrayContaining(['Reservation fee was ₱200.00, now none.']));
   // A consultation that costs nothing is still free.
   expect(termChanges(someTerms({ consultation_fee: php(0) }), someTerms())).toContain('Consultation fee was Free, now ₱650.00.');
+});
+
+it('where every way to pay is online the button says reserve before one is chosen', async () => {
+  await held();
+  expect(screen.getByRole('button', { name: 'Reserve this time' })).toBeTruthy();
+  await tap('Reserve this time');
+  see('Choose how to pay.');
+  expect(mocked.bookAppointment).not.toHaveBeenCalled();
+});
+
+it('where one way is at the clinic the button does not say reserve before one is chosen', async () => {
+  mocked.fetchTerms.mockResolvedValue(someTerms({ reservation_fee: php(0), payment_options: [{ choice: 'CLINIC', online_due: php(0), at_clinic_due: php(65000), approval_mode: 'AUTO' }, { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) }] }));
+  await held();
+  expect(screen.getByRole('button', { name: 'Book this time' })).toBeTruthy();
 });

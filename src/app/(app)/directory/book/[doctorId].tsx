@@ -280,7 +280,9 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
   // 404 (`null`): booking is as it was before the clinic's settings.
   const paid = !hmo && fee?.amount !== 0;
   const sendsRequest = !!terms && !hmo && (!asks || !!option) && byHand(terms, option) && (!option || option.choice === 'CLINIC');
-  const reserves = terms ? !!option && option.choice !== 'CLINIC' : terms === null && paid && !!fee;
+  // Before a way is chosen it reserves only where every way is online.
+  const ways = option ? [option] : hmo ? [] : (terms?.payment_options ?? []);
+  const reserves = terms ? ways.length > 0 && ways.every((o) => o.choice !== 'CLINIC') : terms === null && paid && !!fee;
   const button = sendsRequest ? 'Send request' : reserves ? 'Reserve this time' : 'Book this time';
   const accepted = terms ? { accepted_terms: terms.terms_hash } : {};
   const body = hmo
