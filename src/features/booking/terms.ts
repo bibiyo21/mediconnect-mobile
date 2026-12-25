@@ -65,12 +65,14 @@ const NAMES: Record<Choice, string> = { CLINIC: 'Paying at the clinic', RESERVAT
 /** What differs between the terms the patient saw and the ones in force now, in plain words. */
 export function termChanges(was: Terms, now: Terms): string[] {
   const changes: string[] = [];
-  const money = (label: string, before: { amount: number; currency: string }, after: { amount: number; currency: string }) => {
-    if (before.amount !== after.amount) changes.push(`${label} was ${peso(before)}, now ${peso(after)}.`);
+  // `zero`: a fee or reduction that is not there is "none"; only a price is "Free".
+  const money = (label: string, before: { amount: number; currency: string }, after: { amount: number; currency: string }, zero?: string) => {
+    const say = (value: typeof before) => (value.amount === 0 && zero ? zero : peso(value));
+    if (before.amount !== after.amount) changes.push(`${label} was ${say(before)}, now ${say(after)}.`);
   };
   money('Consultation fee', was.consultation_fee, now.consultation_fee);
-  money('Reservation fee', was.reservation_fee, now.reservation_fee);
-  money('Follow-up reduction', was.follow_up_reduction, now.follow_up_reduction);
+  money('Reservation fee', was.reservation_fee, now.reservation_fee, 'none');
+  money('Follow-up reduction', was.follow_up_reduction, now.follow_up_reduction, 'none');
   for (const after of now.payment_options) {
     const before = was.payment_options.find((o) => o.choice === after.choice);
     if (!before) changes.push(`${NAMES[after.choice]} is now offered.`);

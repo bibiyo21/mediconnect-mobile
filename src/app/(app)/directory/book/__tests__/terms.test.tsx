@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import * as appointments from '@/features/appointments/api';
 import * as booking from '@/features/booking/api';
 import * as terms from '@/features/booking/terms';
+import { termChanges } from '@/features/booking/terms';
 import * as directory from '@/features/directory/api';
 import * as hmo from '@/features/hmo/api';
 import * as patients from '@/features/patients/api';
@@ -270,4 +271,13 @@ it('a request left on the result screen past its deadline stops saying the clini
   await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
   notSee(/The clinic has until/);
   see(/The clinic had until/);
+});
+
+it('a reservation fee that appeared or went is compared with "none", not "Free"', () => {
+  const none = someTerms({ reservation_fee: php(0), follow_up_reduction: php(0) });
+  const some = someTerms({ reservation_fee: php(20000), follow_up_reduction: php(10000) });
+  expect(termChanges(none, some)).toEqual(expect.arrayContaining(['Reservation fee was none, now ₱200.00.', 'Follow-up reduction was none, now ₱100.00.']));
+  expect(termChanges(some, none)).toEqual(expect.arrayContaining(['Reservation fee was ₱200.00, now none.']));
+  // A consultation that costs nothing is still free.
+  expect(termChanges(someTerms({ consultation_fee: php(0) }), someTerms())).toContain('Consultation fee was Free, now ₱650.00.');
 });
