@@ -13,7 +13,8 @@ export function moneyLines(visit: Money): { label: string; value: string }[] {
   const add = (label: string, amount: { amount: number; currency: string } | null | undefined) => {
     if (amount && amount.amount > 0) lines.push({ label, value: fee(amount) });
   };
-  add('Paid online', visit.paid_online);
+  // The server sends what it still holds, so more than zero on a visit that will not take place has not gone back.
+  add(['CANCELLED', 'EXPIRED', 'NO_SHOW'].includes(visit.status) ? 'Paid online, not returned so far' : 'Paid online', visit.paid_online);
   add('Still to pay online', visit.due_online);
   // No desk payment is recorded yet, so a completed visit keeps the amount and it is not called "due".
   add(visit.status === 'COMPLETED' ? 'Amount for the clinic' : 'To pay at the clinic', visit.due_at_clinic);

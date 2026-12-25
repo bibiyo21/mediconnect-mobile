@@ -47,3 +47,11 @@ it('past the deadline no longer says the clinic has time to answer', () => {
   expect(stateText(visit, at - 1)).toMatch(/The clinic has until 14 January 2030, 11:00 AM/);
   expect(stateText(visit, at)).toBe('Your visit is not confirmed. The clinic had until 14 January 2030, 11:00 AM (Philippine time) to answer, so the request is expiring.');
 });
+
+it('money still held for a visit that will not take place is said to be not returned', () => {
+  for (const status of ['CANCELLED', 'EXPIRED', 'NO_SHOW'] as const) {
+    expect(lines({ status, due_at_clinic: php(0), paid_online: php(20000), due_online: php(0) })).toEqual(['Paid online, not returned so far: ₱200.00']);
+  }
+  // Returned in full: the server holds nothing, and nothing is said.
+  expect(lines({ status: 'CANCELLED', due_at_clinic: php(0), paid_online: php(0), due_online: php(0) })).toEqual([]);
+});
