@@ -181,7 +181,10 @@ function Answers({ visit, offline, onClose, onResult }: { visit: Appointment; of
         offline ? <StateView state="error" message="You are offline. Connect to answer." /> : <StateView state="loading" message="Checking this request" />
       ) : null}
       {detail.isError ? <StateView state="error" message="We could not check this request." onRetry={() => detail.refetch()} /> : null}
-      {detail.data && !actions.includes('approve') && !actions.includes('decline') ? <Notice tone="info" message="You cannot answer this request here. It may already be answered." /> : null}
+      {detail.data && !actions.includes('approve') && !actions.includes('decline') ? (
+        // Still waiting: it is not this person's to answer (their own visit, for one).
+        <Notice tone="info" message={`You cannot answer this request here. ${detail.data.status === 'PENDING_CONFIRMATION' ? 'The clinic can.' : 'It may already be answered.'}`} />
+      ) : null}
       <Outcome note={error} />
       {confirming && may('decline') ? (
         <>

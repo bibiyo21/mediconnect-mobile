@@ -71,9 +71,16 @@ it('offers an answer only when the server does', async () => {
   mocked.fetchVisit.mockResolvedValue({ ...waiting, allowed_actions: [] });
   await show();
   await open();
-  see('You cannot answer this request here. It may already be answered.');
+  see('You cannot answer this request here. The clinic can.');
   noButton('Approve');
   noButton('Decline');
+});
+
+it('a request answered meanwhile is not said to be for the clinic to answer', async () => {
+  mocked.fetchVisit.mockResolvedValue({ ...waiting, status: 'CONFIRMED', allowed_actions: [] });
+  await show();
+  await open();
+  see('You cannot answer this request here. It may already be answered.');
 });
 
 it('approves once, and only claims it after the server answers', async () => {
