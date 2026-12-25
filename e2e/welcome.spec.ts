@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { axeViolations } from './helpers';
+import { axeViolations, mockApi } from './helpers';
 
 test.describe('welcome screen (unauthenticated)', () => {
   test.beforeEach(async ({ page }) => {
+    // The same stand-in API as the other specs: the suite needs no backend, and runs on any port.
+    await mockApi(page, { signedIn: false });
     await page.goto('/');
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout: 45_000 });
   });
