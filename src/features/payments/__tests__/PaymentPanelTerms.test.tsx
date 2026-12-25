@@ -41,3 +41,10 @@ it('still shows money that arrived for such a visit', async () => {
   await show({ status: 'CANCELLED', due_at_clinic: php(0) });
   expect(screen.getByText(/We received your GCash payment of ₱200\.00/)).toBeTruthy();
 });
+
+it('shows no amount where the money is due at the clinic and nothing is due online (check-fees26 N-4)', async () => {
+  jest.mocked(api.fetchPayment).mockResolvedValue(aPayment({ status: 'PAID', appointment_status: 'CONFIRMED', amount: php(20000), refund: { status: 'REQUESTED', reason_code: 'PAYMENT_CANCELLED_BY_PAYER', amount: php(20000) } }));
+  await show({ status: 'CONFIRMED', due_at_clinic: php(65000) });
+  expect(screen.getByText(/We received your GCash payment of ₱200\.00/)).toBeTruthy();
+  expect(screen.queryByText(/^Amount:/)).toBeNull();
+});

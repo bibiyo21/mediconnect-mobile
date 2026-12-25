@@ -284,7 +284,8 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview }: Prop
   const bookAgain = ended && !canPay && (visit.status === 'EXPIRED' || (unpaid && holdPassed));
   const unavailable = unpaid && !canPay && !open && ended && !holdPassed;
   // The server's online part while one is due (a reservation fee alone); the fee where the answer has no online amounts.
-  const due = visit.due_online ? (unpaid ? visit.due_online : null) : visit.fee;
+  // A visit paid at the clinic has nothing due here, also when money arrived for it.
+  const due = paysAtClinic(visit) ? null : visit.due_online ? (unpaid ? visit.due_online : null) : visit.fee;
   const amount = payment && !ended ? payment.amount : due;
 
   return (
