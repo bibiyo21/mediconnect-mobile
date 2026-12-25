@@ -8,6 +8,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react-na
 import { AppState, Text } from 'react-native';
 import { fetchMe } from '@/features/auth/api';
 import { fetchMyDoctorProfile } from '@/features/doctors/api';
+import { walkinKeys } from '@/features/walkins/keys';
 import { session } from '@/lib/api';
 import { createAppRealtime } from '@/lib/realtime';
 import { heldBoardVersions, RealtimeProvider, useRealtimeStatus } from '../RealtimeProvider';
@@ -256,6 +257,8 @@ describe('RealtimeProvider wiring', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['presence-me'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['walkin-board'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['walkin-join-preview'] });
+    // The doctor's running consultation: interrupt and resume send no hint (check-clients26 F-8).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: walkinKeys.consultation('c1').slice(0, 1) });
   });
 
   it('a refusal from the socket that was rebuilt is ignored: the live state is not dropped', async () => {

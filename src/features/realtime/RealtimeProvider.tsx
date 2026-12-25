@@ -39,7 +39,7 @@ const REAUTH_COOLDOWN_MS = 60_000;
 const channelCountFor = (isDoctor: boolean) => (isDoctor ? 2 : 1);
 
 /** Query keys the signed-in screens share, refetched on reconnect, foreground and hints (the doctor's, then the patient's own walk-in and visits). */
-const DATA_PREFIXES = [presenceKeys.me, presenceKeys.day, presenceKeys.previewPrefix, ['walkin-board'], ['walkin-entry'], ['walkin-join-preview'], myWalkinKeys.mine, visitKeys.all, notificationKeys.all, earningsKeys.all] as const;
+const DATA_PREFIXES = [presenceKeys.me, presenceKeys.day, presenceKeys.previewPrefix, ['walkin-board'], ['walkin-entry'], ['walkin-join-preview'], ['consultation'], myWalkinKeys.mine, visitKeys.all, notificationKeys.all, earningsKeys.all] as const;
 
 /**
  * Held walk-in board versions per queue (queue_version is per queue, and queues are per day). Written here when a hint
