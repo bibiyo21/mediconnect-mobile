@@ -6,6 +6,7 @@ import { Button, Card, ChoiceGroup, Notice, Screen, StateView } from '@/componen
 import { fetchVisits, visitKeys, type VisitPageParam, type VisitView } from '@/features/appointments/api';
 import { placeName, STATUS_LABELS, when } from '@/features/appointments/copy';
 import { moneyLines, stateText } from '@/features/appointments/money';
+import { useNow } from '@/features/appointments/useNow';
 import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
@@ -29,6 +30,7 @@ export default function Visits() {
   });
   useRefetchOnFocus(visits.refetch);
   const items = visits.data?.pages.flatMap((p) => p.items) ?? [];
+  const now = useNow(items.map((v) => v.confirm_by), visits.data?.pages.at(-1)?.skew);
 
   return (
     <Screen title="My visits" subtitle="Yours and your family members’.">
@@ -50,7 +52,7 @@ export default function Visits() {
           {v.has_open_reschedule_proposal ? <Notice tone="warning" message="A new time was proposed. This visit has not moved. Open it to answer." /> : null}
           <Text style={styles.body}>{`${v.doctor.display_name} · ${v.service.name}`}</Text>
           <Text style={styles.body}>{placeName(v.location)}</Text>
-          {stateText(v) ? <Text style={styles.body}>{stateText(v)}</Text> : null}
+          {stateText(v, now) ? <Text style={styles.body}>{stateText(v, now)}</Text> : null}
           {moneyLines(v).map((line) => <Text key={line.label} style={styles.body}>{`${line.label}: ${line.value}`}</Text>)}
           <Text style={styles.meta}>{`For ${v.patient.first_name} ${v.patient.last_name} · Reference ${v.reference_code}`}</Text>
           <Button label="View visit" accessibilityLabel={`View visit ${v.reference_code}`} variant="secondary" onPress={() => router.push({ pathname: '/appointments/[id]', params: { id: v.id } })} />

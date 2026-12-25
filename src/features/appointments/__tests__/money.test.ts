@@ -40,3 +40,10 @@ it('cancel and move wording for a visit paid at the clinic never speaks of a ref
   expect(cancellationOutcome(none, visit.fee)).toBe('Cancelling will not open a refund request. If you have paid, contact the clinic.');
   expect(moveCancelNote(anAppointment())).toMatch(/Free cancellation is counted from the new time/);
 });
+
+it('past the deadline no longer says the clinic has time to answer', () => {
+  const visit = anAppointment({ status: 'PENDING_CONFIRMATION', confirm_by: '2030-01-14T03:00:00Z' });
+  const at = Date.parse('2030-01-14T03:00:00Z');
+  expect(stateText(visit, at - 1)).toMatch(/The clinic has until 14 January 2030, 11:00 AM/);
+  expect(stateText(visit, at)).toBe('Your visit is not confirmed. The clinic had until 14 January 2030, 11:00 AM (Philippine time) to answer, so the request is expiring.');
+});

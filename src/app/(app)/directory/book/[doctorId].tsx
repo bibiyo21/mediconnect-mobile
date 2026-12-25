@@ -7,6 +7,7 @@ import { fetchVisits } from '@/features/appointments/api';
 import { fee as peso, STATUS_LABELS, when } from '@/features/appointments/copy';
 import { Fact } from '@/features/appointments/Fact';
 import { moneyLines, paysAtClinic, stateText } from '@/features/appointments/money';
+import { useNow } from '@/features/appointments/useNow';
 import type { Appointment } from '@/features/booking/api';
 import { countdownText, COVERAGE_PENDING, PAYMENT_NEEDED, reservedText, secondsLeft, stillAhead } from '@/features/booking/flow';
 import { PayerChoice, type Payer } from '@/features/booking/PayerChoice';
@@ -71,7 +72,7 @@ export default function BookVisit() {
     if (leaving === 'yes') back(doctorId);
   }, [leaving, doctorId]);
 
-  if (flow.booked) return <Result booked={flow.booked} listedFee={held?.fee ?? null} note={flow.message?.text} onBack={() => back(doctorId)} />;
+  if (flow.booked) return <Result booked={flow.booked} skew={flow.hold?.skew} listedFee={held?.fee ?? null} note={flow.message?.text} onBack={() => back(doctorId)} />;
 
   const needed = [doctor, services, times, profile];
   if (needed.some((q) => !q.data)) {
@@ -388,7 +389,8 @@ function Countdown({ hold, waiting, onExpired }: { hold: Held; waiting: boolean;
   );
 }
 
-function Result({ booked, listedFee, note, onBack }: { booked: Appointment; listedFee: { amount: number } | null; note?: string; onBack: () => void }) {
+function Result({ booked, skew, listedFee, note, onBack }: { booked: Appointment; skew?: number; listedFee: { amount: number } | null; note?: string; onBack: () => void }) {
+  const now = useNow([booked.confirm_by], skew);
   const confirmed = booked.status === 'CONFIRMED';
   const unpaid = booked.status === 'PENDING_PAYMENT';
   const waiting = booked.status === 'PENDING_CONFIRMATION';
@@ -400,7 +402,7 @@ function Result({ booked, listedFee, note, onBack }: { booked: Appointment; list
         {confirmed ? <Notice tone="success" message="Your visit is booked." /> : null}
         {unpaid ? <Notice tone="warning" message={`${PAYMENT_NEEDED}${reservedText(booked.hold_expires_at, booked.hold_expires_at ? when(booked.hold_expires_at) : '')}`} /> : null}
         {confirmed && paysAtClinic(booked) ? <Notice tone="info" message="Nothing was paid online. You pay at the clinic." /> : null}
-        {waiting ? <Notice tone="warning" message={`Your request was sent. ${stateText(booked)}`} /> : null}
+        {waiting ? <Notice tone="warning" message={`Your request was sent. ${stateText(booked, now)}`} /> : null}
         {!confirmed && !unpaid && !waiting ? <Notice tone="warning" message="This visit is not confirmed yet. Ask the clinic." /> : null}
       </StepStart>
       {listedFee && listedFee.amount !== booked.fee.amount ? <Notice tone="warning" message={`The fee for this visit is ${peso(booked.fee)}. The listed fee was ${peso(listedFee)} when you held the time.`} /> : null}

@@ -15,7 +15,8 @@ export type CancelBody = components['schemas']['CancelAppointmentRequest'];
 export type VisitView = 'upcoming' | 'past';
 /** `boundary` is fixed by the first page, so "Show more" continues the same list. */
 export type VisitPageParam = { boundary: string; cursor?: string } | null;
-export type VisitPage = { items: Appointment[]; next: VisitPageParam };
+/** `skew`: as on `AppointmentDetail`. */
+export type VisitPage = { items: Appointment[]; next: VisitPageParam; skew?: number };
 
 /** A visit that has just started stays under Upcoming, where the patient looks for the reference code at the clinic. */
 const STARTED_LOOKBACK_MS = 2 * 60 * 60 * 1000;
@@ -27,7 +28,7 @@ export async function fetchVisits(view: VisitView, param: VisitPageParam): Promi
   const items = take<Appointment[]>(result);
   const meta = (result.data as { meta?: { next_cursor?: string | null } | string } | undefined)?.meta;
   const cursor = typeof meta === 'object' ? meta.next_cursor : null;
-  return { items, next: cursor ? { boundary, cursor } : null };
+  return { items, next: cursor ? { boundary, cursor } : null, skew: clockSkew(result.response?.headers.get('date'), Date.now()) };
 }
 
 /** The signed-in doctor's own appointments in [from, to), soonest first. */

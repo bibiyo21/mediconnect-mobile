@@ -568,3 +568,21 @@ it('drops the desk instructions once the visit time has passed by the server clo
   expect(screen.getByText('The time of this visit has passed. Contact the clinic.')).toBeTruthy();
   expect(screen.queryByText(/show this reference at the desk/)).toBeNull();
 });
+
+const soon = () => new Date(Date.now() + 300).toISOString();
+const pass = () => act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+
+it('a request left open past its deadline stops saying the clinic has time', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ status: 'PENDING_CONFIRMATION', payer_type: 'SELF_PAY', coverage: null, confirm_by: soon() }));
+  await renderScreen();
+  expect(screen.getByText(/The clinic has until/)).toBeTruthy();
+  await pass();
+  expect(screen.queryByText(/The clinic has until/)).toBeNull();
+  expect(screen.getByText(/The clinic had until/)).toBeTruthy();
+});
+
+it('judges the deadline by the server’s clock', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ status: 'PENDING_CONFIRMATION', payer_type: 'SELF_PAY', coverage: null, confirm_by: new Date(Date.now() + 60_000).toISOString(), skew: 3_600_000 }));
+  await renderScreen();
+  expect(screen.getByText(/The clinic had until/)).toBeTruthy();
+});

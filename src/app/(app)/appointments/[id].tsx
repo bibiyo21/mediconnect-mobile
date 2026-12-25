@@ -11,6 +11,7 @@ import { CoveragePanel } from '@/features/appointments/CoveragePanel';
 import { Fact } from '@/features/appointments/Fact';
 import { moneyLines, stateText } from '@/features/appointments/money';
 import { MovePanel } from '@/features/appointments/MovePanel';
+import { useNow } from '@/features/appointments/useNow';
 import type { ActionName, Note } from '@/features/appointments/Outcome';
 import { ProposalPanel } from '@/features/appointments/ProposalPanel';
 import { reservedText } from '@/features/booking/flow';
@@ -42,6 +43,7 @@ export default function Visit() {
   const queryClient = useQueryClient();
   // If the session turns out to be expired, this visit is shown again after sign-in.
   useFocusEffect(useCallback(() => viewingVisit(id), [id]));
+  const now = useNow([visit.data?.confirm_by], visit.data?.skew);
 
   const gone = visit.error instanceof ApiError && (visit.error.status === 404 || visit.error.status === 403);
   if (!visit.data || gone) {
@@ -62,7 +64,7 @@ export default function Visit() {
   }
 
   const v = visit.data;
-  const waiting = stateText(v);
+  const waiting = stateText(v, now);
   // Not refetch(): the query library holds a read while the phone is offline, so a write waiting on it would be sent on
   // reconnect, long after the press. This read fails at once.
   const reload = async (): Promise<AppointmentDetail | undefined> => {

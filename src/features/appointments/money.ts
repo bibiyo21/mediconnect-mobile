@@ -23,9 +23,13 @@ export function moneyLines(visit: Money): { label: string; value: string }[] {
 export const DECLINED_BOOKING = 'The clinic did not accept this booking request, so you do not have this visit.';
 export const UNANSWERED_BOOKING = 'The clinic did not answer in time, so this request expired and the time was released. You do not have this visit.';
 
-/** Waiting, declined or unanswered; null otherwise. Only a single read has the history that says "unanswered". */
-export function stateText(visit: Pick<Appointment, 'status' | 'confirm_by' | 'cancellation_reason'> & { history?: AppointmentDetail['history'] }): string | null {
+/**
+ * Waiting, declined or unanswered; null otherwise. Only a single read has the history that says "unanswered".
+ * `now`: the server's clock where it can be read; the request is ended by the server a little after its deadline.
+ */
+export function stateText(visit: Pick<Appointment, 'status' | 'confirm_by' | 'cancellation_reason'> & { history?: AppointmentDetail['history'] }, now = Date.now()): string | null {
   if (visit.status === 'PENDING_CONFIRMATION') {
+    if (visit.confirm_by && Date.parse(visit.confirm_by) <= now) return `Your visit is not confirmed. The clinic had until ${when(visit.confirm_by)} to answer, so the request is expiring.`;
     const until = visit.confirm_by ? ` The clinic has until ${when(visit.confirm_by)} to answer; after that the request expires.` : '';
     return `Waiting for the clinic to accept. Your visit is not confirmed.${until}`;
   }

@@ -260,3 +260,14 @@ it('an HMO visit whose price changed shows the change and the new fee before ask
   await tap('Book this time');
   expect(sent(1).accepted_terms).toBe('hmo-hash-2');
 });
+
+it('a request left on the result screen past its deadline stops saying the clinic has time', async () => {
+  mocked.bookAppointment.mockResolvedValue(anAppointment({ status: 'PENDING_CONFIRMATION', confirm_by: new Date(Date.now() + 500).toISOString() }));
+  await held();
+  await tap(/Pay the reservation fee now/, 'radio');
+  await tap('Reserve this time');
+  see(/The clinic has until/);
+  await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
+  notSee(/The clinic has until/);
+  see(/The clinic had until/);
+});
