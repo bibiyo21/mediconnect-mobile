@@ -1,30 +1,33 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile, ok as answer } from './helpers';
+import type { Card, Data, Schema } from '../testing/contract';
 
 /** Booking an in-person visit (6M-1). The API is mocked; synthetic data only. */
 const DOCTOR = '01a1ed01-0000-7000-8000-00000000d001';
 const HOLD = '01a1ee01-0000-7000-8000-00000000b001';
 const START = '2030-01-15T01:00:00Z';
 
-const reply = (data: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta: {}, message: null }) });
+const reply = <T = never,>(data: NoInfer<T>, status = 200) => answer<T>(data, status);
 const refuse = (status: number, code: string, message: string, errors = {}) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: false, code, message, errors }) });
 
-const appointment = (over: object) => ({
+const appointment = (over: Partial<Schema<'AppointmentResource'>>): Schema<'AppointmentResource'> => ({
   id: 'ap1', reference_code: 'MC-TEST-0001', status: 'CONFIRMED', consultation_type: 'IN_PERSON', starts_at: START, ends_at: START, timezone: 'Asia/Manila',
   patient: { id: patientProfile.id, first_name: 'Ana', last_name: 'Reyes' }, doctor: { id: DOCTOR, display_name: 'Dr. Ana Reyes' },
   location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' }, service: { id: 'ps1', name: 'Consultation' },
-  payer_type: 'SELF_PAY', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: null, ...over,
+  payer_type: 'SELF_PAY', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: null, cancelled_by_party: null, cancellation_reason: null, refund_eligibility: null,
+  needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, ...over,
 });
 
-const card = {
+const card: Card = {
   id: 'card1', patient_profile_id: patientProfile.id, hmo: { id: 'h1', name: 'Sample Health HMO', listed: true, regulator_not_listed: false }, plan: null, submission: null,
-  membership_number_masked: '••••4321', valid_from: null, valid_until: null,
+  membership_number_masked: '••••4321', valid_from: null, valid_until: null, member_name: 'Ana Reyes', relationship_to_principal: null, principal_member_id: null, expired: false,
+  verification_status: 'UNVERIFIED', coverage_requires_manual_confirmation: true,
 };
 
 type Handler = (route: Route) => unknown;
 
 /** Signed in, with one dependent. `hold` and `book` answer the two writes; returns what was sent. */
-async function mockBooking(page: Page, { book, hold, release, visits = [], holdMs = 600_000 }: { book?: Handler; hold?: Handler; release?: Handler; visits?: unknown[]; holdMs?: number } = {}) {
+async function mockBooking(page: Page, { book, hold, release, visits = [], holdMs = 600_000 }: { book?: Handler; hold?: Handler; release?: Handler; visits?: Schema<'AppointmentResource'>[]; holdMs?: number } = {}) {
   const sent: { url: string; key: string | undefined; body: Record<string, unknown> }[] = [];
   const record = (route: Route) => {
     const r = route.request();
@@ -33,16 +36,16 @@ async function mockBooking(page: Page, { book, hold, release, visits = [], holdM
   await mockApi(page, { signedIn: true });
   await page.route(/\/availability\/holds$/, (route) => {
     record(route);
-    return hold ? hold(route) : route.fulfill(reply({ reservation_id: HOLD, slot_id: 'x', starts_at: START, ends_at: START, expires_at: new Date(Date.now() + holdMs).toISOString() }, 201));
+    return hold ? hold(route) : route.fulfill(reply<Data<'/availability/holds', 'post'>>({ reservation_id: HOLD, slot_id: 'x', starts_at: START, ends_at: START, expires_at: new Date(Date.now() + holdMs).toISOString() }, 201));
   });
-  await page.route(/\/availability\/holds\/[^/]+$/, (route) => (release ? release(route) : route.fulfill(reply({ reservation_id: HOLD, status: 'RELEASED' }))));
-  await page.route(/\/api\/v1\/appointments\?.*$/, (route) => route.fulfill(reply(visits)));
+  await page.route(/\/availability\/holds\/[^/]+$/, (route) => (release ? release(route) : route.fulfill(reply<Data<'/availability/holds/{reservationId}', 'delete'>>({ reservation_id: HOLD, status: 'RELEASED' }))));
+  await page.route(/\/api\/v1\/appointments\?.*$/, (route) => route.fulfill(reply<Data<'/appointments'>>(visits)));
   await page.route(/\/api\/v1\/appointments$/, (route) => {
-    if (route.request().method() === 'GET') return route.fulfill(reply(visits));
+    if (route.request().method() === 'GET') return route.fulfill(reply<Data<'/appointments'>>(visits));
     record(route);
-    return book ? book(route) : route.fulfill(reply(appointment({ status: 'PENDING_PAYMENT', hold_expires_at: START }), 201));
+    return book ? book(route) : route.fulfill(reply<Data<'/appointments', 'post'>>(appointment({ status: 'PENDING_PAYMENT', hold_expires_at: START }), 201));
   });
-  await page.route(/\/patients\/me\/hmo-memberships(\?.*)?$/, (route) => route.fulfill(reply([card])));
+  await page.route(/\/patients\/me\/hmo-memberships(\?.*)?$/, (route) => route.fulfill(reply<Card[]>([card])));
   return sent;
 }
 
@@ -81,7 +84,7 @@ for (const scheme of ['light', 'dark'] as const) {
     });
 
     test('an HMO visit is confirmed with coverage not yet confirmed', async ({ page }) => {
-      const sent = await mockBooking(page, { book: (route) => route.fulfill(reply(appointment({ payer_type: 'HMO' }), 201)) });
+      const sent = await mockBooking(page, { book: (route) => route.fulfill(reply<Data<'/appointments', 'post'>>(appointment({ payer_type: 'HMO' }), 201)) });
       await holdFirstTime(page);
       await page.getByRole('radio', { name: 'Use an HMO card' }).click();
       await expect(page.getByRole('button', { name: 'Book this time' })).toBeDisabled();
@@ -122,7 +125,7 @@ test('an HMO refusal shows the reason and keeps the hold', async ({ page }) => {
 
 test('an unanswered booking is retried with the same key', async ({ page }) => {
   let calls = 0;
-  const sent = await mockBooking(page, { book: (route) => (++calls === 1 ? route.abort() : route.fulfill(reply(appointment({}), 201))) });
+  const sent = await mockBooking(page, { book: (route) => (++calls === 1 ? route.abort() : route.fulfill(reply<Data<'/appointments', 'post'>>(appointment({}), 201))) });
   await holdFirstTime(page);
   await page.getByRole('button', { name: 'Reserve this time' }).click();
   await expect(page.getByText(/We do not know whether your booking was made/)).toBeInViewport();
@@ -142,7 +145,7 @@ async function unansweredBooking(page: Page, release?: Handler) {
 
 test('choosing another time after no answer releases the hold and does not book again', async ({ page }) => {
   let released = 0;
-  const sent = await unansweredBooking(page, (route) => (released++, route.fulfill(reply({ reservation_id: HOLD, status: 'RELEASED' }))));
+  const sent = await unansweredBooking(page, (route) => (released++, route.fulfill(reply<Data<'/availability/holds/{reservationId}', 'delete'>>({ reservation_id: HOLD, status: 'RELEASED' }))));
   await page.getByRole('button', { name: 'Choose another time' }).click();
   await expect(page.getByText('The time was released. Your earlier request did not book it.')).toBeInViewport();
   expect(released).toBe(1);
@@ -163,7 +166,7 @@ test('going back with an unanswered booking asks first', async ({ page }) => {
 
 test('going back from the review releases the time and shows the times', async ({ page }) => {
   let released = 0;
-  await mockBooking(page, { release: (route) => (released++, route.fulfill(reply({ reservation_id: HOLD, status: 'RELEASED' }))) });
+  await mockBooking(page, { release: (route) => (released++, route.fulfill(reply<Data<'/availability/holds/{reservationId}', 'delete'>>({ reservation_id: HOLD, status: 'RELEASED' }))) });
   await holdFirstTime(page);
   await expect(page.getByText(/This time is held for you/)).toBeVisible();
   await page.goBack();
@@ -196,7 +199,7 @@ test('an ended session returns to the welcome screen', async ({ page }) => {
 
 test('no open times is an empty state', async ({ page }) => {
   await mockBooking(page);
-  await page.route(/\/availability(\?.*)?$/, (route) => route.fulfill(reply([])));
+  await page.route(/\/availability(\?.*)?$/, (route) => route.fulfill(reply<Data<'/doctors/{doctorId}/availability'>>([])));
   await page.goto(`/directory/book/${DOCTOR}`);
   await expect(page.getByText(/No in-person times are open/)).toBeVisible({ timeout: 45_000 });
   expect(await axeViolations(page)).toEqual([]);
@@ -205,7 +208,7 @@ test('no open times is an empty state', async ({ page }) => {
 test('a failed load can be retried', async ({ page }) => {
   await mockBooking(page);
   let fail = true;
-  await page.route(/\/availability(\?.*)?$/, (route) => route.fulfill(fail ? refuse(500, 'SERVER_ERROR', 'Server error.') : reply([])));
+  await page.route(/\/availability(\?.*)?$/, (route) => route.fulfill(fail ? refuse(500, 'SERVER_ERROR', 'Server error.') : reply<Data<'/doctors/{doctorId}/availability'>>([])));
   await page.goto(`/directory/book/${DOCTOR}`);
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 45_000 });
   fail = false;
@@ -227,7 +230,7 @@ test('an HMO that is not on the register cannot be chosen, and a booking refused
     book: (route) => route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'VALIDATION_FAILED', reason_code: 'hmo_not_on_register', message: 'Refused.', errors: { hmo_membership_id: ['Refused.'] } }) }),
   });
   let unlisted = false;
-  await page.route(/\/patients\/me\/hmo-memberships(\?.*)?$/, (route) => route.fulfill(reply([{ ...card, hmo: { ...card.hmo, regulator_not_listed: unlisted } }])));
+  await page.route(/\/patients\/me\/hmo-memberships(\?.*)?$/, (route) => route.fulfill(reply<Card[]>([{ ...card, hmo: { ...card.hmo!, regulator_not_listed: unlisted } }])));
   await holdFirstTime(page);
   await page.getByRole('radio', { name: 'Use an HMO card' }).click();
   await page.getByRole('radio', { name: /Sample Health HMO/ }).click();

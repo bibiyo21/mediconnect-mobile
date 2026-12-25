@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, ok as answer, bare } from './helpers';
+import type { Data, Schema } from '../testing/contract';
 
 /* The doctor's licence documents and submit for review. API mocked; every file and name is synthetic. */
 
@@ -10,25 +11,24 @@ const shot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}.png`, fullPage: true });
 };
 
-const ok = (data: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta: {}, message: null }) });
+const ok = <T = never,>(data: NoInfer<T>, status = 200) => answer<T>(data, status);
 const refused = (status: number, code: string, errors: Record<string, string[]> = {}) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Refused.', errors, code }) });
 
-const doc = (id: string, extra: object = {}) => ({
+const doc = (id: string, extra: Partial<Schema<'CredentialResource'>> = {}): Schema<'CredentialResource'> => ({
   id, credential_type: 'PRC_ID', original_filename: `${id}.pdf`, mime_type: 'application/pdf', size_bytes: 8, scan_status: 'CLEAN', status: 'SUBMITTED',
-  review_note: null as string | null, expires_on: null, downloadable: true, uploaded_at: '2026-12-20T02:00:00Z', ...extra,
+  review_note: null, expires_on: null, downloadable: true, uploaded_at: '2026-12-20T02:00:00Z', ...extra,
 });
-type Doc = ReturnType<typeof doc>;
+type Doc = Schema<'CredentialResource'>;
 
-const profile = (status: string, extra: object = {}) => ({
+const profile = (status: Data<'/doctors/me'>['onboarding_status']): Data<'/doctors/me'> => ({
   id: 'doc1', display_name: 'Dr. Test Reyes', professional_title: 'MD', biography: null, prc_license_number_masked: '•••567', license_verification_status: 'NOT_VERIFIED',
   onboarding_status: status, licence_locked: false, medical_school: null, years_experience: null, gender: null, languages: ['en'], specialties: [], specialty_review_pending: false,
   education: [], experience: [], profile_completeness: 35,
   verification_history: status === 'REJECTED' ? [{ from_status: 'UNDER_REVIEW', to_status: 'REJECTED', reason: 'The PRC ID photo is unreadable.', occurred_at: '2026-12-19T01:00:00Z' }] : [],
-  ...extra,
 });
 
 interface Server {
-  status: string;
+  status: Data<'/doctors/me'>['onboarding_status'];
   docs: Doc[];
   posts: string[];
   submits: number;
@@ -40,14 +40,14 @@ interface Server {
 async function open(page: Page, init: Partial<Server> = {}, path = '/doctor/documents') {
   const server: Server = { status: 'REGISTERED', docs: [], posts: [], submits: 0, upload: 'ok', submit: 'ok', ...init };
   await mockApi(page, { signedIn: true, doctor: 'REGISTERED' });
-  await page.route('**/api/v1/doctors/me', (route) => route.fulfill(ok(profile(server.status))));
+  await page.route('**/api/v1/doctors/me', (route) => route.fulfill(ok<Data<'/doctors/me'>>(profile(server.status))));
   await page.route('**/api/v1/doctors/me/credentials', (route) => {
-    if (route.request().method() === 'GET') return route.fulfill(ok(server.docs));
+    if (route.request().method() === 'GET') return route.fulfill(ok<Data<'/doctors/me/credentials'>>(server.docs));
     server.posts.push(route.request().postData() ?? '');
     const added = doc(`new${server.posts.length}`, { original_filename: 'prc-id.pdf', scan_status: 'PENDING_SCAN', downloadable: false });
     if (server.upload === 'ok') {
       server.docs = [...server.docs, added];
-      return route.fulfill(ok(added, 201));
+      return route.fulfill(ok<Data<'/doctors/me/credentials', 'post'>>(added, 201));
     }
     if (server.upload === 'lost') {
       server.docs = [...server.docs, added];
@@ -58,15 +58,15 @@ async function open(page: Page, init: Partial<Server> = {}, path = '/doctor/docu
   await page.route(/\/api\/v1\/doctors\/me\/credentials\/[^/]+$/, (route) => {
     const id = route.request().url().split('/').pop();
     server.docs = server.docs.filter((d) => d.id !== id);
-    return route.fulfill(ok(null));
+    return route.fulfill(bare(200));
   });
-  await page.route(/\/api\/v1\/doctors\/me\/credentials\/[^/]+\/download-url$/, (route) => route.fulfill(ok({ url: 'https://files.example.test/signed?signature=test', expires_at: '2026-12-20T02:05:00Z' })));
+  await page.route(/\/api\/v1\/doctors\/me\/credentials\/[^/]+\/download-url$/, (route) => route.fulfill(ok<Data<'/doctors/me/credentials/{credentialId}/download-url'>>({ url: 'https://files.example.test/signed?signature=test', expires_at: '2026-12-20T02:05:00Z' })));
   await page.context().route('https://files.example.test/**', (route) => route.fulfill({ status: 200, contentType: 'text/plain', body: 'synthetic' }));
   await page.route('**/api/v1/doctors/me/submit-for-review', (route) => {
     server.submits += 1;
     if (server.submit !== 'ok') return route.fulfill(server.submit);
     server.status = 'DOCUMENTS_SUBMITTED';
-    return route.fulfill(ok(profile(server.status)));
+    return route.fulfill(ok<Data<'/doctors/me/submit-for-review', 'post'>>(profile(server.status)));
   });
   await page.goto(path);
   return server;
@@ -225,7 +225,7 @@ test('offline: says so and sends nothing', async ({ page }) => {
 test('a list that does not load has a retry', async ({ page }) => {
   await mockApi(page, { signedIn: true, doctor: 'REGISTERED' });
   let fail = true;
-  await page.route('**/api/v1/doctors/me/credentials', (route) => route.fulfill(fail ? refused(500, 'SERVER_ERROR') : ok([])));
+  await page.route('**/api/v1/doctors/me/credentials', (route) => route.fulfill(fail ? refused(500, 'SERVER_ERROR') : ok<Data<'/doctors/me/credentials'>>([])));
   await page.goto('/doctor/documents');
   await expect(page.getByText('Something went wrong on our side. Please try again.')).toBeVisible({ timeout: 45_000 });
   fail = false;

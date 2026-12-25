@@ -1,18 +1,19 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile, ok as answer } from './helpers';
+import { Data, Schema, anAccount, SignedIn } from '../testing/contract';
 
 /** The patient's visits (6M-2). The API is mocked; synthetic data only. */
-const reply = (data: unknown, meta: object = {}) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta, message: null }) });
+const reply = <T = never,>(data: NoInfer<T>, meta: object = {}) => answer<T>(data, 200, meta);
 const refuse = (status: number, code: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: false, code, message: 'Refused.', errors: {} }) });
 
-const summary = {
+const summary: Schema<'AppointmentResource'> = {
   id: 'ap1', reference_code: 'MC-TEST-0001', status: 'CONFIRMED', consultation_type: 'IN_PERSON', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:20:00Z', timezone: 'Asia/Manila',
   patient: { id: patientProfile.id, first_name: 'Lia', last_name: 'Reyes' }, doctor: { id: 'd1', display_name: 'Dr. Ana Reyes' },
   location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' }, service: { id: 's1', name: 'Consultation' },
   payer_type: 'HMO', fee: { amount: 65000, currency: 'PHP' }, hold_expires_at: null, cancelled_by_party: null, cancellation_reason: null, refund_eligibility: null,
   needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false,
 };
-const detail = (over: object = {}) => ({
+const detail = (over: Partial<Data<'/appointments/{id}'>> = {}): Data<'/appointments/{id}'> => ({
   ...summary, history: [], allowed_actions: ['cancel'], reschedule_proposal: null, doctor_service_mode_id: 'm1',
   cancellation_preview: { refund_eligibility: null, refund_request_amount: null, free_cancel_until: null },
   coverage: { id: 'cov1', status: 'UNAVAILABLE', loa_required: null, checked_at: null, self_pay_consented: false, blocking_reason: null }, clinic_payment: null, ...over,
@@ -26,22 +27,22 @@ async function mockVisits(page: Page, { list }: { list?: (route: Route) => unkno
     if (list) return list(route);
     const url = new URL(route.request().url());
     const past = url.searchParams.has('to');
-    return route.fulfill(reply(past ? [] : [summary], { next_cursor: null }));
+    return route.fulfill(reply<Data<'/appointments'>>(past ? [] : [summary], { next_cursor: null }));
   });
-  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply(current)));
+  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply<Data<'/appointments/{id}'>>(current)));
   const record = (route: Route) => {
     const r = route.request();
     sent.push({ path: new URL(r.url()).pathname, key: r.headers()['idempotency-key'], body: r.postDataJSON() });
   };
   await page.route(/\/hmos\/coverage-checks\/cov1\/self-pay-consent$/, (route) => {
     record(route);
-    current = detail({ coverage: { ...current.coverage, self_pay_consented: true } });
-    return route.fulfill(reply({ ...current.coverage, appointment_id: 'ap1' }));
+    current = detail({ coverage: { ...current.coverage!, self_pay_consented: true } });
+    return route.fulfill(reply<Data<'/hmos/coverage-checks/{id}/self-pay-consent', 'post'>>({ appointment_id: 'ap1' }));
   });
   await page.route(/\/appointments\/ap1\/cancel$/, (route) => {
     record(route);
     current = detail({ status: 'CANCELLED', cancelled_by_party: 'PATIENT', allowed_actions: [], cancellation_preview: null });
-    return route.fulfill(reply(current));
+    return route.fulfill(reply<Data<'/appointments/{id}/cancel', 'post'>>(current));
   });
   return sent;
 }
@@ -87,7 +88,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await mockVisits(page);
     await page.route(/\/api\/v1\/appointments\/ap1$/, (route) =>
-      route.fulfill(reply(detail({ coverage: { id: 'cov1', status: 'PENDING', loa_required: null, checked_at: null, self_pay_consented: false, blocking_reason: { code: 'membership_not_valid_on_date', message: 'The card is not valid on the visit date.' } } }))),
+      route.fulfill(reply<Data<'/appointments/{id}'>>(detail({ coverage: { id: 'cov1', status: 'PENDING', loa_required: null, checked_at: null, self_pay_consented: false, blocking_reason: { code: 'membership_not_valid_on_date', message: 'The card is not valid on the visit date.' } } }))),
     );
     await page.goto('/appointments/ap1');
     await expect(page.getByText(/cannot be confirmed for this visit as it stands\. The card is not valid/)).toBeVisible({ timeout: 45_000 });
@@ -113,7 +114,7 @@ test('a link opens the visit, and an unknown one says so', async ({ page }) => {
 
 test('past visits are empty, a failed load can be retried, and offline is said', async ({ page, context }) => {
   let fail = true;
-  await mockVisits(page, { list: (route) => route.fulfill(fail ? refuse(500, 'SERVER_ERROR') : reply([], { next_cursor: null })) });
+  await mockVisits(page, { list: (route) => route.fulfill(fail ? refuse(500, 'SERVER_ERROR') : reply<Data<'/appointments'>>([], { next_cursor: null })) });
   await page.goto('/appointments');
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 45_000 });
   fail = false;
@@ -130,7 +131,7 @@ test('show more follows the cursor', async ({ page }) => {
   await mockVisits(page, {
     list: (route) => {
       const cursor = new URL(route.request().url()).searchParams.get('cursor');
-      return route.fulfill(cursor ? reply([{ ...summary, id: 'ap2', reference_code: 'MC-TEST-0002' }], { next_cursor: null }) : reply([summary], { next_cursor: 'c2' }));
+      return route.fulfill(cursor ? reply<Data<'/appointments'>>([{ ...summary, id: 'ap2', reference_code: 'MC-TEST-0002' }], { next_cursor: null }) : reply<Data<'/appointments'>>([summary], { next_cursor: 'c2' }));
     },
   });
   await page.goto('/appointments');
@@ -168,7 +169,7 @@ test('a link opened while signed out is followed after sign-in, with a way back'
   await page.route('**/api/v1/auth/me', (route) => (signedIn ? route.fallback() : route.fulfill(refuse(401, 'UNAUTHENTICATED'))));
   await page.route('**/api/v1/auth/login', (route) => {
     signedIn = true;
-    return route.fulfill(reply({ user: { id: 'u1', email: 'patient@example.test', roles: ['PATIENT'] }, device_id: 'd1', mfa: { setup_required: false } }));
+    return route.fulfill(reply<SignedIn>({ user: anAccount(), device_id: 'd1', mfa: { setup_required: false, setup_url: null } }));
   });
   await page.goto('/appointments/ap1');
   await page.getByRole('button', { name: 'Sign in' }).click({ timeout: 45_000 });

@@ -1,13 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, ok as answer } from './helpers';
+import { type Data, type Schema } from '../testing/contract';
 
 /** The doctor's appointments, read only. The API is mocked; synthetic data only. */
-const reply = (data: unknown, next: string | null = null) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta: { next_cursor: next }, message: null }) });
+const reply = <T = never,>(data: NoInfer<T>, next: string | null = null) => answer<T>(data, 200, { next_cursor: next });
 
 /** Noon in Manila, `days` from today. */
 const at = (days: number, time: string) => `${new Date(Date.now() + 8 * 3600_000 + days * 86400_000).toISOString().slice(0, 10)}T${time}:00+08:00`;
 
-const appointment = (id: string, days: number, over: object = {}) => ({
+const appointment = (id: string, days: number, over: Partial<Schema<'AppointmentResource'>> = {}): Schema<'AppointmentResource'> => ({
   id, reference_code: `MC-TEST-${id}`, status: 'CONFIRMED', consultation_type: 'IN_PERSON', starts_at: at(days, '12:00'), ends_at: at(days, '12:20'), timezone: 'Asia/Manila',
   patient: { id: 'p1', first_name: 'Pat', last_name: `Sample ${id}` }, doctor: { id: 'doc1', display_name: 'Dr. Ana Reyes' },
   location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' }, service: { id: 's1', name: 'Consultation' },
@@ -25,8 +26,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.route(/\/api\/v1\/appointments\?.*$/, (route) => {
         const url = new URL(route.request().url());
         asked.push(url);
-        if (Date.parse(url.searchParams.get('from')!) > Date.now() + 86400_000) return route.fulfill(reply([]));
-        return route.fulfill(url.searchParams.get('cursor') ? reply([appointment('2', 1)]) : reply([appointment('1', 0)], 'c2'));
+        if (Date.parse(url.searchParams.get('from')!) > Date.now() + 86400_000) return route.fulfill(reply<Data<'/appointments'>>([]));
+        return route.fulfill(url.searchParams.get('cursor') ? reply<Data<'/appointments'>>([appointment('2', 1)]) : reply<Data<'/appointments'>>([appointment('1', 0)], 'c2'));
       });
       await page.goto('/doctor');
       await page.getByRole('button', { name: 'My appointments' }).click({ timeout: 45_000 });
@@ -48,13 +49,13 @@ for (const scheme of ['light', 'dark'] as const) {
     test('expired holds are left out, cancelled visits are apart, the list is read again, and a refusal hides names', async ({ page }) => {
       await page.clock.install();
       await mockApi(page, { signedIn: true, doctor: 'VERIFIED' });
-      let status = 'CONFIRMED';
+      let status: Schema<'AppointmentResource'>['status'] = 'CONFIRMED';
       let refused = false;
       await page.route(/\/api\/v1\/appointments\?.*$/, (route) =>
         route.fulfill(
           refused
             ? { status: 403, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'FORBIDDEN', message: 'You cannot see this.', errors: {} }) }
-            : reply([appointment('1', 0, { status }), appointment('2', 0, { status: 'CANCELLED' }), appointment('3', 0, { status: 'EXPIRED' })]),
+            : reply<Data<'/appointments'>>([appointment('1', 0, { status }), appointment('2', 0, { status: 'CANCELLED' }), appointment('3', 0, { status: 'EXPIRED' })]),
         ),
       );
       await page.goto('/doctor/appointments');
@@ -82,7 +83,7 @@ for (const scheme of ['light', 'dark'] as const) {
       const held = new Promise<void>((resolve) => (release = resolve));
       await page.route(/\/api\/v1\/appointments\?.*$/, async (route) => {
         await held;
-        return route.fulfill(fail ? { status: 403, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'FORBIDDEN', message: 'You cannot see this.', errors: {} }) } : reply([appointment('1', 0)]));
+        return route.fulfill(fail ? { status: 403, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'FORBIDDEN', message: 'You cannot see this.', errors: {} }) } : reply<Data<'/appointments'>>([appointment('1', 0)]));
       });
       await page.goto('/doctor/appointments');
       await expect(page.getByText('Loading appointments')).toBeVisible({ timeout: 45_000 });
@@ -105,7 +106,7 @@ for (const scheme of ['light', 'dark'] as const) {
         const url = new URL(route.request().url());
         asked.push([url.searchParams.get('from'), url.searchParams.get('to')]);
         const visit = appointment('1', 0, { starts_at: '2026-12-24T07:30:00+08:00', ends_at: '2026-12-24T07:50:00+08:00', payer_type: 'HMO', refund_eligibility: 'FULL', status: 'CANCELLED', cancellation_reason: 'Synthetic reason' });
-        return route.fulfill(reply([visit]));
+        return route.fulfill(reply<Data<'/appointments'>>([visit]));
       });
       await page.goto('/doctor/appointments');
       await expect(page.getByText('Pat Sample 1 · Consultation')).toBeVisible({ timeout: 45_000 });

@@ -1,13 +1,14 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile, ok as answer } from './helpers';
+import type { Data, Schema } from '../testing/contract';
 
 /** Paying for a self-pay visit (6M-4). The API and the provider page are mocked; synthetic data only, fake gateway only. */
-const reply = (data: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta: {}, message: null }) });
+const reply = <T = never,>(data: NoInfer<T>, status = 200) => answer<T>(data, status);
 const refuse = (status: number, code: string, reason?: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: false, code, reason_code: reason, message: 'Refused.', errors: {} }) });
 
 const later = () => new Date(Date.now() + 600_000).toISOString();
 const PAY_PAGE = 'https://fake-gateway.invalid/checkout/fake_pay_1';
-const detail = (over: object = {}) => ({
+const detail = (over: Partial<Data<'/appointments/{id}'>> = {}): Data<'/appointments/{id}'> => ({
   id: 'ap1', reference_code: 'MC-TEST-0001', status: 'PENDING_PAYMENT', consultation_type: 'IN_PERSON', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:20:00Z', timezone: 'Asia/Manila',
   patient: { id: patientProfile.id, first_name: 'Ana', last_name: 'Reyes' }, doctor: { id: 'd1', display_name: 'Dr. Ana Reyes' },
   location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' }, service: { id: 's1', name: 'Consultation' },
@@ -15,7 +16,7 @@ const detail = (over: object = {}) => ({
   needs_rescheduling: false, checked_in_at: null, has_open_reschedule_proposal: false, history: [], allowed_actions: ['pay'], reschedule_proposal: null,
   doctor_service_mode_id: 'm1', cancellation_preview: null, coverage: null, clinic_payment: null, ...over,
 });
-const payment = (over: object = {}) => ({
+const payment = (over: Partial<Schema<'PaymentResource'>> = {}): Schema<'PaymentResource'> => ({
   id: 'p1', payable_type: 'APPOINTMENT', payable_id: 'ap1', method: 'GCASH', amount: { amount: 65000, currency: 'PHP' }, status: 'PENDING', appointment_status: 'PENDING_PAYMENT',
   expires_at: later(), paid_at: null, under_review: false, can_start_payment: false, cancel_requested: false, next_action: { type: 'REDIRECT', url: PAY_PAGE }, refund: null, ...over,
 });
@@ -31,14 +32,14 @@ interface State {
 async function mockPay(page: Page, over: Partial<State> = {}): Promise<State> {
   const state: State = { visit: detail(), payment: null, sent: [], ...over };
   await mockApi(page, { signedIn: true });
-  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply(state.visit)));
-  await page.route(/\/api\/v1\/appointments\/ap1\/payment$/, (route) => route.fulfill(state.payment ? reply(state.payment) : refuse(404, 'NOT_FOUND')));
+  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply<Data<'/appointments/{id}'>>(state.visit)));
+  await page.route(/\/api\/v1\/appointments\/ap1\/payment$/, (route) => route.fulfill(state.payment ? reply<Data<'/appointments/{id}/payment'>>(state.payment) : refuse(404, 'NOT_FOUND')));
   await page.route(/\/api\/v1\/payments$/, (route) => {
     const r = route.request();
     state.sent.push({ key: r.headers()['idempotency-key'], body: r.postDataJSON() });
     if (state.start) return state.start(route);
     state.payment = payment();
-    return route.fulfill(reply(state.payment, 201));
+    return route.fulfill(reply<Data<'/payments', 'post'>>(state.payment!, 201));
   });
   await page.context().route('https://fake-gateway.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Fake provider</title>' }));
   return state;
@@ -110,7 +111,7 @@ test('an unanswered start is retried with the same key, then a failed payment ca
     calls++;
     if (calls === 1) return route.abort();
     state.payment = calls === 2 ? payment({ status: 'FAILED', next_action: null as never, can_start_payment: true }) : payment();
-    return route.fulfill(reply(state.payment, 201));
+    return route.fulfill(reply<Data<'/payments', 'post'>>(state.payment!, 201));
   };
   await open(page);
   await page.getByRole('radio', { name: 'Maya' }).click();
@@ -135,7 +136,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.route(/\/api\/v1\/payments\/p1\/cancel$/, (route) => {
       cancels.push(route.request().headers()['idempotency-key']);
       state.payment = payment({ status: 'CANCELLED', next_action: null as never, can_start_payment: true });
-      return route.fulfill(reply(state.payment));
+      return route.fulfill(reply<Data<'/payments/{id}/cancel', 'post'>>(state.payment!));
     });
     await open(page);
     await page.getByRole('button', { name: 'Cancel payment to use another method' }).click();
@@ -165,8 +166,8 @@ for (const scheme of ['light', 'dark'] as const) {
   test(`${scheme}: the page the provider returns to shows the latest payment and claims nothing more`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     const state = await mockPay(page, { payment: payment() });
-    await page.route(/\/api\/v1\/payments\/latest$/, (route) => route.fulfill(state.payment ? reply(state.payment) : refuse(404, 'NOT_FOUND')));
-    await page.route(/\/api\/v1\/appointments(\?.*)?$/, (route) => route.fulfill(reply([])));
+    await page.route(/\/api\/v1\/payments\/latest$/, (route) => route.fulfill(state.payment ? reply<Data<'/payments/latest'>>(state.payment) : refuse(404, 'NOT_FOUND')));
+    await page.route(/\/api\/v1\/appointments(\?.*)?$/, (route) => route.fulfill(reply<Data<'/appointments'>>([])));
     await page.goto('/payments/return?status=paid');
     await expect(page.getByText(/does not confirm a payment/)).toBeVisible({ timeout: 45_000 });
     await expect(page.getByText('Your GCash payment of ₱650.00 is not confirmed yet. If you have paid, do not pay again.')).toBeVisible();

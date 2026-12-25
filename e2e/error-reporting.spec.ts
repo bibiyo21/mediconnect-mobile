@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mockApi } from './helpers';
+import { mockApi, ok } from './helpers';
 
 /**
  * The web build with error reporting on, against a host that does not exist: the request is caught here and never leaves
@@ -56,7 +56,9 @@ test('carries on when the host is blocked', async ({ page }) => {
 test('a screen that breaks is reported with where it broke in the app’s own script', async ({ page }) => {
   const bodies: string[] = [];
   await mockApi(page, { signedIn: true });
-  await page.route('**/api/v1/auth/devices', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { length: 1 }, meta: {}, message: null }) }));
+  // Deliberately not a device list: it is what breaks the screen.
+  // Deliberately not a device list: it is what breaks the screen.
+  await page.route('**/api/v1/auth/devices', (route) => route.fulfill(ok<object>({ length: 1 })));
   await page.route('**/*sentry.invalid/**', (route) => {
     bodies.push(route.request().postData() ?? '');
     return route.fulfill({ status: 200, body: '{}' });

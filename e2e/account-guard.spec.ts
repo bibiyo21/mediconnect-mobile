@@ -1,12 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile, ok, bare, refused } from './helpers';
+import { anAccount, type Data } from '../testing/contract';
 
 /** X-Account-Id and 409 ACCOUNT_CHANGED, password change, and a deletion whose answer is lost. Synthetic data only. */
-const json = (status: number, data: unknown, code = 'X', message = 'Nope.') => ({
-  status,
-  contentType: 'application/json',
-  body: JSON.stringify(status < 300 ? { success: true, data, meta: {}, message: null } : { success: false, code, message, errors: {} }),
-});
 
 const ANA = '01a1ec01-0000-7000-8000-000000000001';
 
@@ -28,13 +24,13 @@ for (const scheme of ['light', 'dark'] as const) {
       const checks: (string | undefined)[] = [];
       await page.route('**/api/v1/auth/me', (route) => {
         checks.push(route.request().headers()['x-account-id']);
-        return changed ? route.fulfill(json(200, { id: '01a1ec01-0000-7000-8000-000000000002', email: 'other@example.test', roles: ['PATIENT'], profile: { first_name: 'Ben' } })) : route.fallback();
+        return changed ? route.fulfill(ok<Data<'/auth/me'>>(anAccount({ id: '01a1ec01-0000-7000-8000-000000000002', email: 'other@example.test', profile: { first_name: 'Ben', middle_name: null, last_name: 'Cruz' } }))) : route.fallback();
       });
       await page.route('**/api/v1/patients/me', (route) => {
         if (route.request().method() !== 'PATCH') return route.fallback();
         writes.push(route.request().headers()['x-account-id']);
         changed = true;
-        return route.fulfill(json(409, null, 'ACCOUNT_CHANGED', 'A different account is now signed in here.'));
+        return route.fulfill(refused(409, 'ACCOUNT_CHANGED', 'A different account is now signed in here.'));
       });
       await page.goto('/profile');
       await expect(page.getByLabel('First name')).toHaveValue(patientProfile.first_name, { timeout: 45_000 });
@@ -91,10 +87,10 @@ for (const scheme of ['light', 'dark'] as const) {
       await mockApi(page, { signedIn: true });
       let refused = false;
       const sent: (string | undefined)[] = [];
-      await page.route('**/api/v1/auth/me', (route) => (refused ? route.fulfill(json(403, null)) : route.fallback()));
+      await page.route('**/api/v1/auth/me', (route) => (refused ? route.fulfill(bare(403)) : route.fallback()));
       await page.route('**/api/v1/auth/logout', (route) => {
         sent.push(route.request().headers()['x-account-id']);
-        return route.fulfill(json(200, null));
+        return route.fulfill(bare(200));
       });
       await page.goto('/account');
       await expect(page.getByRole('button', { name: 'Change password' })).toBeVisible({ timeout: 45_000 });
@@ -113,7 +109,7 @@ for (const scheme of ['light', 'dark'] as const) {
       let asked = 0;
       await page.route('**/api/v1/auth/account/deletion-request', (route) => route.abort());
       await page.route('**/api/v1/auth/account/deletion-status', (route) => ((asked += 1), route.abort()));
-      await page.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(json(401, null)) : route.fallback()));
+      await page.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(bare(401)) : route.fallback()));
       await page.goto('/delete-account');
       await page.getByRole('checkbox').click({ timeout: 45_000 });
       await page.getByLabel('Password', { exact: true }).fill('Correct-horse-42');
@@ -137,7 +133,7 @@ for (const scheme of ['light', 'dark'] as const) {
       });
       await page.route('**/api/v1/auth/account/deletion-status', (route) => {
         receipts.push((route.request().postDataJSON() as { receipt: string }).receipt);
-        return route.fulfill(json(200, { received: true, deletion_scheduled_for: '2026-12-18T03:00:00Z' }));
+        return route.fulfill(ok<Data<'/auth/account/deletion-status', 'post'>>({ received: true, deletion_scheduled_for: '2026-12-18T03:00:00Z' }));
       });
       await page.goto('/delete-account');
       await page.getByRole('checkbox').click({ timeout: 45_000 });

@@ -1,5 +1,6 @@
 import type { Page, Route, WebSocketRoute } from '@playwright/test';
-import { mockApi } from './helpers';
+import type { Data, PatientEntry } from '../testing/contract';
+import { mockApi, ok as answer } from './helpers';
 
 /*
  * Increment 5.10: the patient's walk-in join and live position (test data only). Every name, id and address is
@@ -13,7 +14,7 @@ export const JOIN_PAGE = `/directory/walkin/${SERVICE_ID}`;
 export const USER_ID = '01a1ec01-0000-7000-8000-000000000001';
 const SELF_PROFILE_ID = '01a1ec01-0000-7000-8000-0000000000p1';
 
-const ok = (data: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta: {}, message: null }) });
+const ok = <T = never,>(data: NoInfer<T>, status = 200) => answer<T>(data, status);
 
 export interface ApiFailure {
   status: number;
@@ -23,25 +24,14 @@ export interface ApiFailure {
   errors?: Record<string, string[]>;
 }
 
-export interface PreviewState {
-  state: 'NOT_STARTED' | 'OPEN' | 'PAUSED' | 'CLOSED';
-  state_reason_code: string | null;
-  accepts_remote_registration: boolean;
-  remote_refusal_reason_code: string | null;
-  fee: { amount: number; currency: string };
-  estimate: { min_minutes: number | null; max_minutes: number | null; is_estimate: boolean; may_not_be_served_today: boolean | null; wait_status: string } | null;
-  requires_late_risk_acknowledgement: boolean;
-}
+/** The fields a test changes; the rest of the preview is filled in by the route. */
+export type PreviewState = Pick<Data<'/walk-ins/join-preview'>, 'state' | 'state_reason_code' | 'accepts_remote_registration' | 'remote_refusal_reason_code' | 'fee' | 'requires_late_risk_acknowledgement'> & {
+  /** The preview's minutes are the ones a new entry then gets, so the statuses are the entry's. */
+  estimate: Omit<NonNullable<PatientEntry['estimate']>, 'position'> | null;
+};
 
-export interface EntryState {
-  id: string;
-  label: string;
-  queue_number: number;
-  status: string;
-  estimate: { position: number; min_minutes: number | null; max_minutes: number | null; is_estimate: boolean; may_not_be_served_today: boolean | null; wait_status: string } | null;
-  payer_type: 'SELF_PAY' | 'HMO';
-  coverage?: { status: string; hmo_name: string | null } | null;
-}
+/** The fields a test changes; `full` below makes the whole entry. */
+export type EntryState = Pick<PatientEntry, 'id' | 'label' | 'queue_number' | 'status' | 'estimate' | 'payer_type'> & { coverage?: PatientEntry['coverage'] };
 
 export interface PatientFixture {
   preview: PreviewState;
@@ -73,13 +63,16 @@ export function entryState(overrides: Partial<EntryState> = {}): EntryState {
   };
 }
 
-const full = (e: EntryState) => ({
+const full = (e: EntryState): PatientEntry => ({
   id: e.id, label: e.label, queue_number: e.queue_number, status: e.status, queue_id: 'q1', local_date: '2026-11-28', timezone: 'Asia/Manila',
   clinic_location_id: 'loc1', location_name: 'Makati branch', doctor_profile_id: 'doc-synthetic', doctor_name: 'Dr. Ana Reyes', doctor_service_id: SERVICE_ID,
   service_name: 'Consultation', fee: { amount: 65000, currency: 'PHP' }, payer_type: e.payer_type, registered_at: '2026-11-28T01:00:00Z', arrived_at: null,
   coverage: e.coverage ?? null,
   estimate: ['REGISTERED', 'WAITING', 'CALLED'].includes(e.status) ? e.estimate : null,
 });
+
+/** What the routes below can answer. */
+type Answer = Data<'/walk-ins/join-preview'> | PatientEntry | PatientEntry[];
 
 function errorBody(e: ApiFailure) {
   return JSON.stringify({ success: false, message: e.message ?? 'Refused.', errors: e.errors ?? {}, code: e.code, reason_code: e.reason_code ?? null });
@@ -103,7 +96,7 @@ export async function mockPatientWalkIn(page: Page, overrides: Partial<PatientFi
     const path = url.pathname.replace(/^\/api\/v1/, '');
     const method = req.method();
     let name: string | null = null;
-    let run: () => { data: unknown; status?: number } | { error: ApiFailure } = () => ({ error: { status: 404, code: 'NOT_FOUND' } });
+    let run: () => { data: Answer; status?: number } | { error: ApiFailure } = () => ({ error: { status: 404, code: 'NOT_FOUND' } });
     let match: RegExpMatchArray | null;
     const body = method === 'POST' ? ((req.postDataJSON() ?? {}) as Record<string, unknown>) : {};
 
@@ -154,7 +147,7 @@ export async function mockPatientWalkIn(page: Page, overrides: Partial<PatientFi
     if (failure) return route.fulfill({ status: failure.status, contentType: 'application/json', body: errorBody(failure) });
     const result = run();
     if ('error' in result) return route.fulfill({ status: result.error.status, contentType: 'application/json', body: errorBody(result.error) });
-    return route.fulfill(ok(result.data, result.status ?? 200));
+    return route.fulfill(ok<Answer>(result.data, result.status ?? 200));
   });
   return fx;
 }

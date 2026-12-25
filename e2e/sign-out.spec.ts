@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, bare } from './helpers';
 
 /** Web build sign-out (review-6m4 M-1): only the server can end the cookie session. Synthetic data only. */
 for (const scheme of ['light', 'dark'] as const) {
@@ -16,7 +16,7 @@ for (const scheme of ['light', 'dark'] as const) {
         posts++;
         if (offline) return route.abort();
         ended = true;
-        return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, data: null, meta: {}, message: null }) });
+        return route.fulfill(bare(200));
       });
       await page.route('**/api/v1/auth/me', (route) =>
         ended ? route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'UNAUTHENTICATED', message: 'Unauthenticated.', errors: {} }) }) : route.fallback(),

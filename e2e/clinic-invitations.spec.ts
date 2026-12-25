@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, ok as answer } from './helpers';
+import type { Data, Schema } from '../testing/contract';
 
 /** Clinic team invitations (HAG-125). Synthetic data only. */
-const ok = (data: unknown, meta: object = {}) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta, message: null }) });
+const ok = <T = never,>(data: NoInfer<T>, meta: object = {}) => answer<T>(data, 200, meta);
 const no = (status: number, code: string, message: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: false, code, message, errors: {} }) });
-const invitation = (id: string, extra: object = {}) => ({
+const invitation = (id: string, extra: Partial<Schema<'MyClinicInvitationResource'>> = {}): Schema<'MyClinicInvitationResource'> => ({
   id, clinic: { id: `c-${id}`, name: `Santos Clinic ${id}` }, location: { id: 'l1', name: 'Makati branch' }, member_role: 'CLINIC_STAFF', status: 'PENDING',
   invited_at: '2026-12-20T02:00:00Z', expires_at: '2027-01-03T02:00:00Z', ...extra,
 });
@@ -12,13 +13,13 @@ const invitation = (id: string, extra: object = {}) => ({
 async function mockInvitations(page: Page, items = [invitation('1'), invitation('2', { member_role: 'CLINIC_MANAGER', location: null })]) {
   const state = { items: [...items], sent: [] as string[] };
   await mockApi(page, { signedIn: true });
-  await page.route(/\/api\/v1\/me\/clinic-invitations(\?.*)?$/, (route) => route.fulfill(ok(state.items, { page: 1, per_page: 25, total: state.items.length, last_page: 1 })));
+  await page.route(/\/api\/v1\/me\/clinic-invitations(\?.*)?$/, (route) => route.fulfill(ok<Data<'/me/clinic-invitations'>>(state.items, { page: 1, per_page: 25, total: state.items.length, last_page: 1 })));
   await page.route(/\/api\/v1\/me\/clinic-invitations\/[^/]+\/(accept|decline)$/, (route) => {
     const [id, verb] = new URL(route.request().url()).pathname.split('/').slice(-2);
     state.sent.push(`${verb} ${id}`);
-    const found = state.items.find((i) => i.id === id);
+    const found = state.items.find((i) => i.id === id)!;
     state.items = state.items.filter((i) => i.id !== id);
-    return route.fulfill(ok({ ...found, status: verb === 'accept' ? 'ACCEPTED' : 'DECLINED' }));
+    return route.fulfill(ok<Data<'/me/clinic-invitations/{invitationId}/accept', 'post'>>({ ...found, status: verb === 'accept' ? 'ACCEPTED' : 'DECLINED' }));
   });
   return state;
 }
@@ -30,7 +31,7 @@ for (const scheme of ['light', 'dark'] as const) {
     test('from the notice: see the invitation, accept one, decline one', async ({ page }) => {
       const state = await mockInvitations(page);
       await page.route(/\/api\/v1\/notifications(\?.*)?$/, (route) =>
-        route.fulfill(ok([{ id: 'n1', type: 'clinics.member_invited', title: 'Clinic invitation', body: 'A clinic invited you to join its team on MediConnect. Open the app to accept or decline.', data: { invitation_id: '1' }, read_at: '2026-12-20T03:00:00Z', created_at: '2026-12-20T02:00:00Z' }], { next_cursor: null, unread_count: 0 })),
+        route.fulfill(ok<Data<'/notifications'>>([{ id: 'n1', type: 'clinics.member_invited', title: 'Clinic invitation', body: 'A clinic invited you to join its team on MediConnect. Open the app to accept or decline.', data: { invitation_id: '1' }, read_at: '2026-12-20T03:00:00Z', created_at: '2026-12-20T02:00:00Z' }], { next_cursor: null, unread_count: 0 })),
       );
       await page.goto('/notifications');
       await page.getByRole('button', { name: /^Open: Clinic invitation/ }).click({ timeout: 45_000 });

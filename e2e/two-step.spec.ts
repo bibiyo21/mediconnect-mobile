@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, bare } from './helpers';
 
 /**
  * A signed-in account the server now asks to set up two-step sign-in (review B-3 and B-1). Synthetic data only.
@@ -14,8 +14,6 @@ const CASES = [
   { who: 'a patient on Home', doctor: null, path: '/', refused: '**/api/v1/walk-ins/queue' },
   { who: 'a doctor on My appointments', doctor: 'VERIFIED', path: '/doctor/appointments', refused: /\/api\/v1\/appointments(\?.*)?$/ },
 ] as const;
-
-const signOutDone = { status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: null, meta: {}, message: null }) };
 
 for (const scheme of ['light', 'dark'] as const) {
   test.describe(`${scheme} mode`, () => {
@@ -47,7 +45,7 @@ for (const scheme of ['light', 'dark'] as const) {
     test('the notice a phone shows says how to leave it and signs out (layout only)', async ({ page }) => {
       await mockApi(page, { signedIn: true });
       await page.route(CASES[0].refused, (route) => route.fulfill(owed));
-      await page.route('**/api/v1/auth/logout', (route) => route.fulfill(signOutDone));
+      await page.route('**/api/v1/auth/logout', (route) => route.fulfill(bare(200)));
       await page.goto(CASES[0].path);
 
       await expect(page.getByText(/needs two-step sign-in set up/)).toBeVisible({ timeout: 45_000 });

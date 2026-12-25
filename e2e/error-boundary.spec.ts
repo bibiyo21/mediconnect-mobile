@@ -1,12 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile, ok as answer } from './helpers';
+import { anAccount, type Data } from '../testing/contract';
 
 // A screen that throws while drawing (here: an answer of the wrong shape) shows the app's own message, never the error.
 for (const scheme of ['light', 'dark'] as const) {
   test(`a broken screen says so without the error text (${scheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await mockApi(page, { signedIn: true });
-    await page.route('**/api/v1/auth/devices', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { length: 1 }, meta: {}, message: null }) }));
+    // Deliberately not a device list: it is what breaks the screen.
+  await page.route('**/api/v1/auth/devices', (route) => route.fulfill(answer<object>({ length: 1 })));
     await page.goto('/devices');
     await expect(page.getByRole('heading', { name: 'Something went wrong', exact: true })).toBeVisible({ timeout: 45_000 });
     await expect(page.getByRole('alert')).toContainText('check whether it went through');
@@ -32,14 +34,14 @@ test('“Try again” after another account signed in shows and saves nothing of
   let who: 'Ana' | 'Ben' = 'Ana';
   let broken = true;
   const saved: { account: string | undefined; body: { first_name?: string } }[] = [];
-  const ok = (data: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta: {}, message: null }) });
+  const ok = <T = never,>(data: NoInfer<T>) => answer<T>(data);
   await mockApi(page, { signedIn: true });
-  await page.route('**/api/v1/auth/me', (route) => (who === 'Ben' ? route.fulfill(ok({ id: BEN, email: 'ben@example.test', roles: ['PATIENT'], profile: { first_name: 'Ben' } })) : route.fallback()));
+  await page.route('**/api/v1/auth/me', (route) => (who === 'Ben' ? route.fulfill(ok<Data<'/auth/me'>>(anAccount({ id: BEN, email: 'ben@example.test', profile: { first_name: 'Ben', middle_name: null, last_name: 'Reyes' } }))) : route.fallback()));
   await page.route('**/api/v1/patients/me', (route) => {
     if (route.request().method() === 'PATCH') saved.push({ account: route.request().headers()['x-account-id'], body: route.request().postDataJSON() });
-    return route.fulfill(ok({ ...patientProfile, first_name: who }));
+    return route.fulfill(ok<Data<'/patients/me'>>({ ...patientProfile, first_name: who }));
   });
-  await page.route('**/api/v1/auth/devices', (route) => (broken ? route.fulfill(ok({ length: 1 })) : route.fallback()));
+  await page.route('**/api/v1/auth/devices', (route) => (broken ? route.fulfill(ok<object>({ length: 1 })) : route.fallback()));
 
   // Ana reads her profile, goes on to another screen inside the app, and that one breaks.
   await page.goto('/profile');

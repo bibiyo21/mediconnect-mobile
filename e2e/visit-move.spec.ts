@@ -1,13 +1,14 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile, ok as answer } from './helpers';
+import type { Data, Schema } from '../testing/contract';
 
 /** Moving a visit and answering a proposed time (6M-3). The API is mocked; synthetic data only. */
-const reply = (data: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta: {}, message: null }) });
+const reply = <T = never,>(data: NoInfer<T>) => answer<T>(data);
 const refuse = (status: number, code: string, reason?: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: false, code, reason_code: reason, message: 'Refused.', errors: {} }) });
 
 const NEW_TIME = '2030-01-16T02:00:00Z';
 const PROPOSED = '2030-01-17T02:00:00Z';
-const detail = (over: object = {}) => ({
+const detail = (over: Partial<Data<'/appointments/{id}'>> = {}): Data<'/appointments/{id}'> => ({
   id: 'ap1', reference_code: 'MC-TEST-0001', status: 'CONFIRMED', consultation_type: 'IN_PERSON', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:20:00Z', timezone: 'Asia/Manila',
   patient: { id: patientProfile.id, first_name: 'Lia', last_name: 'Reyes' }, doctor: { id: 'd1', display_name: 'Dr. Ana Reyes' },
   location: { id: 'loc1', name: 'Makati branch', clinic_id: 'c1', clinic_name: 'Santos Family Clinic' }, service: { id: 's1', name: 'Consultation' },
@@ -16,12 +17,12 @@ const detail = (over: object = {}) => ({
   cancellation_preview: { refund_eligibility: null, refund_request_amount: null, free_cancel_until: null },
   coverage: { id: 'cov1', status: 'PENDING', loa_required: null, checked_at: null, self_pay_consented: false, blocking_reason: null }, clinic_payment: null, ...over,
 });
-const time = { slot_id: 'new', starts_at: NEW_TIME, ends_at: '2030-01-16T02:20:00Z', local_date: '2030-01-16', timezone: 'Asia/Manila', clinic_location_id: 'loc1', doctor_service_id: 's1', service_name: 'Consultation', consultation_type: 'IN_PERSON', doctor_service_mode_id: 'm1' };
+const time: Schema<'AvailabilitySlotResource'> = { slot_id: 'new', starts_at: NEW_TIME, ends_at: '2030-01-16T02:20:00Z', local_date: '2030-01-16', timezone: 'Asia/Manila', clinic_location_id: 'loc1', doctor_service_id: 's1', service_name: 'Consultation', consultation_type: 'IN_PERSON', doctor_service_mode_id: 'm1' };
 const hold = { reservation_id: 'r1', slot_id: 'new', starts_at: NEW_TIME, ends_at: time.ends_at, expires_at: '2030-01-10T00:10:00Z' };
 
 type Sent = { method: string; path: string; key: string | undefined };
 
-async function mockMove(page: Page, { first = {}, move }: { first?: object; move?: (route: Route) => unknown } = {}) {
+async function mockMove(page: Page, { first = {}, move }: { first?: Partial<Data<'/appointments/{id}'>>; move?: (route: Route) => unknown } = {}) {
   const sent: Sent[] = [];
   let current = detail(first);
   await mockApi(page, { signedIn: true });
@@ -29,23 +30,23 @@ async function mockMove(page: Page, { first = {}, move }: { first?: object; move
     const r = route.request();
     sent.push({ method: r.method(), path: new URL(r.url()).pathname.replace('/api/v1', ''), key: r.headers()['idempotency-key'] });
   };
-  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply(current)));
-  await page.route(/\/doctors\/d1\/availability/, (route) => route.fulfill(reply([time])));
+  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply<Data<'/appointments/{id}'>>(current)));
+  await page.route(/\/doctors\/d1\/availability/, (route) => route.fulfill(reply<Data<'/doctors/{doctorId}/availability'>>([time])));
   await page.route(/\/availability\/holds(\/r1)?$/, (route) => {
     record(route);
-    return route.fulfill(reply(route.request().method() === 'DELETE' ? {} : hold));
+    return route.fulfill(route.request().method() === 'DELETE' ? reply<Data<'/availability/holds/{reservationId}', 'delete'>>({ reservation_id: 'r1', status: 'RELEASED' }) : reply<Data<'/availability/holds', 'post'>>(hold));
   });
   await page.route(/\/appointments\/ap1\/reschedule$/, (route) => {
     record(route);
     if (move) return move(route);
     current = detail({ ...first, starts_at: NEW_TIME });
-    return route.fulfill(reply(current));
+    return route.fulfill(reply<Data<'/appointments/{id}/reschedule', 'post'>>(current));
   });
   await page.route(/\/reschedule-proposals\/pr1\/(accept|decline)$/, (route) => {
     record(route);
     const accept = route.request().url().endsWith('accept');
     current = detail({ starts_at: accept ? PROPOSED : current.starts_at, reschedule_proposal: null, allowed_actions: ['cancel'] });
-    return route.fulfill(reply(current));
+    return route.fulfill(reply<Data<'/appointments/{id}/reschedule-proposals/{proposalId}/accept', 'post'>>(current));
   });
   return sent;
 }
@@ -58,7 +59,7 @@ const holdNewTime = async (page: Page) => {
   await expect(page.getByText('Check the new time')).toBeVisible();
 };
 
-const offer = {
+const offer: Partial<Data<'/appointments/{id}'>> = {
   allowed_actions: ['cancel', 'accept_reschedule', 'decline_reschedule'],
   reschedule_proposal: { id: 'pr1', proposed_by: 'DOCTOR', starts_at: PROPOSED, ends_at: '2030-01-17T02:20:00Z', expires_at: '2030-01-12T02:00:00Z', free_cancel_until_if_accepted: null },
 };
@@ -132,7 +133,7 @@ test('a refused move says why beside the button; no times is said', async ({ pag
   await holdNewTime(page);
   await page.getByRole('button', { name: 'Confirm new time' }).click();
   await expect(page.getByText(/too close to the visit/)).toBeInViewport();
-  await page.route(/\/doctors\/d1\/availability/, (route) => route.fulfill(reply([])));
+  await page.route(/\/doctors\/d1\/availability/, (route) => route.fulfill(reply<Data<'/doctors/{doctorId}/availability'>>([])));
   await page.getByRole('button', { name: 'Move visit' }).click();
   await expect(page.getByText(/No other times are listed/)).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
@@ -153,7 +154,7 @@ test('an accept whose check loses the connection is never sent later', async ({ 
   await expect(page.getByText('We could not check the proposed time, so nothing was sent. Try again.')).toBeInViewport();
   expect(await axeViolations(page)).toEqual([]);
   await page.unroute(/\/api\/v1\/appointments\/ap1$/);
-  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply(detail(offer))));
+  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply<Data<'/appointments/{id}'>>(detail(offer))));
   const reread = page.waitForRequest(/\/api\/v1\/appointments\/ap1$/);
   await context.setOffline(false);
   await reread;

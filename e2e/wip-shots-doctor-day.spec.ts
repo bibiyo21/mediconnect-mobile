@@ -66,7 +66,7 @@ for (const s of shots) {
       presence: s.presence,
       ...(s.preview ? { preview: s.preview } : {}),
       board: {
-        clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false,
+        clinic_location_id: 'loc1', timezone: 'Asia/Manila', local_date: '2026-11-28', restricted: false,
         queues: [s.paused ? { ...mixedQueue('PAUSED') } : s.empty ? { ...mixedQueue(), entries: [] } : mixedQueue()],
       },
     });

@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
-import { mockApi } from './helpers';
+import type { Board, BoardQueue, Consultation, Data, Schema, StaffEntry } from '../testing/contract';
+import { mockApi, ok as answer } from './helpers';
 
 /*
  * Increment 5.9: doctor presence, check-in, check-out and walk-in queue fixtures (test data only).
@@ -12,7 +13,6 @@ export const LOC_MAKATI = 'loc1';
 export const LOC_QC = 'loc2';
 export const LOC_RMC = 'loc3';
 
-const ok = (data: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta: {}, message: null }) });
 
 export interface ApiFailure {
   status: number;
@@ -24,66 +24,19 @@ export interface ApiFailure {
 
 export type PresenceKey = 'NOT_CHECKED_IN' | 'IN' | 'ON_BREAK' | 'AWAY' | 'BUSY' | 'OUT';
 
-export interface PresenceView {
-  status: string;
-  effective_status: string;
-  session_id: string | null;
-  clinic_location_id: string | null;
-  checked_in_at: string | null;
-  break_expected_end_at: string | null;
-  version: number | null;
-}
-
-export interface DayLocationView {
-  clinic_location_id: string;
-  location_name: string;
-  local_date: string;
-  timezone: string;
-  shifts: { starts_at: string; ends_at: string; service_mode: 'APPOINTMENT' | 'WALK_IN' | 'BOTH' }[];
-  scheduled_breaks: { id: string; starts_at: string; ends_at: string }[];
-  check_in: { allowed: boolean; reason_code?: string; opens_at?: string };
-}
-
-export interface PreviewView {
-  session: { id: string; status: string; version: number } | null;
-  blocking: { code: string; reason_code: string }[];
-  active_consultation: { id: string | null; status: string } | null;
-  queues: { queue_id: string; status: string; counts: Record<string, number>; guest_count: number }[];
-  called_entry_ids: string[] | null;
-  live_entry_ids: string[] | null;
-  appointments: { count: number; items: { id: string; starts_at: string }[] };
-}
-
-export interface EntryView {
-  id: string;
-  label: string;
-  queue_number: number;
-  status: string;
-  queue_id: string;
-  priority_level: string;
-  priority_reason_code: string | null;
-  recall_count: number;
-  consultation_id: string | null;
-  hmo_claim: { label: string } | null;
-  estimate: { min_minutes: number | null; max_minutes: number | null; wait_status: string } | null;
-}
-
-export interface QueueView {
-  id: string;
-  status: 'OPEN' | 'PAUSED' | 'CLOSED';
-  doctor_profile_id: string;
-  doctor_name: string;
-  live_count: number;
-  entries: EntryView[];
-}
+export type PresenceView = Data<'/presence/me'>;
+export type DayLocationView = Data<'/presence/me/day'>['locations'][number];
+export type PreviewView = Data<'/presence/check-out/preview'>;
+export type EntryView = StaffEntry;
+export type QueueView = BoardQueue;
 
 export interface Fixture {
   presence: PresenceKey;
   presenceVersion: number;
-  day: { local_date: string; timezone: string; locations: DayLocationView[] };
+  day: Data<'/presence/me/day'>;
   preview: PreviewView;
-  board: { clinic_location_id: string; local_date: string; restricted: boolean; queues: QueueView[] };
-  consultation: { id: string; status: 'IN_PROGRESS' | 'INTERRUPTED' | 'ENDED'; walkin_queue_entry_id: string | null };
+  board: Board;
+  consultation: Consultation;
   /** Queued refusals keyed by route name, e.g. 'POST /presence/check-in'. Each applies to the next matching request only. */
   failNext: Record<string, ApiFailure[]>;
   /** Sticky refusals for a route name, applied to every matching request. */
@@ -133,23 +86,29 @@ export function dayFixture(): Fixture['day'] {
   };
 }
 
-export function entry(overrides: Partial<EntryView> & { id: string; label: string; status: string }): EntryView {
+const estimate = (min_minutes: number | null, max_minutes: number | null, wait_status: 'ESTIMATED' | 'NOT_AVAILABLE_YET' = 'ESTIMATED'): NonNullable<StaffEntry['estimate']> =>
+  ({ position: 1, min_minutes, max_minutes, is_estimate: true, may_not_be_served_today: false, wait_status, basis: [] });
+
+export function entry(overrides: Partial<EntryView> & Pick<EntryView, 'id' | 'label' | 'status'>): EntryView {
   return {
     queue_number: 1, queue_id: 'q1', priority_level: 'NORMAL', priority_reason_code: null, recall_count: 0, consultation_id: null,
-    hmo_claim: null, estimate: { min_minutes: 5, max_minutes: 12, wait_status: 'ESTIMATED' }, ...overrides,
+    hmo_claim: null, coverage: null, estimate: estimate(5, 12), local_date: '2026-11-28', timezone: 'Asia/Manila', clinic_location_id: LOC_MAKATI,
+    location_name: 'Makati branch', doctor_profile_id: DOCTOR_ID, doctor_name: 'Dr. Ana Reyes', doctor_service_id: 'ps1', service_name: 'Consultation',
+    fee: { amount: 65000, currency: 'PHP' }, payer_type: 'SELF_PAY', registered_at: '2026-11-28T01:00:00Z', arrived_at: null,
+    registration_channel: 'PATIENT_APP', is_guest: false, name: null, called_at: null, guest_phone: null, priority_note: null, ...overrides,
   };
 }
 
 /** A mixed queue: one called (with a consultation to start), a first waiting, a waiting priority, a skipped and a not-arrived entry. */
 export function mixedQueue(status: QueueView['status'] = 'OPEN'): QueueView {
   return {
-    id: 'q1', status, doctor_profile_id: DOCTOR_ID, doctor_name: 'Dr. Ana Reyes', live_count: 4,
+    id: 'q1', status, doctor_profile_id: DOCTOR_ID, doctor_name: 'Dr. Ana Reyes', live_count: 4, clinic_location_id: LOC_MAKATI, local_date: '2026-11-28', number_prefix: 'A', capacity: null, cutoff_at: null,
     entries: [
       entry({ id: 'e1', label: 'A-101', queue_number: 1, status: 'CALLED', consultation_id: 'cons1' }),
-      entry({ id: 'e2', label: 'A-102', queue_number: 2, status: 'WAITING', hmo_claim: { label: 'HMO: not verified' } }),
+      entry({ id: 'e2', label: 'A-102', queue_number: 2, status: 'WAITING', hmo_claim: { label: 'Patient says HMO: not verified', card_name_text: null } }),
       entry({ id: 'e3', label: 'A-103', queue_number: 3, status: 'WAITING', priority_level: 'PRIORITY', priority_reason_code: 'SENIOR_PWD' }),
       entry({ id: 'e4', label: 'A-104', queue_number: 4, status: 'SKIPPED' }),
-      entry({ id: 'e5', label: 'A-105', queue_number: 5, status: 'REGISTERED', estimate: { min_minutes: null, max_minutes: null, wait_status: 'NOT_AVAILABLE_YET' } }),
+      entry({ id: 'e5', label: 'A-105', queue_number: 5, status: 'REGISTERED', estimate: estimate(null, null, 'NOT_AVAILABLE_YET') }),
     ],
   };
 }
@@ -168,8 +127,11 @@ export function defaultFixture(overrides: Partial<Fixture> = {}): Fixture {
     presenceVersion: 4,
     day: dayFixture(),
     preview: emptyPreview(),
-    board: { clinic_location_id: LOC_MAKATI, local_date: '2026-11-28', restricted: false, queues: [mixedQueue()] },
-    consultation: { id: 'cons1', status: 'IN_PROGRESS', walkin_queue_entry_id: 'e1' },
+    board: { clinic_location_id: LOC_MAKATI, timezone: 'Asia/Manila', local_date: '2026-11-28', restricted: false, queues: [mixedQueue()] },
+    consultation: {
+      id: 'cons1', status: 'IN_PROGRESS', walkin_queue_entry_id: 'e1', consultation_type: 'IN_PERSON', clinic_location_id: LOC_MAKATI, doctor_profile_id: DOCTOR_ID,
+      started_at: '2026-11-28T01:10:00Z', ended_at: null, duration_seconds: null, appointment_id: null, patient_profile_id: 'p1', participant_roles: [],
+    },
     failNext: {},
     failAlways: {},
     calls: [],
@@ -178,18 +140,28 @@ export function defaultFixture(overrides: Partial<Fixture> = {}): Fixture {
   };
 }
 
-const ACTIVE_DOCTOR = {
+const ACTIVE_DOCTOR: Data<'/doctors/me'> = {
   id: DOCTOR_ID, display_name: 'Dr. Ana Reyes', professional_title: 'MD', biography: null, prc_license_number_masked: '•••567',
   license_verification_status: 'VERIFIED', onboarding_status: 'ACTIVE', licence_locked: true, medical_school: null, years_experience: 8, gender: null,
   languages: ['en'], specialties: [], specialty_review_pending: false, education: [], experience: [], profile_completeness: 80, verification_history: [],
 };
+
+/** What the routes below can answer. */
+type Answer = PresenceView | Data<'/presence/me/day'> | PreviewView | Data<'/presence/check-out', 'post'> | Board | EntryView | Schema<'QueueResource'> | Consultation;
+
+/** The queue record alone, as pause and open answer it. */
+function setQueue(fx: Fixture, status: QueueView['status']) {
+  fx.board.queues[0].status = status;
+  const { doctor_name: _name, live_count: _count, entries: _entries, ...queue } = fx.board.queues[0];
+  return { data: queue };
+}
 
 /** The route table. `name` is what failures and bodies are keyed by. */
 interface Route_ {
   name: string;
   method: 'GET' | 'POST';
   path: RegExp;
-  run: (fx: Fixture, m: RegExpMatchArray, body: Record<string, unknown>) => { data: unknown } | { error: ApiFailure };
+  run: (fx: Fixture, m: RegExpMatchArray, body: Record<string, unknown>) => { data: Answer } | { error: ApiFailure };
 }
 
 function setPresence(fx: Fixture, key: PresenceKey) {
@@ -198,10 +170,10 @@ function setPresence(fx: Fixture, key: PresenceKey) {
   return { data: presenceView(key, fx.presenceVersion) };
 }
 
-function setEntry(fx: Fixture, id: string, patch: Partial<EntryView>) {
+function setEntry(fx: Fixture, id: string, patch: Partial<EntryView>): { data: EntryView } {
   for (const q of fx.board.queues) q.entries = q.entries.map((e) => (e.id === id ? { ...e, ...patch } : e));
   const found = fx.board.queues.flatMap((q) => q.entries).find((e) => e.id === id);
-  return { data: found };
+  return { data: found! };
 }
 
 const ROUTES: Route_[] = [
@@ -235,8 +207,8 @@ const ROUTES: Route_[] = [
       return head ? setEntry(fx, head.id, { status: 'CALLED' }) : { error: { status: 409, code: 'QUEUE_EMPTY' } };
     },
   },
-  { name: 'POST /walk-ins/queues/:id/pause', method: 'POST', path: /^\/walk-ins\/queues\/[^/]+\/pause$/, run: (fx) => { fx.board.queues[0].status = 'PAUSED'; return { data: {} }; } },
-  { name: 'POST /walk-ins/queues/:id/open', method: 'POST', path: /^\/walk-ins\/queues\/[^/]+\/open$/, run: (fx) => { fx.board.queues[0].status = 'OPEN'; return { data: {} }; } },
+  { name: 'POST /walk-ins/queues/:id/pause', method: 'POST', path: /^\/walk-ins\/queues\/[^/]+\/pause$/, run: (fx) => setQueue(fx, 'PAUSED') },
+  { name: 'POST /walk-ins/queues/:id/open', method: 'POST', path: /^\/walk-ins\/queues\/[^/]+\/open$/, run: (fx) => setQueue(fx, 'OPEN') },
   { name: 'POST /walk-ins/:id/call', method: 'POST', path: /^\/walk-ins\/([^/]+)\/call$/, run: (fx, m) => setEntry(fx, m[1], { status: 'CALLED' }) },
   { name: 'POST /walk-ins/:id/recall', method: 'POST', path: /^\/walk-ins\/([^/]+)\/recall$/, run: (fx, m) => setEntry(fx, m[1], { status: 'CALLED' }) },
   { name: 'POST /walk-ins/:id/skip', method: 'POST', path: /^\/walk-ins\/([^/]+)\/skip$/, run: (fx, m) => setEntry(fx, m[1], { status: 'SKIPPED' }) },
@@ -250,7 +222,7 @@ const ROUTES: Route_[] = [
   {
     name: 'POST /consultations/:id/end', method: 'POST', path: /^\/consultations\/([^/]+)\/end$/,
     run: (fx) => {
-      fx.consultation.status = 'ENDED';
+      fx.consultation.status = 'COMPLETED';
       setEntry(fx, 'e1', { status: 'COMPLETED' });
       return { data: fx.consultation };
     },
@@ -280,7 +252,7 @@ function errorBody(e: ApiFailure) {
 export async function mockDoctorDay(page: Page, overrides: Partial<Fixture> = {}): Promise<Fixture> {
   await mockApi(page, { signedIn: true, doctor: 'VERIFIED' });
   const fx = defaultFixture(overrides);
-  await page.route('**/api/v1/doctors/me', (route) => route.fulfill(ok(ACTIVE_DOCTOR)));
+  await page.route('**/api/v1/doctors/me', (route) => route.fulfill(answer<Data<'/doctors/me'>>(ACTIVE_DOCTOR)));
   await page.route('**/api/v1/broadcasting/auth', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ auth: 'mediconnect-e2e-key:0000', channel_data: JSON.stringify({ user_id: '1', user_info: {} }) }) }),
   );
@@ -304,7 +276,7 @@ export async function mockDoctorDay(page: Page, overrides: Partial<Fixture> = {}
     if ('error' in result) {
       return route.fulfill({ status: result.error.status, contentType: 'application/json', body: errorBody(result.error) });
     }
-    return route.fulfill(ok(result.data));
+    return route.fulfill(answer<Answer>(result.data));
   });
   return fx;
 }

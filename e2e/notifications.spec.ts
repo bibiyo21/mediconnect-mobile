@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, ok as answer } from './helpers';
+import type { Data, Schema } from '../testing/contract';
 
 /** The notification inbox (6M-6). Synthetic data only. */
-const ok = (data: unknown, meta: object = {}) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta, message: null }) });
-interface Note { id: string; type: string; title: string; body: string; data: object; read_at: string | null; created_at: string }
+const ok = <T = never,>(data: NoInfer<T>, meta: object = {}) => answer<T>(data, 200, meta);
+type Note = Schema<'NotificationResource'>;
 const note = (id: string, extra: Partial<Note> = {}): Note => ({ id, type: 'walkins.called', title: `Your turn at the clinic ${id}`, body: 'Please go to the clinic desk now.', data: { entry_id: `e-${id}` }, read_at: null, created_at: '2026-12-22T02:00:00Z', ...extra });
 
 async function mockInbox(page: Page, items: Note[] = [note('1'), note('2', { read_at: '2026-12-22T03:00:00Z', data: {}, type: 'rbac.role_grant_approved' })]) {
@@ -12,17 +13,17 @@ async function mockInbox(page: Page, items: Note[] = [note('1'), note('2', { rea
   await mockApi(page, { signedIn: true });
   await page.route(/\/api\/v1\/notifications(\?.*)?$/, (route) => {
     const cursor = new URL(route.request().url()).searchParams.get('cursor');
-    if (cursor) return route.fulfill(ok([note('old', { read_at: '2026-12-01T00:00:00Z' })], { next_cursor: null, unread_count: unread() }));
-    return route.fulfill(ok(inbox.items, { next_cursor: inbox.items.length ? 'c2' : null, unread_count: unread() }));
+    if (cursor) return route.fulfill(ok<Data<'/notifications'>>([note('old', { read_at: '2026-12-01T00:00:00Z' })], { next_cursor: null, unread_count: unread() }));
+    return route.fulfill(ok<Data<'/notifications'>>(inbox.items, { next_cursor: inbox.items.length ? 'c2' : null, unread_count: unread() }));
   });
-  await page.route('**/api/v1/notifications/unread-count', (route) => route.fulfill(ok({ unread_count: unread() })));
+  await page.route('**/api/v1/notifications/unread-count', (route) => route.fulfill(ok<Data<'/notifications/unread-count'>>({ unread_count: unread() })));
   await page.route(/\/api\/v1\/notifications\/[^/]+\/read(-all)?$|\/api\/v1\/notifications\/read-all$/, (route) => {
     const path = new URL(route.request().url()).pathname;
     inbox.reads.push(path);
     const all = path.endsWith('read-all');
     if (all) inbox.upTo.push((route.request().postDataJSON() as { up_to_id: string }).up_to_id);
     inbox.items = inbox.items.map((n) => (all || path.includes(`/${n.id}/`) ? { ...n, read_at: '2026-12-22T04:00:00Z' } : n));
-    return route.fulfill(ok(all ? { unread_count: 0 } : inbox.items[0]));
+    return route.fulfill(all ? ok<Data<'/notifications/read-all', 'post'>>({ unread_count: 0 }) : ok<Data<'/notifications/{notificationId}/read', 'post'>>(inbox.items[0]));
   });
   return inbox;
 }

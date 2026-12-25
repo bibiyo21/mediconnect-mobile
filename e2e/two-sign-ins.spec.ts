@@ -1,17 +1,15 @@
 import { expect, test, type Page, type Request, type Route } from '@playwright/test';
-import { axeViolations, mockApi } from './helpers';
+import { axeViolations, mockApi, ok as answer } from './helpers';
+import { anAccount, type Data, type SignedIn } from '../testing/contract';
 
 /**
  * Two sign-ins on their way at once (verify-phone20 V-1): the most recent press wins. The older request is aborted, so
  * its cookie never reaches the browser and nothing of it shows, whenever the server answers. Synthetic data only.
  * The mock's `who` is the browser's cookie: an aborted request sets none.
  */
-const account = (who: string) => ({
-  id: `id-${who}`, email: `${who.toLowerCase()}@example.test`, mobile_masked: null, email_verified: true, mobile_verified: false,
-  status: 'ACTIVE', locale: 'en', roles: ['PATIENT'], profile: { first_name: who, middle_name: null, last_name: 'Cruz' },
-});
-const ok = (data: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta: { next_cursor: null, unread_count: 0 }, message: null }) });
-const signedIn = (who: string) => ok({ user: account(who), device_id: 'd', mfa: { setup_required: false, setup_url: null } });
+const account = (who: string) => anAccount({ id: `id-${who}`, email: `${who.toLowerCase()}@example.test`, profile: { first_name: who, middle_name: null, last_name: 'Cruz' } });
+const ok = <T = never,>(data: NoInfer<T>) => answer<T>(data, 200, { next_cursor: null, unread_count: 0 });
+const signedIn = (who: string) => ok<SignedIn>({ user: account(who), device_id: 'd', mfa: { setup_required: false, setup_url: null } });
 
 /**
  * `late`: which request of "Late" is held back until `release`. `first: 'held'` also holds "First" until `releaseFirst`,
@@ -32,10 +30,10 @@ async function server(page: Page, late: 'password' | 'code', first: 'in' | 'held
     state.who = 'Late';
     await route.fulfill(signedIn('Late'));
   };
-  await page.route('**/api/v1/auth/me', (route) => (state.who ? route.fulfill(ok(account(state.who))) : route.fallback()));
+  await page.route('**/api/v1/auth/me', (route) => (state.who ? route.fulfill(ok<Data<'/auth/me'>>(account(state.who))) : route.fallback()));
   await page.route('**/api/v1/auth/login', async (route) => {
     if (String(route.request().postDataJSON().identifier).startsWith('late')) {
-      return late === 'code' ? route.fulfill(ok({ mfa_required: true, mfa_challenge_id: 'c1' })) : answerLate(route);
+      return late === 'code' ? route.fulfill(ok<Data<'/auth/login', 'post'>>({ mfa_required: true, mfa_challenge_id: 'c1', mfa_challenge_expires_at: '2027-01-01T00:00:00Z' })) : answerLate(route);
     }
     if (first === 'refused') return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'VALIDATION_FAILED', message: 'Those details do not match our records.', errors: {} }) });
     if (first === 'held') await heldFirst;
@@ -45,7 +43,7 @@ async function server(page: Page, late: 'password' | 'code', first: 'in' | 'held
   await page.route('**/api/v1/auth/mfa/verify', answerLate);
   await page.route('**/api/v1/patients/me', (route) => {
     if (route.request().method() !== 'GET') state.writes.push(`${route.request().headers()['x-account-id']} ${route.request().postData()}`);
-    return route.fulfill(ok({ id: 'p', first_name: state.who, middle_name: null, last_name: 'Cruz', date_of_birth: '1990-05-17', sex: null, preferred_language: 'en', emergency_contact: null, address: null }));
+    return route.fulfill(ok<Data<'/patients/me'>>({ id: 'p', first_name: state.who!, middle_name: null, last_name: 'Cruz', date_of_birth: '1990-05-17', sex: null, preferred_language: 'en', emergency_contact: null, address: null }));
   });
   return state;
 }

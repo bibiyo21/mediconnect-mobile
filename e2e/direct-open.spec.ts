@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { axeViolations, mockApi } from './helpers';
+import { axeViolations, mockApi, ok } from './helpers';
+import type { Data } from '../testing/contract';
 
 // A refreshed or deep-linked page has no history, so there is no back button: it must still name itself and lead home.
 for (const { path, heading, signedIn, home } of [
@@ -13,7 +14,8 @@ for (const { path, heading, signedIn, home } of [
 ]) {
   test(`${path} opened directly has a heading and a way home`, async ({ page }) => {
     await mockApi(page, { signedIn });
-    const empty = { status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: [], meta: { page: 1, per_page: 25, total: 0, last_page: 1, next_cursor: null }, message: null }) };
+    // Both lists are empty; their paging differs (cursor for visits, pages for invitations), so one answer carries both.
+    const empty = ok<Data<'/appointments'> & Data<'/me/clinic-invitations'>>([], 200, { page: 1, per_page: 25, total: 0, last_page: 1, next_cursor: null });
     await page.route(/\/api\/v1\/(appointments|me\/clinic-invitations)(\?.*)?$/, (route) => route.fulfill(empty));
     await page.goto(path);
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible({ timeout: 45_000 });

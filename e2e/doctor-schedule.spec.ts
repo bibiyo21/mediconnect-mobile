@@ -1,19 +1,20 @@
 import { expect, test, type Page } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, ok as answer } from './helpers';
+import type { Data, Schema } from '../testing/contract';
 
 /*
  * Increment 4.9: the doctor's weekly schedule, editor and time off, against
  * mocked API fixtures (test data only). WIP screenshots: WIP_SHOTS=1.
  */
 
-const ok = (data: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify({ success: true, data, meta: {}, message: null }) });
+const ok = <T = never,>(data: NoInfer<T>, status = 200) => answer<T>(data, status);
 
-const modes = [
+const modes: Schema<'ServiceModeResource'>[] = [
   { doctor_service_id: 'sv1', doctor_profile_id: 'doc1', service_name: 'Consultation', consultation_type: 'IN_PERSON', clinic_location_id: 'loc1', location_name: 'Makati branch', service_mode: 'APPOINTMENT', service_mode_id: 'mode1', effective_from: '2026-11-20' },
   { doctor_service_id: 'sv2', doctor_profile_id: 'doc1', service_name: 'Teleconsultation', consultation_type: 'ONLINE', clinic_location_id: null, location_name: null, service_mode: null, service_mode_id: null, effective_from: null },
 ];
 
-const schedule = {
+const schedule: Schema<'ScheduleResource'> = {
   id: 'sch1', doctor_profile_id: 'doc1', name: 'Makati clinic', status: 'ACTIVE', version: 3, effective_from: '2026-11-23', effective_until: null,
   shifts: [
     { id: 'sh1', day_of_week: 1, doctor_service_mode_id: 'mode1', clinic_location_id: 'loc1', starts_at: '09:00', ends_at: '12:00', timezone: 'Asia/Manila', slot_duration_minutes: 20, buffer_minutes: 5, max_appointments: null, walkin_capacity: null, breaks: [] },
@@ -21,38 +22,38 @@ const schedule = {
   ],
 };
 
-const exceptions = [
+const exceptions: Schema<'ScheduleExceptionResource'>[] = [
   { id: 'ex1', doctor_profile_id: 'doc1', clinic_location_id: null, doctor_service_mode_id: null, exception_type: 'VACATION', effect: 'BLOCK', priority: 2, starts_at: '2026-12-23T16:00:00Z', ends_at: '2026-12-27T15:59:00Z', reason: null, status: 'ACTIVE' },
   { id: 'ex2', doctor_profile_id: 'doc1', clinic_location_id: 'loc1', doctor_service_mode_id: null, exception_type: 'CLINIC_CLOSURE', effect: 'BLOCK', priority: 1, starts_at: '2026-12-29T16:00:00Z', ends_at: '2026-12-30T15:59:00Z', reason: null, status: 'ACTIVE' },
 ];
 
-const openTimes = ['01:00', '01:25', '01:50'].map((t, i) => ({ slot_id: `slot${i}`, starts_at: `2026-11-23T${t}:00Z`, ends_at: '', local_date: '2026-11-23', timezone: 'Asia/Manila', clinic_location_id: 'loc1', doctor_service_id: 'sv1', service_name: 'Consultation', consultation_type: 'IN_PERSON' }));
+const openTimes: Data<'/doctors/{doctorId}/availability'> = ['01:00', '01:25', '01:50'].map((t, i) => ({ slot_id: `slot${i}`, starts_at: `2026-11-23T${t}:00Z`, ends_at: '', local_date: '2026-11-23', timezone: 'Asia/Manila', clinic_location_id: 'loc1', doctor_service_id: 'sv1', service_name: 'Consultation', consultation_type: 'IN_PERSON', doctor_service_mode_id: 'mode1' }));
 
 /** Scheduling fixtures on top of the shared mocks; `stale` makes a save answer 409 as after a concurrent edit. */
 async function mockScheduling(page: Page, { stale = false }: { stale?: boolean } = {}) {
   await mockApi(page, { signedIn: true, doctor: 'VERIFIED' });
   // Routes added later win: the doctor is ACTIVE here so the open-times preview shows.
-  await page.route('**/api/v1/doctors/me', (route) => route.fulfill(ok({
+  await page.route('**/api/v1/doctors/me', (route) => route.fulfill(ok<Data<'/doctors/me'>>({
     id: 'doc1', display_name: 'Dr. Ana Reyes', professional_title: 'MD', biography: null, prc_license_number_masked: '•••567', license_verification_status: 'VERIFIED', onboarding_status: 'ACTIVE', licence_locked: true,
     medical_school: null, years_experience: 8, gender: null, languages: ['en'], specialties: [], specialty_review_pending: false, education: [], experience: [], profile_completeness: 80, verification_history: [],
   })));
-  await page.route('**/api/v1/doctors/me/service-modes', (route) => route.fulfill(ok(modes)));
+  await page.route('**/api/v1/doctors/me/service-modes', (route) => route.fulfill(ok<Data<'/doctors/me/service-modes'>>(modes)));
   await page.route(/\/api\/v1\/doctors\/me\/services\/[^/]+\/mode$/, (route) => {
     const body = route.request().postDataJSON() as { service_mode: string };
-    return route.fulfill(ok({ ...modes[1], service_mode: body.service_mode, service_mode_id: 'mode2' }));
+    return route.fulfill(ok<Data<'/doctors/me/services/{serviceId}/mode', 'put'>>({ ...modes[1], service_mode: body.service_mode, service_mode_id: 'mode2' }));
   });
-  await page.route('**/api/v1/schedules', (route) => (route.request().method() === 'POST' ? route.fulfill(ok({ ...schedule, id: 'sch2', version: 1, ...(route.request().postDataJSON() as object) }, 201)) : route.fulfill(ok([schedule]))));
+  await page.route('**/api/v1/schedules', (route) => (route.request().method() === 'POST' ? route.fulfill(ok<Data<'/schedules', 'post'>>({ ...schedule, id: 'sch2', version: 1, ...(route.request().postDataJSON() as object) }, 201)) : route.fulfill(ok<Data<'/schedules'>>([schedule]))));
   await page.route(/\/api\/v1\/schedules\/sch1$/, (route) => {
     const method = route.request().method();
-    if (method === 'DELETE') return route.fulfill(ok({ id: 'sch1', status: 'ARCHIVED', affected_appointments: ['ap1', 'ap2'] }));
+    if (method === 'DELETE') return route.fulfill(ok<Data<'/schedules/{scheduleId}', 'delete'>>({ id: 'sch1', status: 'ARCHIVED', affected_appointments: ['ap1', 'ap2'] }));
     if (method === 'PATCH' && stale) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'This schedule was changed by someone else. Reload it and try again.', errors: {}, code: 'CONCURRENT_MODIFICATION' }) });
-    if (method === 'PATCH') return route.fulfill(ok({ ...schedule, version: 4 }));
-    return route.fulfill(ok(schedule));
+    if (method === 'PATCH') return route.fulfill(ok<Data<'/schedules/{scheduleId}', 'patch'>>({ ...schedule, version: 4 }));
+    return route.fulfill(ok<Data<'/schedules/{scheduleId}'>>(schedule));
   });
   await page.route('**/api/v1/schedule-exceptions', (route) => (route.request().method() === 'POST'
-    ? route.fulfill(ok({ ...exceptions[0], id: 'ex3', ...(route.request().postDataJSON() as object), affected_appointments: ['ap9'] }, 201))
-    : route.fulfill(ok(exceptions))));
-  await page.route(/\/api\/v1\/doctors\/doc1\/availability/, (route) => route.fulfill(ok(openTimes)));
+    ? route.fulfill(ok<Schema<'ScheduleExceptionResource'> & { affected_appointments: unknown[] }>({ ...exceptions[0], id: 'ex3', ...(route.request().postDataJSON() as object), affected_appointments: ['ap9'] }, 201))
+    : route.fulfill(ok<Data<'/schedule-exceptions'>>(exceptions))));
+  await page.route(/\/api\/v1\/doctors\/doc1\/availability/, (route) => route.fulfill(ok<Data<'/doctors/{doctorId}/availability'>>(openTimes)));
 }
 
 test.describe('doctor schedule screens (mocked API)', () => {

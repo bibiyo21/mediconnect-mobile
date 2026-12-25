@@ -1,6 +1,7 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll } from './helpers';
-import { count, failNext, mockDoctorDay, mixedQueue, type Fixture } from './doctor-fixtures';
+import { axeViolations, expectNoHorizontalScroll, ok } from './helpers';
+import type { Board } from '../testing/contract';
+import { count, defaultFixture, failNext, mockDoctorDay, mixedQueue, type Fixture } from './doctor-fixtures';
 
 /*
  * Increment 5.9-M2: the doctor's own walk-in queue (call next, recall, skip, no-show, return, priority, the urgent
@@ -64,7 +65,7 @@ test.describe('walk-in queue (mocked API)', () => {
   });
 
   test('empty board: no queue at this clinic shows the empty state', async ({ page }) => {
-    await mockDoctorDay(page, { presence: 'IN', board: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [] } });
+    await mockDoctorDay(page, { presence: 'IN', board: { clinic_location_id: 'loc1', timezone: 'Asia/Manila', local_date: '2026-11-28', restricted: false, queues: [] } });
     await openQueue(page);
     await expect(page.getByText('You have no walk-in queue at this clinic today.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Call next patient', exact: true })).toHaveCount(0);
@@ -73,7 +74,7 @@ test.describe('walk-in queue (mocked API)', () => {
 
   test('a queue with no one in it shows its own empty state', async ({ page }) => {
     const queue = { ...mixedQueue(), entries: [] };
-    await mockDoctorDay(page, { presence: 'IN', board: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [queue] } });
+    await mockDoctorDay(page, { presence: 'IN', board: { clinic_location_id: 'loc1', timezone: 'Asia/Manila', local_date: '2026-11-28', restricted: false, queues: [queue] } });
     await openQueue(page);
     await expect(page.getByText('No one is in this queue today.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Call next patient', exact: true })).toBeDisabled();
@@ -86,7 +87,7 @@ test.describe('walk-in queue (mocked API)', () => {
   });
 
   test('a paused queue says no new walk-ins can join and offers to open it; open then sends the open call', async ({ page }) => {
-    const fx = await mockDoctorDay(page, { presence: 'IN', board: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [mixedQueue('PAUSED')] } });
+    const fx = await mockDoctorDay(page, { presence: 'IN', board: { clinic_location_id: 'loc1', timezone: 'Asia/Manila', local_date: '2026-11-28', restricted: false, queues: [mixedQueue('PAUSED')] } });
     await openQueue(page);
     await expect(page.getByText('This queue is paused: no new walk-ins can join. You can still call patients already in it.')).toBeVisible();
     await page.getByRole('button', { name: 'Open for new walk-ins', exact: true }).click();
@@ -109,7 +110,7 @@ test.describe('walk-in queue (mocked API)', () => {
     // A-102 is the first waiting entry and PRIORITY, so the call button is offered and may be overridden.
     const queue = mixedQueue();
     queue.entries = queue.entries.map((e) => (e.id === 'e2' ? { ...e, priority_level: 'PRIORITY', priority_reason_code: 'DOCTOR_REQUEST' } : e));
-    const fx = await mockDoctorDay(page, { presence: 'IN', board: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [queue] } });
+    const fx = await mockDoctorDay(page, { presence: 'IN', board: { clinic_location_id: 'loc1', timezone: 'Asia/Manila', local_date: '2026-11-28', restricted: false, queues: [queue] } });
     const protectedRefusal = { status: 409, code: 'APPOINTMENT_WINDOW_PROTECTED', reason_code: 'protected', errors: { blocked_until: ['2026-11-28T03:00:00Z'] } };
     failNext(fx, 'POST /walk-ins/:id/call', protectedRefusal);
     failNext(fx, 'POST /walk-ins/:id/call', protectedRefusal);
@@ -158,7 +159,7 @@ test.describe('walk-in queue (mocked API)', () => {
   test('start, then end the consultation: the actions change with the consultation status', async ({ page }) => {
     const fx = await mockDoctorDay(page, {
       presence: 'IN',
-      board: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [{ ...mixedQueue(), entries: mixedQueue().entries.map((e) => (e.id === 'e1' ? { ...e, consultation_id: 'cons1' } : e)) }] },
+      board: { clinic_location_id: 'loc1', timezone: 'Asia/Manila', local_date: '2026-11-28', restricted: false, queues: [{ ...mixedQueue(), entries: mixedQueue().entries.map((e) => (e.id === 'e1' ? { ...e, consultation_id: 'cons1' } : e)) }] },
     });
     fx.consultation.status = 'IN_PROGRESS';
     await openQueue(page);
@@ -174,8 +175,8 @@ test.describe('walk-in queue (mocked API)', () => {
   test('an interrupted consultation shows the resume note and offers resume', async ({ page }) => {
     await mockDoctorDay(page, {
       presence: 'IN',
-      consultation: { id: 'cons1', status: 'INTERRUPTED', walkin_queue_entry_id: 'e1' },
-      board: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [{ ...mixedQueue(), entries: mixedQueue().entries.map((e) => (e.id === 'e1' ? { ...e, status: 'IN_CONSULTATION', consultation_id: 'cons1' } : e)) }] },
+      consultation: { ...defaultFixture().consultation, id: 'cons1', status: 'INTERRUPTED', walkin_queue_entry_id: 'e1' },
+      board: { clinic_location_id: 'loc1', timezone: 'Asia/Manila', local_date: '2026-11-28', restricted: false, queues: [{ ...mixedQueue(), entries: mixedQueue().entries.map((e) => (e.id === 'e1' ? { ...e, status: 'IN_CONSULTATION', consultation_id: 'cons1' } : e)) }] },
     });
     await openQueue(page);
     await expect(page.getByText('Interrupted: resume or end this consultation. Check-out waits until it ends.')).toBeVisible();
@@ -185,8 +186,8 @@ test.describe('walk-in queue (mocked API)', () => {
   test('interrupt and resume: the consultation id and a key are sent; a lost answer and a 409 are explained (T4)', async ({ page }) => {
     const fx = await mockDoctorDay(page, {
       presence: 'IN',
-      consultation: { id: 'cons1', status: 'IN_PROGRESS', walkin_queue_entry_id: 'e1' },
-      board: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [{ ...mixedQueue(), entries: mixedQueue().entries.map((e) => (e.id === 'e1' ? { ...e, status: 'IN_CONSULTATION', consultation_id: 'cons1' } : e)) }] },
+      consultation: { ...defaultFixture().consultation, id: 'cons1', status: 'IN_PROGRESS', walkin_queue_entry_id: 'e1' },
+      board: { clinic_location_id: 'loc1', timezone: 'Asia/Manila', local_date: '2026-11-28', restricted: false, queues: [{ ...mixedQueue(), entries: mixedQueue().entries.map((e) => (e.id === 'e1' ? { ...e, status: 'IN_CONSULTATION', consultation_id: 'cons1' } : e)) }] },
     });
     const sent: { path: string; key: string | undefined }[] = [];
     let lose = true;
@@ -238,7 +239,7 @@ test.describe('walk-in queue (mocked API)', () => {
   });
 
   test('a call-next whose answer was lost says it worked, and the next press is a new call (review-6m5d m-1)', async ({ page }) => {
-    await mockDoctorDay(page, { presence: 'IN', board: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [mixedQueue()] } });
+    await mockDoctorDay(page, { presence: 'IN', board: { clinic_location_id: 'loc1', timezone: 'Asia/Manila', local_date: '2026-11-28', restricted: false, queues: [mixedQueue()] } });
     const keys: string[] = [];
     let called = false;
     await page.route('**/api/v1/walk-ins/queues/*/call-next', (route) => {
@@ -257,7 +258,7 @@ test.describe('walk-in queue (mocked API)', () => {
       if (!called) return route.fallback();
       const queue = mixedQueue();
       queue.entries = queue.entries.map((e) => (e.id === 'e2' ? { ...e, status: 'CALLED' } : e));
-      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, data: { clinic_location_id: 'loc1', local_date: '2026-11-28', restricted: false, queues: [queue] }, meta: {}, message: null }) });
+      return route.fulfill(ok<Board>({ clinic_location_id: 'loc1', timezone: 'Asia/Manila', local_date: '2026-11-28', restricted: false, queues: [queue] }));
     });
     await openQueue(page);
     await page.getByRole('button', { name: 'Call next patient', exact: true }).click();

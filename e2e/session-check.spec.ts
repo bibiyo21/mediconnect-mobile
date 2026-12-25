@@ -1,11 +1,11 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { axeViolations, expectNoHorizontalScroll, mockApi } from './helpers';
+import { axeViolations, expectNoHorizontalScroll, mockApi, ok, bare } from './helpers';
+import { anAccount, type Data, type SignedIn } from '../testing/contract';
 
 /** Web build (review-6m5 M-1 and m-1): a check without an answer is not "signed out". Synthetic data only. */
-const json = (status: number, data: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(status < 300 ? { success: true, data, meta: {}, message: null } : { success: false, code: 'X', message: 'Nope.', errors: {} }) });
 
 const unanswered: Record<string, (route: Route) => unknown> = {
-  'a server error': (route) => route.fulfill(json(500, null)),
+  'a server error': (route) => route.fulfill(bare(500)),
   'no network': (route) => route.abort(),
   'no answer at all': () => undefined,
 };
@@ -18,7 +18,7 @@ for (const scheme of ['light', 'dark'] as const) {
       test(`a failed sign-out, then a reload with ${name}, does not claim signed out`, async ({ page }) => {
         await mockApi(page, { signedIn: true });
         let down = false;
-        await page.route('**/api/v1/auth/logout', (route) => route.fulfill(json(500, null)));
+        await page.route('**/api/v1/auth/logout', (route) => route.fulfill(bare(500)));
         await page.route('**/api/v1/auth/me', (route) => (down ? failure(route) : route.fallback()));
         await page.goto('/account');
         await page.getByRole('button', { name: 'Sign out' }).click({ timeout: 45_000 });
@@ -39,7 +39,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
     test('"Sign in instead" leads on, still saying the sign-in was not checked', async ({ page }) => {
       await mockApi(page, { signedIn: true });
-      await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(429, null)));
+      await page.route('**/api/v1/auth/me', (route) => route.fulfill(bare(429)));
       await page.goto('/');
       await page.getByRole('link', { name: 'Sign in instead' }).click({ timeout: 45_000 });
       await expect(page.getByText(/You may still be signed in on this browser/)).toBeVisible();
@@ -51,7 +51,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await mockApi(page, { signedIn: true });
       await page.route('**/api/v1/auth/me', (route) => {
         const status = me();
-        return status === null ? route.fallback() : route.fulfill(json(status, null));
+        return status === null ? route.fallback() : route.fulfill(bare(status));
       });
       await page.goto('/');
       await page.getByRole('link', { name: 'Sign in instead' }).click({ timeout: 45_000 });
@@ -62,7 +62,7 @@ for (const scheme of ['light', 'dark'] as const) {
       let status: number | null = 500;
       let logout = 500;
       await leaveUnchecked(page, () => status);
-      await page.route('**/api/v1/auth/logout', (route) => route.fulfill(json(logout, null)));
+      await page.route('**/api/v1/auth/logout', (route) => route.fulfill(bare(logout)));
       await expect(page.getByText(/You may still be signed in on this browser/).filter({ visible: true })).toBeVisible();
       await expectNoHorizontalScroll(page);
       expect(await axeViolations(page)).toEqual([]);
@@ -83,7 +83,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
     test('going on to sign in after a refusal does not claim the server gave no answer', async ({ page }) => {
       await mockApi(page, { signedIn: true });
-      await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(403, null)));
+      await page.route('**/api/v1/auth/me', (route) => route.fulfill(bare(403)));
       await page.goto('/');
       await page.getByRole('link', { name: 'Sign in instead' }).click({ timeout: 45_000 });
       await expect(page.getByText('This account cannot be used in the app right now. You may still be signed in on this browser.')).toBeVisible();
@@ -94,8 +94,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
     test('a session the server refuses can be ended from the start-up screen', async ({ page }) => {
       await mockApi(page, { signedIn: true });
-      await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(403, null)));
-      await page.route('**/api/v1/auth/logout', (route) => route.fulfill(json(200, null)));
+      await page.route('**/api/v1/auth/me', (route) => route.fulfill(bare(403)));
+      await page.route('**/api/v1/auth/logout', (route) => route.fulfill(bare(200)));
       await page.goto('/');
       await expect(page.getByText(/This account cannot be used in the app right now/)).toBeVisible({ timeout: 45_000 });
       expect(await axeViolations(page)).toEqual([]);
@@ -105,8 +105,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
     const staff = async (page: Page, logout: () => number, setupUrl: string | null = null) => {
       await mockApi(page, { signedIn: false });
-      await page.route('**/api/v1/auth/login', (route) => route.fulfill(json(200, { user: { id: 'u-staff' }, device_id: 'd1', mfa: { setup_required: true, setup_url: setupUrl } })));
-      await page.route('**/api/v1/auth/logout', (route) => route.fulfill(json(logout(), null)));
+      await page.route('**/api/v1/auth/login', (route) => route.fulfill(ok<SignedIn>({ user: anAccount({ id: 'u-staff' }), device_id: 'd1', mfa: { setup_required: true, setup_url: setupUrl } })));
+      await page.route('**/api/v1/auth/logout', (route) => route.fulfill(bare(logout())));
       await page.goto('/sign-in');
       await page.getByLabel('Email or mobile number', { exact: true }).fill('admin@example.test', { timeout: 45_000 });
       await page.getByLabel('Password', { exact: true }).fill('correct-horse-1');
@@ -154,7 +154,7 @@ for (const scheme of ['light', 'dark'] as const) {
     test('a session ended in another tab is noticed when this one is shown again', async ({ page }) => {
       await mockApi(page, { signedIn: true });
       let ended = false;
-      await page.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(json(401, null)) : route.fallback()));
+      await page.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(bare(401)) : route.fallback()));
       await page.goto('/account');
       await expect(page.getByText('patient@example.test (verified)')).toBeVisible({ timeout: 45_000 });
       ended = true;
@@ -167,7 +167,7 @@ for (const scheme of ['light', 'dark'] as const) {
       const other = await context.newPage();
       for (const tab of [page, other]) {
         await mockApi(tab, { signedIn: true });
-        await tab.route('**/api/v1/auth/logout', (route) => route.fulfill(json(200, null)));
+        await tab.route('**/api/v1/auth/logout', (route) => route.fulfill(bare(200)));
         await tab.goto('/account');
         await expect(tab.getByText('patient@example.test (verified)')).toBeVisible({ timeout: 45_000 });
       }
@@ -176,7 +176,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(other.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
     });
 
-    const second = { id: 'u2', email: 'second@example.test', email_verified: true, mobile_masked: null, roles: ['PATIENT'], profile: null };
+    const second = anAccount({ id: 'u2', email: 'second@example.test', profile: null });
     const patient = (tab: Page) => tab.getByText('patient@example.test (verified)');
 
     test('a session that ran out, noticed in one tab, covers the other even without an answer', async ({ page, context }) => {
@@ -185,8 +185,8 @@ for (const scheme of ['light', 'dark'] as const) {
       let down = false;
       await mockApi(page, { signedIn: true });
       await mockApi(other, { signedIn: true });
-      await page.route('**/api/v1/auth/me', (route) => (down ? route.fulfill(json(500, null)) : route.fallback()));
-      await other.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(json(401, null)) : route.fallback()));
+      await page.route('**/api/v1/auth/me', (route) => (down ? route.fulfill(bare(500)) : route.fallback()));
+      await other.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(bare(401)) : route.fallback()));
       for (const tab of [page, other]) {
         await tab.goto('/account');
         await expect(patient(tab)).toBeVisible({ timeout: 45_000 });
@@ -207,12 +207,12 @@ for (const scheme of ['light', 'dark'] as const) {
       const other = await context.newPage();
       let answer: 'first' | 'down' | 'second' = 'first';
       await mockApi(page, { signedIn: true });
-      await page.route('**/api/v1/auth/me', (route) => (answer === 'first' ? route.fallback() : route.fulfill(answer === 'down' ? json(500, null) : json(200, second))));
+      await page.route('**/api/v1/auth/me', (route) => (answer === 'first' ? route.fallback() : route.fulfill(answer === 'down' ? bare(500) : ok<Data<'/auth/me'>>(second))));
       await page.goto('/account');
       await expect(patient(page)).toBeVisible({ timeout: 45_000 });
 
       await mockApi(other, { signedIn: false });
-      await other.route('**/api/v1/auth/login', (route) => route.fulfill(json(200, { user: second, device_id: 'd2', mfa: { setup_required: false } })));
+      await other.route('**/api/v1/auth/login', (route) => route.fulfill(ok<SignedIn>({ user: second, device_id: 'd2', mfa: { setup_required: false, setup_url: null } })));
       await other.goto('/sign-in');
       await other.getByLabel('Email or mobile number', { exact: true }).fill('second@example.test', { timeout: 45_000 });
       await other.getByLabel('Password', { exact: true }).fill('correct-horse-1');
@@ -234,7 +234,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.addInitScript(() => delete (window as { BroadcastChannel?: unknown }).BroadcastChannel);
       await mockApi(page, { signedIn: true });
       let down = false;
-      await page.route('**/api/v1/auth/me', (route) => (down ? route.fulfill(json(500, null)) : route.fallback()));
+      await page.route('**/api/v1/auth/me', (route) => (down ? route.fulfill(bare(500)) : route.fallback()));
       await page.goto('/account');
       await expect(page.getByText('patient@example.test (verified)')).toBeVisible({ timeout: 45_000 });
       down = true;
@@ -253,7 +253,7 @@ for (const scheme of ['light', 'dark'] as const) {
     test('another account in this browser replaces everything the tab held', async ({ page }) => {
       await mockApi(page, { signedIn: true });
       let other = false;
-      await page.route('**/api/v1/auth/me', (route) => (other ? route.fulfill(json(200, { id: 'u2', email: 'second@example.test', email_verified: true, mobile_masked: null, roles: ['PATIENT'], profile: null })) : route.fallback()));
+      await page.route('**/api/v1/auth/me', (route) => (other ? route.fulfill(ok<Data<'/auth/me'>>(anAccount({ id: 'u2', email: 'second@example.test', profile: null }))) : route.fallback()));
       await page.goto('/account');
       await expect(page.getByText('patient@example.test (verified)')).toBeVisible({ timeout: 45_000 });
       other = true;
@@ -268,8 +268,8 @@ for (const scheme of ['light', 'dark'] as const) {
       let down = false;
       await mockApi(page, { signedIn: true });
       await mockApi(other, { signedIn: true });
-      await page.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(json(401, null)) : route.fallback()));
-      await other.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(json(401, null)) : down ? route.fulfill(json(500, null)) : route.fallback()));
+      await page.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(bare(401)) : route.fallback()));
+      await other.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(bare(401)) : down ? route.fulfill(bare(500)) : route.fallback()));
       await page.goto('/account');
       await expect(patient(page)).toBeVisible({ timeout: 45_000 });
       down = true;
@@ -293,7 +293,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.clock.install();
       await mockApi(page, { signedIn: true });
       let down = false;
-      await page.route('**/api/v1/auth/me', (route) => (down ? route.fulfill(json(500, null)) : route.fallback()));
+      await page.route('**/api/v1/auth/me', (route) => (down ? route.fulfill(bare(500)) : route.fallback()));
       await page.goto('/account');
       await expect(patient(page)).toBeVisible({ timeout: 45_000 });
       down = true;
@@ -335,7 +335,7 @@ for (const scheme of ['light', 'dark'] as const) {
     test('an account refused while the tab is open is covered and told so (review-6m5d s-2, n-3)', async ({ page }) => {
       await mockApi(page, { signedIn: true });
       let refused = false;
-      await page.route('**/api/v1/auth/me', (route) => (refused ? route.fulfill(json(403, null)) : route.fallback()));
+      await page.route('**/api/v1/auth/me', (route) => (refused ? route.fulfill(bare(403)) : route.fallback()));
       await page.goto('/account');
       await expect(patient(page)).toBeVisible({ timeout: 45_000 });
       refused = true;
@@ -355,7 +355,7 @@ for (const scheme of ['light', 'dark'] as const) {
         if (!slow) return route.fallback();
         slow = false;
         await held;
-        return route.fulfill(json(401, null));
+        return route.fulfill(bare(401));
       });
       await page.goto('/account');
       await expect(patient(page)).toBeVisible({ timeout: 45_000 });
@@ -377,7 +377,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.goto('/family/new');
       await page.getByLabel('First name', { exact: true }).fill('Lia', { timeout: 45_000 });
       await mockApi(other, { signedIn: false });
-      await other.route('**/api/v1/auth/login', (route) => route.fulfill(json(200, { user: { id: 'u1', email: 'patient@example.test' }, device_id: 'd2', mfa: { setup_required: false } })));
+      await other.route('**/api/v1/auth/login', (route) => route.fulfill(ok<SignedIn>({ user: anAccount(), device_id: 'd2', mfa: { setup_required: false, setup_url: null } })));
       await other.goto('/sign-in');
       await other.getByLabel('Email or mobile number', { exact: true }).fill('patient@example.test', { timeout: 45_000 });
       await other.getByLabel('Password', { exact: true }).fill('correct-horse-1');
@@ -418,7 +418,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
     test('a save already pressed is not sent once another window says the account changed (review-6m8 M-1)', async ({ page }) => {
       const save = await pressSave(page);
-      await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(500, null)));
+      await page.route('**/api/v1/auth/me', (route) => route.fulfill(bare(500)));
       await news(page);
       await expect(page.getByText('We could not check your sign-in. You may still be signed in.')).toBeVisible();
       save.release();
@@ -440,7 +440,7 @@ for (const scheme of ['light', 'dark'] as const) {
     test('a tab that starts signed out tells the others to ask who is signed in (review-6m5d n-5)', async ({ page, context }) => {
       await mockApi(page, { signedIn: true });
       let ended = false;
-      await page.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(json(401, null)) : route.fallback()));
+      await page.route('**/api/v1/auth/me', (route) => (ended ? route.fulfill(bare(401)) : route.fallback()));
       await page.goto('/account');
       await expect(patient(page)).toBeVisible({ timeout: 45_000 });
       ended = true;
