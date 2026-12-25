@@ -5,7 +5,7 @@ import { StyleSheet, Text } from 'react-native';
 import { Button, Card, ChoiceGroup, Notice, Screen, StateView } from '@/components/ui';
 import { fetchVisits, visitKeys, type VisitPageParam, type VisitView } from '@/features/appointments/api';
 import { placeName, statusLabel, when } from '@/features/appointments/copy';
-import { moneyLines, stateText } from '@/features/appointments/money';
+import { moneyLines, stateText, waivedText } from '@/features/appointments/money';
 import { useNow } from '@/features/appointments/useNow';
 import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
@@ -53,6 +53,7 @@ export default function Visits() {
           <Text style={styles.body}>{`${v.doctor.display_name} · ${v.service.name}`}</Text>
           <Text style={styles.body}>{placeName(v.location)}</Text>
           {stateText(v, now) ? <Text style={styles.body}>{stateText(v, now)}</Text> : null}
+          {waivedText(v) ? <Text style={styles.body}>{waivedText(v)}</Text> : null}
           {moneyLines(v).map((line) => <Text key={line.label} style={styles.body}>{`${line.label}: ${line.value}`}</Text>)}
           <Text style={styles.meta}>{`For ${v.patient.first_name} ${v.patient.last_name} · Reference ${v.reference_code}`}</Text>
           <Button label="View visit" accessibilityLabel={`View visit ${v.reference_code}`} variant="secondary" onPress={() => router.push({ pathname: '/appointments/[id]', params: { id: v.id } })} />

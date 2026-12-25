@@ -5,7 +5,7 @@ import { Fact } from '@/features/appointments/Fact';
 import { fee as peso } from '@/features/appointments/copy';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
-import { APPROVAL_NOTE, byHand, cancellationText, chosenOption, followUpText, optionLabel, PAYMENT_CONFIRMS, type Choice, type Terms } from './terms';
+import { APPROVAL_NOTE, byHand, cancellationBeforeApproval, cancellationText, chosenOption, followUpText, optionLabel, PAID_THEN_APPROVED, paidThenApproved, PAYMENT_CONFIRMS, type Choice, type Terms } from './terms';
 
 interface Props {
   terms: Terms;
@@ -24,6 +24,7 @@ export function TermsSection({ terms, choice, onChoice, locked, error, now }: Pr
   const option = chosenOption(terms, choice);
   const followUp = followUpText(terms);
   const reservation = terms.reservation_fee.amount > 0;
+  const thenApproved = paidThenApproved(terms, option);
   return (
     <>
       {followUp ? <Notice tone="info" message={followUp} /> : null}
@@ -46,10 +47,10 @@ export function TermsSection({ terms, choice, onChoice, locked, error, now }: Pr
           {option!.at_clinic_due.amount > 0 ? <Fact label="You pay at the clinic" value={peso(option!.at_clinic_due)} /> : null}
         </>
       ) : null}
-      {byHand(terms, option) ? <Notice tone="warning" message={APPROVAL_NOTE} /> : null}
+      {byHand(terms, option) ? <Notice tone="warning" message={thenApproved ? PAID_THEN_APPROVED : APPROVAL_NOTE} /> : null}
       {option?.choice === 'CLINIC' && option.at_clinic_due.amount > 0 && !byHand(terms, option) ? <Notice tone="info" message="You pay at the clinic. You do not pay anything online." /> : null}
-      {options.length ? <Text style={styles.body}>{cancellationText(terms, option, now)}</Text> : null}
-      {option && option.choice !== 'CLINIC' ? <Notice tone="warning" message={PAYMENT_CONFIRMS} /> : null}
+      {options.length ? <Text style={styles.body}>{thenApproved ? cancellationBeforeApproval(terms, option, now) : cancellationText(terms, option, now)}</Text> : null}
+      {option && option.choice !== 'CLINIC' && !thenApproved ? <Notice tone="warning" message={PAYMENT_CONFIRMS} /> : null}
     </>
   );
 }

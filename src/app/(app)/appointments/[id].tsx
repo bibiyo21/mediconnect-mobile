@@ -9,12 +9,14 @@ import { CheckInCard } from '@/features/appointments/CheckInCard';
 import { fee, payerName, placeName, PROPOSAL_CHANGED, PROPOSAL_CLOSED, statusLabel, when } from '@/features/appointments/copy';
 import { CoveragePanel } from '@/features/appointments/CoveragePanel';
 import { Fact } from '@/features/appointments/Fact';
-import { moneyLines, stateText } from '@/features/appointments/money';
+import { moneyLines, stateText, waivedText } from '@/features/appointments/money';
 import { MovePanel } from '@/features/appointments/MovePanel';
 import { useNow } from '@/features/appointments/useNow';
 import type { ActionName, Note } from '@/features/appointments/Outcome';
 import { ProposalPanel } from '@/features/appointments/ProposalPanel';
+import { PAY_GONE_BY_HAND, useByHand } from '@/features/booking/byHand';
 import { reservedText } from '@/features/booking/flow';
+import type { Payment } from '@/features/payments/api';
 import { PaymentPanel } from '@/features/payments/PaymentPanel';
 import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
@@ -38,6 +40,9 @@ export default function Visit() {
   // One action at a time: cancel, move, or the answer to one proposal.
   const [active, setActive] = useState<string | null>(null);
   const [underReview, setUnderReview] = useState(false);
+  // The payment's refund record, for what an ended request says about the money.
+  const [refund, setRefund] = useState<Payment['refund']>(null);
+  const byHand = useByHand(id);
   const { refetch } = visit;
   useRefetchOnFocus(refetch);
   const queryClient = useQueryClient();
@@ -64,7 +69,9 @@ export default function Visit() {
   }
 
   const v = visit.data;
-  const waiting = stateText(v, now);
+  const waiting = stateText(v, now, refund);
+  // The server withdrew payment while the time is still reserved, at a clinic known to approve by hand.
+  const payGone = byHand && !v.allowed_actions.includes('pay') && v.hold_expires_at !== null && Date.parse(v.hold_expires_at) > serverNow(v.skew);
   // Not refetch(): the query library holds a read while the phone is offline, so a write waiting on it would be sent on
   // reconnect, long after the press. This read fails at once.
   const reload = async (): Promise<AppointmentDetail | undefined> => {
@@ -113,10 +120,11 @@ export default function Visit() {
         </>
       ) : null}
       {v.status === 'PENDING_PAYMENT' && !underReview ? (
-        <Notice tone="warning" message={`This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '', serverNow(v.skew))} ${v.allowed_actions.includes('pay') ? 'Pay below, or contact the clinic.' : 'Contact the clinic.'}`} />
+        <Notice tone="warning" message={payGone ? PAY_GONE_BY_HAND : `This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '', serverNow(v.skew))} ${v.allowed_actions.includes('pay') ? 'Pay below, or contact the clinic.' : 'Contact the clinic.'}`} />
       ) : null}
       {waiting ? <Notice tone={v.status === 'PENDING_CONFIRMATION' ? 'warning' : 'info'} message={waiting} /> : null}
       {waiting && v.status !== 'PENDING_CONFIRMATION' ? <Button label="Book another time" variant="secondary" onPress={() => router.push({ pathname: '/directory/book/[doctorId]', params: { doctorId: v.doctor.id } })} /> : null}
+      {waivedText(v) ? <Notice tone="info" message={waivedText(v)!} /> : null}
       {v.needs_rescheduling ? (
         <Notice tone="warning" message={`The clinic changed its schedule and this visit needs a new time. ${v.reschedule_proposal ? 'See the proposed time below.' : v.allowed_actions.includes('reschedule') ? 'Move it below, or contact the clinic.' : 'Contact the clinic.'}`} />
       ) : null}
@@ -133,7 +141,7 @@ export default function Visit() {
         <Fact label="Fee" value={fee(v.fee)} />
         {moneyLines(v).map((line) => <Fact key={line.label} label={line.label} value={line.value} />)}
       </Card>
-      {v.payer_type === 'SELF_PAY' && v.fee.amount > 0 ? <PaymentPanel key={v.id} visit={v} offline={offline} reload={reload} blocked={active !== null} onReview={setUnderReview} /> : null}
+      {v.payer_type === 'SELF_PAY' && v.fee.amount > 0 ? <PaymentPanel key={v.id} visit={v} offline={offline} reload={reload} blocked={active !== null} onReview={setUnderReview} onRefund={setRefund} /> : null}
       <CheckInCard visit={v} offline={offline} onRefresh={reload} />
       {v.coverage ? <CoveragePanel key={`${v.coverage.id}:${v.starts_at}`} visit={v} coverage={v.coverage} offline={offline} onChanged={reload} /> : null}
       <MovePanel {...panel('move')} />

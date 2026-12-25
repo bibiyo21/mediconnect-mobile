@@ -382,3 +382,37 @@ it('names every money line and way to pay that changed, in the same words as the
     'Pay everything online: was ₱650.00, now ₱750.00',
   ]);
 });
+
+const byHandTerms = () => someTerms({
+  approval_mode: 'MANUAL',
+  payment_options: [
+    { choice: 'RESERVATION_FEE', online_due: php(20000), at_clinic_due: php(45000), approval_mode: 'MANUAL' },
+    { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0), approval_mode: 'MANUAL' },
+  ],
+});
+const PAY_THEN_APPROVE = 'First you pay online. Then the clinic must approve your request before your visit is confirmed. If the clinic declines or does not answer in time, all the money you paid is returned. If you do not pay in time, the time is released and you do not have a visit. Online payment is still being set up and may not work yet.';
+
+it('paid online at a clinic that approves by hand: pay first, then approval, and the money returns', async () => {
+  mocked.fetchTerms.mockResolvedValue(byHandTerms());
+  await held();
+  // Every way is online, so this is true before a way is chosen.
+  see(PAY_THEN_APPROVE);
+  see('If you cancel before the clinic answers, all the money you paid is returned. After the clinic approves: you can cancel for free until 14 January 2030, 9:00 AM (Philippine time). If you paid online, cancelling before then sends a refund request, which staff must approve. After that, no refund request is sent.');
+  notSee(PAYS);
+  notSee(/request ends and the time is released/);
+  await tap(/Pay the reservation fee:/, 'radio');
+  see(PAY_THEN_APPROVE);
+  await tap('Reserve this time');
+  expect(sent().payment_choice).toBe('RESERVATION_FEE');
+  see(/reserved.*After you pay, the clinic must still approve your request\.$/);
+  expect(client.getQueryData(['by-hand', 'ap1'])).toBe(true);
+});
+
+it('an app too old to book says so, and nothing is sent again', async () => {
+  mocked.bookAppointment.mockRejectedValueOnce(new ApiError(409, { code: 'INVALID_STATE_TRANSITION', reason_code: 'update_required' }));
+  await held();
+  await tap(/Pay the reservation fee:/, 'radio');
+  await tap('Reserve this time');
+  see('This version of the app is too old to book here, so nothing was booked. Update the app, then try again.');
+  expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
+});

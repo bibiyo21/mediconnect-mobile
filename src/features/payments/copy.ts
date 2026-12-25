@@ -30,6 +30,7 @@ export const PAY_REFUSALS: Record<string, string> = {
   payment_under_review: 'A payment for this visit is being checked by our finance team. Please do not pay again.',
   hold_expired: 'The reserved time has ended, so it can no longer be paid for. Book again.',
   not_awaiting_payment: 'This visit is no longer waiting for payment.',
+  approval_time_passed: 'It is too late for the clinic to answer before this visit, so it can no longer be paid for. Book another time.',
 };
 
 export const CANCEL_UNKNOWN = 'We do not know whether the payment was cancelled. Check its status before doing anything else.';
@@ -82,5 +83,6 @@ export function outcome(p: Payment): { tone: 'error' | 'success' | 'info'; text:
   if (p.appointment_status === 'CONFIRMED') return { tone: 'success', text: `${received} Your visit is confirmed.` };
   if (p.appointment_status === 'CANCELLED') return { tone: 'info', text: `${received} The visit is cancelled. Contact the clinic about a refund.` };
   if (unpaid || p.appointment_status === 'EXPIRED') return { tone: 'error', text: `${received} The visit is not confirmed. Contact the clinic.` };
-  return { tone: 'success', text: received };
+  // Money received is not a confirmed visit.
+  return { tone: p.appointment_status === 'PENDING_CONFIRMATION' ? 'info' : 'success', text: received };
 }

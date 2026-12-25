@@ -6,7 +6,9 @@ import { useEffect } from 'react';
 import { AppState, Platform, StyleSheet, Text } from 'react-native';
 import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
 import { fetchVisit, visitKeys } from '@/features/appointments/api';
-import { STATUS_LABELS, when } from '@/features/appointments/copy';
+import { statusLabel, when } from '@/features/appointments/copy';
+import { stateText, waivedText } from '@/features/appointments/money';
+import { useNow } from '@/features/appointments/useNow';
 import { fetchLatestPayment, type Payment } from '@/features/payments/api';
 import { isOpen, outcome } from '@/features/payments/copy';
 import { useOffline } from '@/features/presence/hooks';
@@ -74,12 +76,20 @@ function Latest({ payment }: { payment: Payment }) {
   const id = payment.payable_id;
   const visit = useQuery({ queryKey: visitKeys.one(id), queryFn: () => fetchVisit(id) });
   const { tone, text } = outcome(payment);
+  // The visit's own words only where its read agrees with the payment's; an older read says nothing.
+  const same = visit.data?.status === payment.appointment_status ? visit.data : undefined;
+  const ended = { status: payment.appointment_status, expiry_reason: payment.expiry_reason };
+  const now = useNow([same?.confirm_by], same?.skew);
+  const state = same ? stateText(same, now, payment.refund) : null;
+  const waived = same ? waivedText(same) : null;
   return (
     <Card title={visit.data ? when(visit.data.starts_at) : 'Your latest payment'}>
       {visit.data ? <Text style={styles.body}>{`${visit.data.doctor.display_name} · ${visit.data.service.name}`}</Text> : null}
       {visit.isError ? <Text style={styles.meta}>We could not load the visit details just now.</Text> : null}
+      {state ? <Notice tone={payment.appointment_status === 'PENDING_CONFIRMATION' ? 'warning' : 'info'} message={state} /> : null}
+      {waived ? <Notice tone="info" message={waived} /> : null}
       <Notice tone={tone} message={isOpen(payment) && !payment.under_review ? `${text} If you have paid, do not pay again.` : text} />
-      <Text style={styles.meta}>{`Visit: ${STATUS_LABELS[payment.appointment_status]}`}</Text>
+      <Text style={styles.meta}>{`Visit: ${statusLabel(same ?? ended)}`}</Text>
       {payment.can_start_payment ? <Text style={styles.body}>You can start a new payment from this visit, while the time is still reserved.</Text> : null}
       <Button label="Open this visit" variant="secondary" onPress={() => router.push({ pathname: '/appointments/[id]', params: { id } })} />
     </Card>

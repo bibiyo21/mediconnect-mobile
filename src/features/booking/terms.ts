@@ -25,6 +25,8 @@ export async function fetchTerms(reservationId: string, payer: Terms['payer_type
 }
 
 export const TERMS_CHANGED = 'The price or rules changed, so nothing was booked. Check the changes, then try again.';
+export const UPDATE_REQUIRED = 'This version of the app is too old to book here, so nothing was booked. Update the app, then try again.';
+export const PAID_THEN_APPROVED = 'First you pay online. Then the clinic must approve your request before your visit is confirmed. If the clinic declines or does not answer in time, all the money you paid is returned. If you do not pay in time, the time is released and you do not have a visit. Online payment is still being set up and may not work yet.';
 export const CHOOSE_PAYMENT = 'Choose how to pay.';
 export const APPROVAL_NOTE = 'The clinic must approve your request before your visit is confirmed. If it does not answer in time, the request ends and the time is released.';
 /** The last sentence stays until a payment provider is connected. */
@@ -36,6 +38,12 @@ export const chosenOption = (terms: Terms, choice: Choice | null): PaymentOption
 
 /** `approval_mode` on the CLINIC choice may differ from the booking's. */
 export const byHand = (terms: Terms, option: PaymentOption | undefined) => (option?.approval_mode ?? terms.approval_mode) === 'MANUAL';
+
+/** Paid online first, then the clinic approves. Before a choice: only where that is true of every way offered. */
+export function paidThenApproved(terms: Terms, option: PaymentOption | undefined): boolean {
+  const ways = option ? [option] : terms.payment_options;
+  return ways.length > 0 && ways.every((o) => o.choice !== 'CLINIC' && byHand(terms, o));
+}
 
 export function optionLabel({ choice, online_due, at_clinic_due }: PaymentOption): string {
   if (choice === 'CLINIC') return `Pay at the clinic: nothing now, ${peso(at_clinic_due)} at the clinic`;
@@ -59,6 +67,12 @@ export function cancellationText(terms: Terms, option: PaymentOption | undefined
   return Date.parse(until) > now
     ? `You can cancel for free until ${when(until)}. If you paid online, cancelling before then sends a refund request, which staff must approve. After that, no refund request is sent.`
     : `Free cancellation for this time ended on ${when(until)}. If you cancel, no refund request is sent.`;
+}
+
+/** The cancellation rule where the payment comes before the clinic's approval. */
+export function cancellationBeforeApproval(terms: Terms, option: PaymentOption | undefined, now: number): string {
+  const after = cancellationText(terms, option, now);
+  return `If you cancel before the clinic answers, all the money you paid is returned. After the clinic approves: ${after.charAt(0).toLowerCase()}${after.slice(1)}`;
 }
 
 const NAMES: Record<Choice, string> = { CLINIC: 'Paying at the clinic', RESERVATION_FEE: 'Paying the reservation fee online', FULL_ONLINE: 'Paying all online' };

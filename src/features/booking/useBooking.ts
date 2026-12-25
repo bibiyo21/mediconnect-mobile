@@ -13,7 +13,7 @@ import { IntentKeys } from '@/features/walkins/idempotency';
 import { userMessage } from '@/lib/errors';
 import { bookAppointment, holdSlot, releaseHold, type Appointment, type BookBody, type Hold } from './api';
 import { CHECK_FIRST, HOLD_ENDED, inDoubt, keepsKey, refusalText, UNKNOWN_HOLD } from './flow';
-import { TERMS_CHANGED } from './terms';
+import { TERMS_CHANGED, UPDATE_REQUIRED } from './terms';
 
 export type Held = Hold & {
   /** Server clock minus device clock, in milliseconds. */
@@ -109,7 +109,7 @@ export function useBooking(refetchTimes: () => unknown) {
    * `leaving`: the hold turned out to be booked already, so the same request is sent again only to show that booking.
    * `termsChanged`: nothing was booked because the accepted terms are no longer in force.
    */
-  const book = async (next: BookBody, button: string, { leaving = false, termsChanged }: { leaving?: boolean; termsChanged?: () => void } = {}) => {
+  const book = async (next: BookBody, button: string, { leaving = false, termsChanged, onBooked }: { leaving?: boolean; termsChanged?: () => void; onBooked?: (made: Appointment) => void } = {}) => {
     if (inFlight.current) return;
     inFlight.current = true;
     const body = bookUnknown && sent.current ? sent.current : next;
@@ -122,6 +122,7 @@ export function useBooking(refetchTimes: () => unknown) {
       const made = await bookAppointment(body, keys.keyFor(intent));
       keys.settle(intent, false);
       if (leaving) say({ tone: 'info', text: 'Your earlier request had booked this visit, so the time was not released. To give it up, cancel it in My visits.', visits: true });
+      onBooked?.(made);
       setBooked(made);
       void queryClient.invalidateQueries({ queryKey: visitKeys.all });
     } catch (error) {
@@ -130,6 +131,9 @@ export function useBooking(refetchTimes: () => unknown) {
         setBookUnknown(false);
         fail(TERMS_CHANGED);
         termsChanged?.();
+      } else if (error instanceof ApiError && error.reasonCode === 'update_required') {
+        setBookUnknown(false);
+        fail(UPDATE_REQUIRED);
       } else if (error instanceof ApiError && (error.code === 'SLOT_UNAVAILABLE' || error.status === 404)) {
         const why = error.status === 404 ? HOLD_ENDED : error.message;
         const check = bookUnknown || why.includes('already used');

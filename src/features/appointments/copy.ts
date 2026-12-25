@@ -3,7 +3,7 @@ import { formatManilaTime } from '@/features/scheduling/format';
 import { formatManilaDate } from '@/lib/dates';
 import { centavosToPesos } from '@/lib/money';
 import type { Appointment, AppointmentDetail } from './api';
-import { paysAtClinic, unanswered } from './money';
+import { ending, paysAtClinic } from './money';
 
 export type Coverage = NonNullable<AppointmentDetail['coverage']>;
 export type CancellationPreview = NonNullable<AppointmentDetail['cancellation_preview']>;
@@ -21,11 +21,8 @@ export const STATUS_LABELS: Record<Appointment['status'], string> = {
   INTERRUPTED: 'Interrupted',
 };
 
-/** A request the clinic turned down or never answered says so; only a single read has the history for the second. */
-export function statusLabel(visit: Pick<Appointment, 'status' | 'cancellation_reason'> & { history?: AppointmentDetail['history'] }): string {
-  if (visit.status === 'CANCELLED' && visit.cancellation_reason === 'BOOKING_DECLINED') return 'Declined by the clinic';
-  return unanswered(visit) ? 'Not answered in time' : STATUS_LABELS[visit.status];
-}
+/** A request that ended without a visit says why. */
+export const statusLabel = (visit: Parameters<typeof ending>[0]) => ending(visit)?.label ?? STATUS_LABELS[visit.status];
 
 /** "15 January 2030, 9:00 AM (Philippine time)". */
 export const when = (iso: string) => `${formatManilaDate(iso)}, ${formatManilaTime(iso)} (Philippine time)`;
@@ -65,9 +62,13 @@ export function nextSteps(coverage: Coverage, canPay: boolean, canCancel: boolea
   return ` You can ${list}.`;
 }
 
-/** What cancelling would do about money. Worded only from `refund_request_amount`: a request staff decide, never money sent. */
-export function cancellationOutcome(preview: CancellationPreview, visitFee: { amount: number }, atClinic = false, paidOnline?: { amount: number } | null, mayHavePaid = false): string {
+/**
+ * What cancelling would do about money. Worded only from `refund_request_amount`: a request staff decide, never money sent.
+ * `waiting`: while the clinic has not answered, that amount goes back by itself.
+ */
+export function cancellationOutcome(preview: CancellationPreview, visitFee: { amount: number }, atClinic = false, paidOnline?: { amount: number } | null, mayHavePaid = false, waiting = false): string {
   if (preview.refund_request_amount) {
+    if (waiting) return `Cancelling returns all the money you paid: ${fee(preview.refund_request_amount)}.`;
     return `Cancelling will open a refund request for ${fee(preview.refund_request_amount)}. Staff must approve it before any money is returned.`;
   }
   if (visitFee.amount === 0) return 'This visit has no fee.';

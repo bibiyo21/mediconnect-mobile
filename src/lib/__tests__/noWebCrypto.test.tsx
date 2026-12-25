@@ -45,7 +45,7 @@ beforeEach(() => {
     if (input.method !== 'GET') sent.push({ path, key: input.headers.get('Idempotency-Key') });
     const data = path === '/availability/holds' ? { reservation_id: 'r1', expires_at: new Date(Date.now() + 600_000).toISOString() } : { id: 'x1' };
     const status = input.method === 'GET' ? 404 : 201;
-    return new Response(JSON.stringify({ success: status < 400, data }), { status, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ success: status < 400, data, code: status < 400 ? undefined : 'NOT_FOUND' }), { status, headers: { 'Content-Type': 'application/json' } });
   }) as typeof fetch;
 });
 afterEach(async () => {

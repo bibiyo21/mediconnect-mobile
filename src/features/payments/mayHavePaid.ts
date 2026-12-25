@@ -6,7 +6,7 @@ import { fetchPayment } from './api';
  */
 export async function mayHavePaid(appointmentId: string): Promise<boolean> {
   try {
-    const payment = await fetchPayment(appointmentId, true);
+    const payment = await fetchPayment(appointmentId);
     return !!payment && (payment.paid_at !== null || payment.refund !== null || payment.under_review);
   } catch {
     return true;

@@ -11,17 +11,20 @@ import { Platform } from 'react-native';
 export type Payment = components['schemas']['PaymentResource'] & { skew?: number };
 export type PaymentMethod = Payment['method'];
 
-/** The visit's current payment; null when none was ever started. `ownOnly`: only the API's own 404 says that, a proxy's throws. */
-export async function fetchPayment(appointmentId: string, ownOnly = false): Promise<Payment | null> {
+/** "No payment" is only the API's own 404: one from a proxy or firewall says nothing about money. */
+const none = (result: { response: Response; error?: unknown }) => result.response.status === 404 && (result.error as { code?: unknown } | undefined)?.code === 'NOT_FOUND';
+
+/** The visit's current payment; null when none was ever started. */
+export async function fetchPayment(appointmentId: string): Promise<Payment | null> {
   const result = await api.GET('/appointments/{id}/payment', { params: { path: { id: appointmentId } } });
-  if (result.response.status === 404 && (!ownOnly || (result.error as { code?: unknown } | undefined)?.code === 'NOT_FOUND')) return null;
+  if (none(result)) return null;
   return { ...take<Payment>(result), skew: clockSkew(result.response.headers?.get('date'), Date.now()) };
 }
 
 /** The payment started last for this person's visits or their dependants' (the return page, when the app lost track of it); null when none. */
 export async function fetchLatestPayment(): Promise<Payment | null> {
   const result = await api.GET('/payments/latest');
-  if (result.response.status === 404) return null;
+  if (none(result)) return null;
   return take<Payment>(result);
 }
 

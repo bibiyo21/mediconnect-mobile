@@ -102,8 +102,12 @@ interface RequestProps {
   onResult: (result: Result) => void;
 }
 
+/** Only what the server shows this person: without the right to see payments the amount is null. */
+const paidOnline = (visit: Appointment) => (visit.paid_online?.amount ?? 0) > 0;
+
 function Request({ visit: a, offline, open, onOpen, onResult }: RequestProps) {
   const styles = useThemedStyles(createStyles);
+  const paid = paidOnline(a);
   return (
     <View style={styles.item}>
       <View accessible style={styles.text}>
@@ -112,6 +116,7 @@ function Request({ visit: a, offline, open, onOpen, onResult }: RequestProps) {
         <Text style={styles.meta}>{`${placeName(a.location)} · Reference ${a.reference_code}`}</Text>
         {a.confirm_by ? <Text style={styles.body}>{`Answer by ${when(a.confirm_by)}`}</Text> : null}
         {moneyLines(a).map((line) => <Text key={line.label} style={styles.meta}>{`${line.label}: ${line.value}`}</Text>)}
+        {paid ? <Text style={styles.body}>The patient has paid online. If you decline or do not answer in time, all the money they paid is returned.</Text> : null}
       </View>
       {open ? (
         <Answers visit={a} offline={offline} onClose={() => onOpen(false)} onResult={onResult} />
@@ -188,7 +193,7 @@ function Answers({ visit, offline, onClose, onResult }: { visit: Appointment; of
       <Outcome note={error} />
       {confirming && may('decline') ? (
         <>
-          <Notice tone="warning" message="Decline this request? The time is released and the patient is told. This cannot be undone." />
+          <Notice tone="warning" message={`Decline this request? The time is released${paidOnline(visit) ? ', all the money the patient paid online is returned,' : ''} and the patient is told. This cannot be undone.`} />
           <Button label="Yes, decline it" variant="danger" loading={busy === 'decline'} disabled={offline || busy !== null} onPress={() => answer('decline')} />
           {unknown ? null : <Button label="Go back" variant="secondary" disabled={busy !== null} onPress={() => setConfirming(false)} />}
         </>

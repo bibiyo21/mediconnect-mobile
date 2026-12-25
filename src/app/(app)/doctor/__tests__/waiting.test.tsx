@@ -158,3 +158,21 @@ it('says so when the open request leaves the list after an unanswered press', as
   await tap('Approve');
   await screen.findByText(/The request you had open is no longer waiting/);
 });
+
+it('a paid request says so, and that declining or not answering returns all the money', async () => {
+  const paid = { ...waiting, due_at_clinic: { amount: 45000, currency: 'PHP' }, paid_online: { amount: 20000, currency: 'PHP' } };
+  mocked.fetchWaiting.mockResolvedValue({ items: [paid], next: null });
+  mocked.fetchVisit.mockResolvedValue({ ...paid, allowed_actions: ['approve', 'decline'] });
+  await show();
+  see('Paid online: ₱200.00');
+  see('The patient has paid online. If you decline or do not answer in time, all the money they paid is returned.');
+  await open();
+  await tap('Decline');
+  see('Decline this request? The time is released, all the money the patient paid online is returned, and the patient is told. This cannot be undone.');
+});
+
+it('says nothing about a payment the server does not show', async () => {
+  mocked.fetchWaiting.mockResolvedValue({ items: [{ ...waiting, paid_online: null }], next: null });
+  await show();
+  expect(screen.queryByText(/paid online/i)).toBeNull();
+});

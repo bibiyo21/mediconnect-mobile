@@ -1,7 +1,7 @@
 /** What a start and a cancel send (6P-1). Synthetic data only. */
 import { Platform } from 'react-native';
 import { api } from '@/lib/api';
-import { cancelPayment, fetchLatestPayment, startPayment } from '../api';
+import { cancelPayment, fetchLatestPayment, fetchPayment, startPayment } from '../api';
 import { aPayment, answered } from '../../../../testing/contract';
 import type { Data } from '../../../../testing/contract';
 
@@ -25,4 +25,11 @@ it('the latest payment: 404 is "none", not an error', async () => {
   jest.mocked(api.GET).mockResolvedValueOnce({ error: { code: 'NOT_FOUND' }, response: new Response(null, { status: 404 }) } as never);
   await expect(fetchLatestPayment()).resolves.toBeNull();
   expect(jest.mocked(api.GET)).toHaveBeenLastCalledWith('/payments/latest');
+});
+
+it('a 404 that is not the API’s own is not "no payment"', async () => {
+  for (const read of [() => fetchPayment('ap1'), () => fetchLatestPayment()]) {
+    jest.mocked(api.GET).mockResolvedValueOnce({ error: '<html>', response: new Response(null, { status: 404 }) } as never);
+    await expect(read()).rejects.toMatchObject({ status: 404 });
+  }
 });

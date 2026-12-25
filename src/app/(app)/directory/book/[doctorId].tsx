@@ -9,6 +9,7 @@ import { Fact } from '@/features/appointments/Fact';
 import { moneyLines, paysAtClinic, stateText } from '@/features/appointments/money';
 import { useNow } from '@/features/appointments/useNow';
 import type { Appointment } from '@/features/booking/api';
+import { AFTER_PAYING, rememberByHand, useByHand } from '@/features/booking/byHand';
 import { countdownText, COVERAGE_PENDING, PAYMENT_NEEDED, reservedText, secondsLeft, stillAhead } from '@/features/booking/flow';
 import { PayerChoice, type Payer } from '@/features/booking/PayerChoice';
 import { byHand, CHOOSE_PAYMENT, chosenOption, fetchTerms, PAYMENT_CONFIRMS, termChanges, termsKey, type Choice, type Terms } from '@/features/booking/terms';
@@ -291,7 +292,12 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
   const press = () => {
     if (asks && !option && !flow.bookUnknown) return setChoiceError(CHOOSE_PAYMENT);
     setChoiceError('');
+    // The booking's answer does not say that the clinic approves; the terms just accepted do.
+    const approvedByHand = !!terms && !hmo && byHand(terms, option);
     void flow.book(body, button, {
+      onBooked: (made) => {
+        if (approvedByHand) rememberByHand(queryClient, made.id);
+      },
       termsChanged: () => {
         setWas(terms ?? null);
         setChoice(null);
@@ -396,13 +402,14 @@ function Result({ booked, skew, listedFee, note, onBack }: { booked: Appointment
   const confirmed = booked.status === 'CONFIRMED';
   const unpaid = booked.status === 'PENDING_PAYMENT';
   const waiting = booked.status === 'PENDING_CONFIRMATION';
+  const approvedByHand = useByHand(booked.id);
   const title = confirmed ? 'Appointment confirmed' : unpaid ? 'Payment needed' : waiting ? 'Waiting for the clinic' : 'Booking received';
   return (
     <Screen title={title}>
       {note ? <Notice tone="info" message={note} /> : null}
       <StepStart>
         {confirmed ? <Notice tone="success" message="Your visit is booked." /> : null}
-        {unpaid ? <Notice tone="warning" message={`${PAYMENT_NEEDED}${reservedText(booked.hold_expires_at, booked.hold_expires_at ? when(booked.hold_expires_at) : '')}`} /> : null}
+        {unpaid ? <Notice tone="warning" message={`${PAYMENT_NEEDED}${reservedText(booked.hold_expires_at, booked.hold_expires_at ? when(booked.hold_expires_at) : '')}${approvedByHand ? ` ${AFTER_PAYING}` : ''}`} /> : null}
         {confirmed && paysAtClinic(booked) ? <Notice tone="info" message="You pay at the clinic. You do not pay anything online." /> : null}
         {waiting ? <Notice tone="warning" message={`Your request was sent. ${stateText(booked, now)}`} /> : null}
         {!confirmed && !unpaid && !waiting ? <Notice tone="warning" message="This visit is not confirmed yet. Ask the clinic." /> : null}
