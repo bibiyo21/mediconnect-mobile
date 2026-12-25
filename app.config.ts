@@ -36,6 +36,7 @@ const config: ExpoConfig = {
     package: `${BUNDLE_ID}${suffix}`,
     // Least privilege: template defaults the app does not use (overlay, external storage).
     // Each permission is added with the feature that needs it (camera in Phase 8, files in Phase 9).
+    // The image picker plugin below also blocks CAMERA and RECORD_AUDIO: Phase 8 must lift that.
     blockedPermissions: [
       'android.permission.SYSTEM_ALERT_WINDOW',
       'android.permission.READ_EXTERNAL_STORAGE',
@@ -58,6 +59,11 @@ const config: ExpoConfig = {
     'expo-router',
     ['expo-splash-screen', { backgroundColor: '#1E6FD9', image: './assets/images/splash-icon.png', imageWidth: 96 }],
     'expo-secure-store',
+    // A doctor picks a photo of a licence document from the library. No camera or microphone is used.
+    [
+      'expo-image-picker',
+      { photosPermission: 'MediConnect opens the photo you choose, to send it as your licence document.', cameraPermission: false, microphonePermission: false },
+    ],
   ],
   experiments: { typedRoutes: true, reactCompiler: true },
   extra: { variant },
