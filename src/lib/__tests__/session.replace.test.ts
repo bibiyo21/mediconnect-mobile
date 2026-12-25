@@ -140,6 +140,20 @@ describe('the most recent press wins', () => {
   });
 });
 
+it('phones: a token the secure storage refuses is not kept, and the session it opened is ended (verify-signin23 N-3)', async () => {
+  const store = memoryStore();
+  store.save.mockRejectedValueOnce(new Error('keychain'));
+  const sent: string[] = [];
+  const session = new SessionManager(API, jest.fn(async (req: Request) => (sent.push(`${new URL(req.url).pathname} ${req.headers.get('Authorization')}`), json(200, {}))), store, 'token');
+
+  await expect(session.signIn(tokens('ana'))).rejects.toThrow('keychain');
+  await settle();
+
+  expect(session.getState().status).toBe('signedOut');
+  expect(await session.currentAccessToken()).toBeNull();
+  expect(sent).toEqual(['/api/v1/auth/logout Bearer ana-access']);
+});
+
 it('a failed sign-in does not stop the next one', async () => {
   const store = memoryStore();
   store.save.mockRejectedValueOnce(new Error('keychain'));

@@ -304,7 +304,14 @@ export class SessionManager {
       this.accessToken = tokens.access_token;
       this.stored = tokens.refresh_token ? { refreshToken: tokens.refresh_token, deviceId: tokens.device_id } : null;
       if (this.stored) {
-        await this.store.save(this.stored);
+        try {
+          await this.store.save(this.stored);
+        } catch (error) {
+          // The secure storage refused it: nobody is signed in, so nothing keeps the token and its session ends.
+          await this.signOut(null);
+          this.endUnused(tokens);
+          throw error;
+        }
         // Pressed again while the token was being written: it does not stay.
         if (dropped()) {
           await this.signOut(null);
