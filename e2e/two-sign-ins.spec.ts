@@ -68,6 +68,8 @@ async function lateLeaves(page: Page, how: 'password' | 'code') {
     await shown(page, /Create an account/, 'link').click();
     await expect(page.getByText(/Step 1 of 3/)).toBeVisible();
     await shown(page, /sign in/i, 'link').first().click();
+    // Create account has a field with the same label: typed too early, the text goes to the screen that is leaving.
+    await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
   }
 }
 
