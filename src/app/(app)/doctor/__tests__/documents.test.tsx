@@ -1,8 +1,8 @@
 /** Licence documents and submit for review. Synthetic data only. */
 import { ApiError } from '@mediconnect/api-client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { View } from 'react-native';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { AccessibilityInfo, Platform, View } from 'react-native';
 import { fetchCredentials, fetchDownloadUrl, removeCredential, submitForReview, uploadCredential, type Credential } from '@/features/credentials/api';
 import { clearPickedFiles, discardPicked, pickDocument, pickPhoto } from '@/features/credentials/files';
 import { fetchMyDoctorProfile } from '@/features/doctors/api';
@@ -45,6 +45,7 @@ const renderScreen = async () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  (session as { epoch: number }).epoch = 1;
   mockOffline.current = false;
   jest.mocked(fetchMyDoctorProfile).mockResolvedValue(profile());
   jest.mocked(fetchCredentials).mockResolvedValue([]);
@@ -85,7 +86,8 @@ it('shows scan and review state, expiry and the reviewer note; only a clean file
   expect(screen.getByText(/Expired on/)).toBeTruthy();
   expect(screen.getByText('Security check: waiting. This usually takes a few minutes.')).toBeTruthy();
   expect(screen.getByText('Security check: refused, malware was found. The file was deleted. Remove this entry and send a clean copy.')).toBeTruthy();
-  expect(screen.getByText('Security check: could not be completed. Remove it and send the file again.')).toBeTruthy();
+  // Accepted, so there is no Remove button to point at.
+  expect(screen.getByText('Security check: could not be completed. Send the file again.')).toBeTruthy();
   expect(screen.getAllByRole('button', { name: /^Open / })).toHaveLength(1);
   // An accepted document stays.
   expect(screen.getAllByRole('button', { name: /^Remove / })).toHaveLength(3);
@@ -298,13 +300,268 @@ it.each([
   (session as { epoch: number }).epoch = 1;
 });
 
-it('a blocked new tab is not reported as a lost connection', async () => {
-  const { openBrowserAsync } = jest.requireMock('expo-web-browser') as { openBrowserAsync: jest.Mock };
-  openBrowserAsync.mockRejectedValueOnce(new Error('blocked'));
+const browser = () => (jest.requireMock('expo-web-browser') as { openBrowserAsync: jest.Mock }).openBrowserAsync;
+const openA = async () => {
   jest.mocked(fetchCredentials).mockResolvedValue([doc('a')]);
   jest.mocked(fetchDownloadUrl).mockResolvedValue({ url: 'https://api.example.test/f', expires_at: 'x' });
   await renderScreen();
   await screen.findByText('a.pdf');
   await tap('Open PRC ID, a.pdf');
-  expect(await screen.findByText('We could not open the file. If your browser blocked a new tab, allow pop-ups and try again.')).toBeTruthy();
+};
+const on = async (os: 'ios' | 'android' | 'web', run: () => Promise<void>) => {
+  const real = Platform.OS;
+  Platform.OS = os;
+  try {
+    await run();
+  } finally {
+    await cleanup();
+    Platform.OS = real;
+  }
+};
+
+it('a file the phone cannot open says so, without talking about the connection or the browser’s tabs', async () => {
+  browser().mockRejectedValueOnce(new Error('no browser'));
+  await openA();
+  expect(await screen.findByText('We could not open the file. Try again.')).toBeTruthy();
+});
+
+it('web: a blocked pop-up cannot be noticed, so the way out is always said', async () => {
+  await on('web', async () => {
+    browser().mockResolvedValueOnce({ type: 'opened' });
+    await openA();
+    expect(await screen.findByText('If nothing opened, allow pop-ups for this site and press “Open” again.')).toBeTruthy();
+  });
+});
+
+it('says by the button that the browser may keep a copy', async () => {
+  jest.mocked(fetchCredentials).mockResolvedValue([doc('a'), doc('b', { downloadable: false })]);
+  await renderScreen();
+  await screen.findByText('a.pdf');
+  expect(screen.getAllByText('Opens in your browser, which may save a copy on this device.')).toHaveLength(1);
+});
+
+/* What can be done about a bad or a tenth document depends on the profile state. */
+const troubled = [
+  doc('bad', { scan_status: 'QUARANTINED', downloadable: false }),
+  doc('failed', { scan_status: 'SCAN_FAILED', downloadable: false }),
+  ...Array.from({ length: 8 }, (_, i) => doc(`d${i}`)),
+];
+
+it('waiting for a reviewer: no text asks to remove anything', async () => {
+  jest.mocked(fetchMyDoctorProfile).mockResolvedValue(profile({ onboarding_status: 'DOCUMENTS_SUBMITTED' }));
+  jest.mocked(fetchCredentials).mockResolvedValue(troubled);
+  await renderScreen();
+  await screen.findByText('bad.pdf');
+  expect(screen.queryByText(/Remove/)).toBeNull();
+  expect(screen.getByText('Security check: refused, malware was found. The file was deleted. Send a clean copy. This entry stays until the review is finished.')).toBeTruthy();
+  expect(screen.getByText('Security check: could not be completed. Send the file again. This entry stays until the review is finished.')).toBeTruthy();
+  expect(screen.getByText('You can keep up to 10 documents. You cannot add more until the review is finished.')).toBeTruthy();
+});
+
+it('while changes are open, a full list says to remove one', async () => {
+  jest.mocked(fetchCredentials).mockResolvedValue(troubled);
+  await renderScreen();
+  expect(await screen.findByText('You can keep up to 10 documents. Remove one first.')).toBeTruthy();
+  expect(screen.getByText('Security check: refused, malware was found. The file was deleted. Remove this entry and send a clean copy.')).toBeTruthy();
+});
+
+it('read only: the security result is given without advice that cannot be followed', async () => {
+  jest.mocked(fetchMyDoctorProfile).mockResolvedValue(profile({ onboarding_status: 'UNDER_REVIEW' }));
+  jest.mocked(fetchCredentials).mockResolvedValue(troubled.slice(0, 2));
+  await renderScreen();
+  expect(await screen.findByText('Security check: refused, malware was found. The file was deleted.')).toBeTruthy();
+  expect(screen.getByText('Security check: could not be completed.')).toBeTruthy();
+});
+
+/* iOS has no live region: results are spoken, and shown by the document they are about. */
+const spoken = () => jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+
+it('iPhone: speaks the chosen file, an upload that worked and one that was refused', async () => {
+  const say = spoken();
+  jest.mocked(uploadCredential).mockRejectedValueOnce(refusal(422, 'VALIDATION_FAILED', 'x', { file: ['Upload a PDF, JPEG or PNG file.'] })).mockResolvedValue(doc('n'));
+  await renderScreen();
+  await screen.findByText('You have not sent any document yet.');
+  await choose();
+  expect(say).toHaveBeenCalledWith('Chosen: prc.pdf');
+  await tap('Upload document');
+  await screen.findByText('Upload a PDF, JPEG or PNG file.');
+  expect(say).toHaveBeenCalledWith('Upload a PDF, JPEG or PNG file.');
+  await tap('Upload document');
+  await screen.findByText('Uploaded. It is now being checked for malware.');
+  expect(say).toHaveBeenCalledWith('Uploaded. It is now being checked for malware.');
+});
+
+it('iPhone: speaks why a picked file was refused, and the result of a submit', async () => {
+  const say = spoken();
+  jest.mocked(pickDocument).mockResolvedValue({ problem: 'This file is empty. Choose another one.' });
+  jest.mocked(submitForReview).mockResolvedValue(profile({ onboarding_status: 'DOCUMENTS_SUBMITTED' }));
+  await renderScreen();
+  await screen.findByText('You have not sent any document yet.');
+  await tap('Choose a file');
+  expect(say).toHaveBeenCalledWith('This file is empty. Choose another one.');
+  await tap('Submit for review');
+  await screen.findByText('Sent for review. You will be notified of the result.');
+  expect(say).toHaveBeenCalledWith('Sent for review. You will be notified of the result.');
+});
+
+it('a result about one document is spoken and shown by that document', async () => {
+  const say = spoken();
+  jest.mocked(fetchCredentials).mockResolvedValue([doc('a'), doc('b')]);
+  jest.mocked(fetchDownloadUrl).mockRejectedValue(refusal(404, 'NOT_FOUND', 'x'));
+  jest.mocked(removeCredential).mockRejectedValue(noAnswer());
+  await renderScreen();
+  await screen.findByText('b.pdf');
+  await tap('Open PRC ID, b.pdf');
+  await waitFor(() => expect(within(screen.getByTestId('document-b')).getByText('That document is no longer in your list.')).toBeTruthy());
+  expect(say).toHaveBeenCalledWith('That document is no longer in your list.');
+  await tap('Remove PRC ID, a.pdf');
+  await tap('Yes, remove it');
+  await waitFor(() => expect(within(screen.getByTestId('document-a')).getByText('We got no answer and the document is still in the list. Try again.')).toBeTruthy());
+  expect(say).toHaveBeenCalledWith('We got no answer and the document is still in the list. Try again.');
+});
+
+it('a removal that worked is said where the document was', async () => {
+  const say = spoken();
+  jest.mocked(fetchCredentials).mockResolvedValueOnce([doc('a'), doc('b'), doc('c')]).mockResolvedValue([doc('a'), doc('c')]);
+  jest.mocked(removeCredential).mockResolvedValue(undefined);
+  await renderScreen();
+  await screen.findByText('b.pdf');
+  await tap('Remove PRC ID, b.pdf');
+  await tap('Yes, remove it');
+  await screen.findByText('The document was removed.');
+  expect(say).toHaveBeenCalledWith('The document was removed.');
+  const order = JSON.stringify(screen.toJSON());
+  expect(order.indexOf('a.pdf')).toBeLessThan(order.indexOf('The document was removed.'));
+  expect(order.indexOf('The document was removed.')).toBeLessThan(order.indexOf('c.pdf'));
+});
+
+/* The answer's body arrives after sign-out: nothing of it may be stored (review m-3). */
+const held = <T,>() => {
+  let release!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => (release = resolve));
+  return { promise, release };
+};
+const signOutNow = async () => {
+  (session as { epoch: number }).epoch = 2;
+  await cleanup();
+  client.clear();
+};
+const nothingStored = () => {
+  expect(client.getQueryData(['doctor-credentials'])).toBeUndefined();
+  expect(client.getQueryData(['doctor-profile'])).toBeUndefined();
+  (session as { epoch: number }).epoch = 1;
+};
+
+it('m-3: the list read before a resend is not stored after sign-out', async () => {
+  const list = held<Credential[]>();
+  jest.mocked(uploadCredential).mockRejectedValue(noAnswer());
+  jest.mocked(fetchCredentials).mockResolvedValueOnce([]).mockRejectedValueOnce(noAnswer()).mockReturnValue(list.promise);
+  await renderScreen();
+  await screen.findByText('You have not sent any document yet.');
+  await choose();
+  await tap('Upload document');
+  await screen.findByText(/We got no answer/);
+  await tap('Upload document');
+  await signOutNow();
+  await act(async () => list.release([doc('n')]));
+  nothingStored();
+});
+
+it('m-3: the list read after a removal without an answer is not stored after sign-out', async () => {
+  const list = held<Credential[]>();
+  jest.mocked(fetchCredentials).mockResolvedValueOnce([doc('a')]).mockReturnValue(list.promise);
+  jest.mocked(removeCredential).mockRejectedValue(noAnswer());
+  await renderScreen();
+  await screen.findByText('a.pdf');
+  await tap('Remove PRC ID, a.pdf');
+  await tap('Yes, remove it');
+  await signOutNow();
+  await act(async () => list.release([]));
+  nothingStored();
+});
+
+it('m-3: the profile read after a refused submit is not stored after sign-out', async () => {
+  const read = held<ReturnType<typeof profile>>();
+  jest.mocked(submitForReview).mockRejectedValue(refusal(422, 'VALIDATION_FAILED', 'x'));
+  jest.mocked(fetchMyDoctorProfile).mockResolvedValueOnce(profile()).mockReturnValue(read.promise);
+  await renderScreen();
+  await screen.findByRole('button', { name: 'Submit for review' });
+  await tap('Submit for review');
+  await signOutNow();
+  await act(async () => read.release(profile()));
+  nothingStored();
+});
+
+it('m-3: the submit’s own answer is not stored after sign-out', async () => {
+  const answer = held<ReturnType<typeof profile>>();
+  jest.mocked(submitForReview).mockReturnValue(answer.promise);
+  await renderScreen();
+  await screen.findByRole('button', { name: 'Submit for review' });
+  await tap('Submit for review');
+  await signOutNow();
+  await act(async () => answer.release(profile({ onboarding_status: 'DOCUMENTS_SUBMITTED' })));
+  nothingStored();
+});
+
+/* The profile moved on elsewhere: the old buttons go without leaving the screen. */
+it.each(['remove', 'add'])('a 409 on %s reads the profile again', async (what) => {
+  const locked = refusal(409, 'INVALID_STATE_TRANSITION', 'Documents cannot be changed while your profile is under review or after it was verified.');
+  jest.mocked(fetchMyDoctorProfile).mockResolvedValueOnce(profile()).mockResolvedValue(profile({ onboarding_status: 'UNDER_REVIEW' }));
+  jest.mocked(fetchCredentials).mockResolvedValue([doc('a')]);
+  jest.mocked(removeCredential).mockRejectedValue(locked);
+  jest.mocked(uploadCredential).mockRejectedValue(locked);
+  await renderScreen();
+  await screen.findByText('a.pdf');
+  if (what === 'remove') {
+    await tap('Remove PRC ID, a.pdf');
+    await tap('Yes, remove it');
+  } else {
+    await choose();
+    await tap('Upload document');
+  }
+  expect(await screen.findByText('Your profile is under review or already verified, so documents cannot be changed.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Submit for review' })).toBeNull();
+});
+
+it('an upload that is given up keeps the file, and the list is read before it is sent again', async () => {
+  jest.mocked(uploadCredential).mockRejectedValueOnce(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }));
+  jest.mocked(fetchCredentials).mockResolvedValueOnce([]).mockResolvedValue([doc('n')]);
+  await renderScreen();
+  await screen.findByText('You have not sent any document yet.');
+  await choose();
+  await tap('Upload document');
+  expect(await screen.findByText(/We got no answer/)).toBeTruthy();
+  expect(discardPicked).not.toHaveBeenCalled();
+  expect(screen.getByText('Chosen: prc.pdf')).toBeTruthy();
+  await tap('Upload document');
+  expect(await screen.findByText('Your earlier try arrived. The document is in the list.')).toBeTruthy();
+  expect(uploadCredential).toHaveBeenCalledTimes(1);
+});
+
+describe('dates, by the Manila calendar on screen and the server’s (UTC) rule for a new file', () => {
+  // 02:00 on 2030-05-11 in Manila, still 2030-05-10 in UTC.
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2030-05-10T18:00:00Z'), advanceTimers: true }));
+  afterEach(() => jest.useRealTimers());
+
+  it('a document that runs out today does not read as expired', async () => {
+    jest.mocked(fetchCredentials).mockResolvedValue([doc('a', { expires_on: '2030-05-11' }), doc('b', { expires_on: '2030-05-10' })]);
+    await renderScreen();
+    await screen.findByText('a.pdf');
+    expect(screen.getByText('Expires today')).toBeTruthy();
+    expect(screen.getAllByText(/Expired on/)).toHaveLength(1);
+  });
+
+  it('sends the date the server accepts and stops the one it refuses', async () => {
+    jest.mocked(uploadCredential).mockResolvedValue(doc('n'));
+    await renderScreen();
+    await screen.findByText('You have not sent any document yet.');
+    await choose();
+    await act(async () => { fireEvent.changeText(screen.getByLabelText('Expiry date (optional)'), '2030-05-10'); });
+    await tap('Upload document');
+    expect(screen.getByText('This document has already expired.')).toBeTruthy();
+    await act(async () => { fireEvent.changeText(screen.getByLabelText('Expiry date (optional)'), '2030-05-11'); });
+    await tap('Upload document');
+    await waitFor(() => expect(uploadCredential).toHaveBeenCalledWith('PRC_ID', file, '2030-05-11', 1));
+  });
 });

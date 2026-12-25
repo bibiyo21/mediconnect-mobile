@@ -19,8 +19,13 @@ export const MAX_DOCUMENTS = 10;
 export const SCAN_TEXT: Record<Credential['scan_status'], string> = {
   PENDING_SCAN: 'Security check: waiting. This usually takes a few minutes.',
   CLEAN: 'Security check: passed.',
-  QUARANTINED: 'Security check: refused, malware was found. The file was deleted. Remove this entry and send a clean copy.',
-  SCAN_FAILED: 'Security check: could not be completed. Remove it and send the file again.',
+  QUARANTINED: 'Security check: refused, malware was found. The file was deleted.',
+  SCAN_FAILED: 'Security check: could not be completed.',
+};
+
+const SCAN_ADVICE: Partial<Record<Credential['scan_status'], { remove: string; send: string }>> = {
+  QUARANTINED: { remove: 'Remove this entry and send a clean copy.', send: 'Send a clean copy.' },
+  SCAN_FAILED: { remove: 'Remove it and send the file again.', send: 'Send the file again.' },
 };
 
 export const REVIEW_TEXT: Record<Credential['status'], string> = {
@@ -32,6 +37,17 @@ export const REVIEW_TEXT: Record<Credential['status'], string> = {
 /** The states in which the server lets a doctor add, and remove or submit (CredentialDocuments, OnboardingStatus). */
 export const canAdd = (status: MyDoctorProfile['onboarding_status']) => status === 'REGISTERED' || status === 'REJECTED' || status === 'DOCUMENTS_SUBMITTED';
 export const canChange = (status: MyDoctorProfile['onboarding_status']) => status === 'REGISTERED' || status === 'REJECTED';
+
+/** The security result, with only the advice the server lets the doctor follow in this state. */
+export function scanText(scan: Credential['scan_status'], status: MyDoctorProfile['onboarding_status'], removable: boolean): string {
+  const advice = SCAN_ADVICE[scan];
+  if (!advice || (!removable && !canAdd(status))) return SCAN_TEXT[scan];
+  if (removable) return `${SCAN_TEXT[scan]} ${advice.remove}`;
+  return `${SCAN_TEXT[scan]} ${advice.send}${canChange(status) ? '' : ' This entry stays until the review is finished.'}`;
+}
+
+export const fullText = (status: MyDoctorProfile['onboarding_status']) =>
+  `You can keep up to ${MAX_DOCUMENTS} documents. ${canChange(status) ? 'Remove one first.' : 'You cannot add more until the review is finished.'}`;
 
 /** The three things POST /doctors/me/submit-for-review asks for (SubmitForReviewController). */
 export function requirements(profile: MyDoctorProfile, documents: Credential[]): { label: string; met: boolean }[] {
@@ -65,5 +81,8 @@ export const SUBMITTED = 'Sent for review. You will be notified of the result.';
 export const UNKNOWN_SUBMIT = 'We got no answer, so we do not know if it was sent. Press “Submit for review” again: we check your profile first.';
 export const PROFILE_NOT_READ = 'We could not check your profile, so nothing was sent. Try again.';
 export const CANNOT_SUBMIT = 'Your profile cannot be submitted right now.';
-export const NOT_OPENED = 'We could not open the file. If your browser blocked a new tab, allow pop-ups and try again.';
+export const NOT_OPENED = 'We could not open the file. Try again.';
+/** Web: a blocked pop-up cannot be told from an opened one. */
+export const IF_NOTHING_OPENED = 'If nothing opened, allow pop-ups for this site and press “Open” again.';
+export const OPENS_IN_BROWSER = 'Opens in your browser, which may save a copy on this device.';
 export const FILE_GONE = 'The chosen file is no longer on this device. Choose it again.';

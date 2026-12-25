@@ -132,7 +132,7 @@ it('discarding deletes the copy; clearing removes every copy, the ones an earlie
 /** A new run: the module is read again, so it remembers none of the copies handed out before. */
 const nextRun = () => {
   let fresh!: typeof import('../files');
-  jest.isolateModules(() => { fresh = require('../files'); });
+  jest.isolateModules(() => { fresh = jest.requireActual<typeof import('../files')>('../files'); });
   return fresh;
 };
 
