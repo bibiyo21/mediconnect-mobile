@@ -29,6 +29,5 @@ it('adds Sentry’s Metro steps with a DSN', () => {
 
 // The app runs the JavaScript SDK only (`enableNative: false`), so its native code has no place in any build.
 it('links none of Sentry’s native code', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   expect(require('../../../../package.json').expo?.autolinking?.exclude).toContain('@sentry/react-native');
 });
