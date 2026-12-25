@@ -236,3 +236,27 @@ it('a free visit of a clinic that approves by hand sends a request with the term
   await tap('Send request');
   expect(sent()).toStrictEqual({ reservation_id: 'r1', payer_type: 'SELF_PAY', accepted_terms: 'hash-1' });
 });
+
+it('an HMO visit whose price changed shows the change and the new fee before asking again', async () => {
+  const hmoTerms = (over: Parameters<typeof someTerms>[0] = {}) => someTerms({ payer_type: 'HMO', terms_hash: 'hmo-hash', reservation_fee: php(0), payment_options: [], ...over });
+  mocked.fetchTerms.mockImplementation(async (_id, payer) => (payer === 'HMO' ? hmoTerms() : someTerms()));
+  mocked.bookAppointment.mockRejectedValueOnce(new ApiError(409, { code: 'INVALID_STATE_TRANSITION', reason_code: 'terms_changed' }));
+  mocked.bookAppointment.mockResolvedValue(anAppointment({ payer_type: 'HMO' }));
+  await held();
+  await tap('Use an HMO card', 'radio');
+  await tap(/Sample HMO/, 'radio');
+  fact('Listed fee: ₱650.00');
+  mocked.fetchTerms.mockImplementation(async (_id, payer) => (payer === 'HMO' ? hmoTerms({ terms_hash: 'hmo-hash-2', consultation_fee: php(70000), total_due: php(70000) }) : someTerms({ terms_hash: 'hash-2', consultation_fee: php(70000), total_due: php(70000) })));
+  await tap('Book this time');
+  see('Consultation fee was ₱650.00, now ₱700.00.');
+  fact('Listed fee: ₱700.00');
+  // The changes belong to the payer they were read for: the other payer's terms are not compared with them.
+  await tap('I will pay myself', 'radio');
+  notSee(/is now offered/);
+  notSee(/Consultation fee was/);
+  await tap('Use an HMO card', 'radio');
+  await tap(/Sample HMO/, 'radio');
+  see('Consultation fee was ₱650.00, now ₱700.00.');
+  await tap('Book this time');
+  expect(sent(1).accepted_terms).toBe('hmo-hash-2');
+});

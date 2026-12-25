@@ -296,7 +296,10 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
       },
     });
   };
-  const changes = was && terms && !hmo ? termChanges(was, terms) : [];
+  // Only against the same payer's terms: self-pay and HMO terms differ without anything having changed.
+  const changes = was && terms && was.payer_type === terms.payer_type ? termChanges(was, terms) : [];
+  // The terms carry today's fee; the listed one is what was read before the time was held.
+  const listed = terms ? terms.consultation_fee : fee;
 
   // Its own short screen, so it is in view wherever the patient had scrolled to when they pressed back.
   if (leaving) {
@@ -321,7 +324,7 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
         <Fact label="Where" value={place} />
         <Fact label="Service" value={service} />
         <Fact label="Patient" value={patientName} />
-        {terms && !hmo ? <Fact label="Consultation fee" value={peso(terms.consultation_fee)} /> : <Fact label="Listed fee" value={fee ? peso(fee) : 'Not listed'} />}
+        <Fact label={terms && !hmo ? 'Consultation fee' : 'Listed fee'} value={listed ? peso(listed) : 'Not listed'} />
       </Card>
       <Card title="Payment">
         <PayerChoice patientId={patientId} date={slot.local_date} payer={payer} cardId={cardId} locked={flow.busy || flow.bookUnknown} onPayer={onPayer} onCard={onCard} />
