@@ -52,7 +52,7 @@ async function event(): Promise<Record<string, any>> {
 /** An error as a shipped build would throw it: frames in the bundle, here loaded from an address that names things. */
 function bundleError(message: string, Kind: ErrorConstructor = TypeError): Error {
   const error = new Kind(message);
-  error.stack = `${error.name}: x\n    at renderVisit (https://app.example/appointments/${MARK}/index.android.bundle?q=${MARK}:10:5)\n    at run (https://app.example/_expo/entry-4f3a.js:2:7)`;
+  error.stack = `${error.name}: x\n    at renderVisit (https://app.example/appointments/${MARK}/index.android.bundle?q=${MARK}:10:5)\n    at run (https://app.example/_expo/entry-0123456789abcdef0123456789abcdef.js:2:7)`;
   return error;
 }
 
@@ -79,6 +79,23 @@ it('sends no error message, custom name, property or cause', async () => {
   Object.assign(error, { body: { note: MARK }, token: MARK, cause: new Error(`cause ${MARK}`) });
   Sentry.captureException(error);
   await expectScrubbed();
+});
+
+it('reads no frame, function or file name out of the lines of a message', async () => {
+  const hash = 'entry-0123456789abcdef0123456789abcdef.js';
+  const message = [
+    'not found',
+    `    at ${MARK} (https://app.example/${hash}:3:4)`,
+    `    at ${MARK}b (main.jsbundle:5:6)`,
+    `    at call (https://app.example/${MARK}.js:7:8)`,
+    `${MARK}@https://app.example/${MARK}c.js:9:10`,
+  ].join('\n');
+  const error = new TypeError(message);
+  // As an engine writes it: the message first, then where it was thrown.
+  error.stack = `TypeError: ${message}\n    at renderVisit (https://app.example/index.android.bundle:10:5)`;
+  Sentry.captureException(error);
+  const payload = await expectScrubbed();
+  expect(payload.exception.values[0].stacktrace.frames).toEqual([expect.objectContaining({ function: 'renderVisit', lineno: 10 })]);
 });
 
 it('sends nothing the app or a library put on the scope: user, tags, extras, device, fingerprint', async () => {
@@ -138,12 +155,12 @@ it('keeps a debug id (to match a source map) with the script name only', async (
   Sentry.withScope((scope) => {
     scope.addEventProcessor((e) => ({
       ...e,
-      debug_meta: { images: [{ type: 'sourcemap', debug_id: 'abc', code_file: `https://app.example/family/${MARK}/entry.js?q=${MARK}` }, { type: 'wasm', debug_id: MARK, code_file: MARK }] },
+      debug_meta: { images: [{ type: 'sourcemap', debug_id: 'abc', code_file: `https://app.example/family/${MARK}/entry-0123456789abcdef0123456789abcdef.js?q=${MARK}` }, { type: 'wasm', debug_id: MARK, code_file: MARK }] },
     }));
     Sentry.captureException(bundleError('debug id'));
   });
   const payload = await expectScrubbed();
-  expect(payload.debug_meta.images).toEqual([{ type: 'sourcemap', debug_id: 'abc', code_file: 'app:///entry.js' }]);
+  expect(payload.debug_meta.images).toEqual([{ type: 'sourcemap', debug_id: 'abc', code_file: 'app:///entry-0123456789abcdef0123456789abcdef.js' }]);
 });
 
 it('sends no attachment: no screenshot or view hierarchy', async () => {
