@@ -137,3 +137,17 @@ test('a failed read of the terms offers a retry and no booking', async ({ page }
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText('How much do you pay now?')).toBeVisible();
 });
+
+test('a 404 that is not from the API blocks booking and offers a retry', async ({ page }) => {
+  const sent = await mockTerms(page, () => clinicOrOnline, () => reply<Data<'/appointments', 'post'>>(appointment({}), 201));
+  let fail = true;
+  await page.route(/\/availability\/holds\/[^/]+\/terms(\?.*)?$/, (route) => route.fulfill(fail ? { status: 404, contentType: 'text/html', body: '<html><body>Not found</body></html>' } : reply<Data<'/availability/holds/{reservationId}/terms'>>(clinicOrOnline)));
+  await hold(page);
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Book this time' })).toBeDisabled();
+  expect(await axeViolations(page)).toEqual([]);
+  fail = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('How much do you pay now?')).toBeVisible();
+  expect(sent).toHaveLength(0);
+});

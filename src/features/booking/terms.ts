@@ -13,10 +13,14 @@ export type Choice = PaymentOption['choice'];
 
 export const termsKey = (reservationId: string, payer: Terms['payer_type']) => ['booking-terms', reservationId, payer] as const;
 
-/** Null only on 404 (no terms to accept). Any other failure throws: the app never falls back to the old flow by itself. */
+/**
+ * Null only on the API's own 404 (no terms to accept). Any other failure throws, a 404 from a proxy or firewall too:
+ * the app never falls back to the old flow by itself.
+ */
 export async function fetchTerms(reservationId: string, payer: Terms['payer_type']): Promise<Terms | null> {
   const result = await api.GET('/availability/holds/{reservationId}/terms', { params: { path: { reservationId }, query: { payer_type: payer } } });
-  if (result.response.status === 404) return null;
+  const own = result.error as { success?: unknown; code?: unknown } | undefined;
+  if (result.response.status === 404 && own?.success === false && own.code === 'NOT_FOUND') return null;
   return take<Terms>(result);
 }
 
