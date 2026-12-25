@@ -6,12 +6,20 @@ for (const { path, heading, signedIn, home } of [
   { path: '/devices', heading: 'Signed-in devices', signedIn: true, home: 'Hello, Ana' },
   { path: '/profile', heading: 'Your profile', signedIn: true, home: 'Hello, Ana' },
   { path: '/sign-in', heading: 'Welcome back', signedIn: false, home: 'MediConnect' },
+  // These end with their own Home button, so their header adds none.
+  { path: '/appointments', heading: 'My visits', signedIn: true, home: 'Hello, Ana' },
+  { path: '/notifications', heading: 'Notifications', signedIn: true, home: 'Hello, Ana' },
+  { path: '/clinic-invitations', heading: 'Clinic invitations', signedIn: true, home: 'Hello, Ana' },
 ]) {
   test(`${path} opened directly has a heading and a way home`, async ({ page }) => {
     await mockApi(page, { signedIn });
+    const empty = { status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: [], meta: { page: 1, per_page: 25, total: 0, last_page: 1, next_cursor: null }, message: null }) };
+    await page.route(/\/api\/v1\/(appointments|me\/clinic-invitations)(\?.*)?$/, (route) => route.fulfill(empty));
     await page.goto(path);
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible({ timeout: 45_000 });
-    const link = page.getByRole('link', { name: 'Home', exact: true });
+    // One way home, not two.
+    const link = page.getByRole('link', { name: 'Home', exact: true }).or(page.getByRole('button', { name: 'Home', exact: true }));
+    await expect(link).toHaveCount(1);
     await expect(link).toBeVisible();
     expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     expect(await axeViolations(page)).toEqual([]);

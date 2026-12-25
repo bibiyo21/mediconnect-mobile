@@ -8,6 +8,9 @@ import { useSession } from '@/features/session/useSession';
 import { takePendingVisit } from '@/lib/pendingLink';
 import { useNavigationTheme, useTheme } from '@/theme/useTheme';
 
+/** These have a Home button of their own on the page, so their header offers none: one way home, not two. */
+const OWN_HOME = new Set(['appointments/index', 'notifications', 'clinic-invitations']);
+
 export default function AppLayout() {
   // A visit link opened while signed out is followed after sign-in. Deferred: the navigator mounts first.
   useEffect(() => {
@@ -30,7 +33,7 @@ export default function AppLayout() {
   if (mfaOwed) return <TwoStepRequired setupUrl={mfaOwed.setupUrl} />;
   return (
     <RealtimeProvider>
-      <Stack screenOptions={({ navigation, route }) => ({ ...nav.stack, headerBackButtonDisplayMode: 'minimal', ...homeWhenFirst(navigation, route) })}>
+      <Stack screenOptions={({ navigation, route }) => ({ ...nav.stack, headerBackButtonDisplayMode: 'minimal', ...(OWN_HOME.has(route.name) ? null : homeWhenFirst(navigation, route)) })}>
         {/* The title names the back link on pushed screens ("MediConnect, back"), not the route group. */}
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'MediConnect' }} />
         <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
