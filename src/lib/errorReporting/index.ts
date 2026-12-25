@@ -1,6 +1,7 @@
 /**
- * Error tracking (Sentry). Off unless EXPO_PUBLIC_SENTRY_DSN is set when the app is built: then nothing of the SDK is
- * in the build, and nothing is initialised or sent. What may leave the app is decided in `scrub.ts`.
+ * Error tracking (Sentry). Off unless EXPO_PUBLIC_SENTRY_DSN is set when the app is built: without it nothing of
+ * Sentry's is in the bundle (the require below and metro.config.js) and nothing is initialised or sent. Its native code
+ * is linked into no build (package.json). What may leave the app is decided in `scrub.ts`.
  */
 type Sdk = typeof import('./sdk');
 

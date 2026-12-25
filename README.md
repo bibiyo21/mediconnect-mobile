@@ -63,13 +63,18 @@ Only public values go in `EXPO_PUBLIC_*`. They are compiled into the bundle and 
 
 ## Error reporting (Sentry)
 
-Off unless `EXPO_PUBLIC_SENTRY_DSN` is set when the app is built. Without it nothing of the SDK is in the build and nothing is sent. Code: `src/lib/errorReporting/`.
+Off unless `EXPO_PUBLIC_SENTRY_DSN` is set when the app is built. Without it no Sentry code or snippet is in the web, iOS or Android bundle (`metro.config.js` adds its steps only with a DSN) and nothing is sent. Code: `src/lib/errorReporting/`.
 
-- **Sent:** the kind of error (from a fixed list, else `Error`), where it happened (script file name, function, line, column), how it was caught, time, level, `APP_VARIANT`, platform and SDK version. The server also sees the connection's IP address; the SDK asks it not to store one.
-- **Not sent:** error messages, user, account, request or page address, breadcrumbs (none are kept), device or app context, variables, source lines, attachments, screenshots, replay, traces, sessions. An event is rebuilt from the list above in `scrub.ts`; add a field there only with a case in `__tests__/envelope.test.ts`.
-- **Native SDK off** (`enableNative: false`): no native crash reports. It sends without passing `beforeSend` and cannot be checked without a native build.
+- **Sent:** the kind of error (from a fixed list, else `Error`), where it happened (script file name, function, line, column; no function names if the message was changed after the error was made), how it was caught, time, level, `APP_VARIANT`, app version, platform and SDK version. The server also sees the connection's IP address; the SDK asks it not to store one.
+- **Not sent:** error messages, user, account, request or page address, breadcrumbs (none are kept), device or app context, variables, source lines, attachments, screenshots, replay, traces, sessions. An event is rebuilt from the list above in `scrub.ts`, in `beforeSend` and again on every envelope at the transport, which also stops what skips `beforeSend` (feedback, sessions, the SDK's own failures). Add a field there only with a case in `__tests__/envelope.test.ts`.
+- **Native SDK off** (`enableNative: false`) and not linked (`expo.autolinking.exclude` in `package.json`): no native crash reports. It sends without passing `beforeSend` and cannot be checked without a native build. To use it later, remove the exclusion.
+- **Licences:** the SDK is MIT. Its command-line tool, `@sentry/cli`, is FSL-1.1 (source-available, not open source). It is a build tool and is not shipped in the app.
 - **Size with a DSN:** about +1.5 MB on the phone bundle and +1.4 MB (320 kB gzip) on web. Replay and feedback code is left out by `metro.config.js`.
-- **Tests:** `pnpm jest errorReporting` (real SDK, transport that sends nothing; `UNSCRUBBED=1` shows the cases fail on SDK defaults). `e2e/error-reporting.spec.ts` checks the web build and is skipped unless the server was started with a DSN (see the file).
+- **Tests:** `pnpm jest errorReporting` (real SDK, transport that sends nothing; `UNSCRUBBED=1` shows the cases fail on SDK defaults). `e2e/error-reporting.spec.ts` checks the web build and is skipped by default. To run it, with the made-up DSN, start the server in one terminal and the test in another:
+  ```bash
+  EXPO_PUBLIC_SENTRY_DSN=https://public@sentry.invalid/1 pnpm exec expo start --web --port 8081 --clear
+  SENTRY_E2E=1 pnpm exec playwright test e2e/error-reporting.spec.ts
+  ```
 
 ## Session design (D-04)
 
@@ -176,7 +181,7 @@ The bundle identifier `ph.mediconnect.app` is a proposal (**D-34**, pending). Ap
 - **Simulator and device testing:** not done. The development machine has no Xcode or Android SDK. What was verified: typecheck, lint, unit and component tests, Playwright + axe, `expo export` and `expo prebuild` for iOS and Android, and the web build end to end against the local API (registration, sign-in, password reset).
 - **pnpm build scripts:** `@parcel/watcher` is explicitly denied in `pnpm-workspace.yaml` (`allowBuilds`). It ships prebuilt binaries; without that entry a fresh install fails on pnpm 12.
 - **Android permissions:** template permissions the app does not use (overlay, external storage) are blocked in `app.config.ts`. Verified with `expo prebuild` in a scratch copy.
-- **Dependency audit:** two advisories in build-time tooling only (`picomatch` via Metro and codegen, no patch yet; `minimatch` via `@expo/fingerprint`). Not shipped in the app; see `docs/security.md`.
+- **Dependency audit:** `pnpm audit` on 2026-12-25 lists advisories in build and test tooling only, none shipped in the app. The worst is `cross-spawn` (one critical, two high; command injection on Windows only), through React Native's developer tools. The others are in `parse5`, `glob`, `minimatch`, `terser` and `node-forge`. See `docs/security.md`.
 - **expo-doctor:** reports five Expo packages a patch or minor version behind. Newer versions are held back by the 7-day release-age policy; update with `npx expo install --check` once they qualify.
 - **ESLint:** pinned to 9, because `eslint-plugin-react` (from `eslint-config-expo`) breaks on ESLint 10.
 - **Error reporting:** JavaScript errors only (no native crashes, traces or breadcrumbs), and off: see "Error reporting".
