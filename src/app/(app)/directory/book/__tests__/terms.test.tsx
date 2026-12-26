@@ -62,6 +62,9 @@ async function held() {
 const sent = (n = 0) => mocked.bookAppointment.mock.calls[n][0];
 const keyOf = (n: number) => mocked.bookAppointment.mock.calls[n][1];
 
+const NOTHING_ONLINE = 'You can cancel until your visit starts. You pay nothing online, so there is nothing to refund.';
+const MISSED = 'If you do not come, the clinic can record a missed visit from 15 minutes after the start. Then ₱200.00 of the money you paid online is not returned.';
+
 beforeEach(() => {
   jest.resetAllMocks();
   mocked.fetchDoctor.mockResolvedValue({ id: 'd1', display_name: 'Dr. Test', practice_locations: [{ clinic_location_id: 'loc1', clinic_name: 'Test Clinic', location_name: 'Makati branch' }] } as never);
@@ -114,7 +117,8 @@ it('shows the server amounts and rules, asks how to pay, and sends both', async 
   fact('Consultation fee: ₱650.00');
   fact('Reservation fee: ₱200.00');
   see('The reservation fee is part of the consultation fee.');
-  see('You can cancel for free until 14 January 2030, 9:00 AM (Philippine time). If you paid online, cancelling before then sends a refund request, which staff must approve. After that, no refund request is sent.');
+  see(MISSED);
+  see('You can cancel for free until 14 January 2030, 9:00 AM (Philippine time). If you paid online, cancelling before then sends a refund request for all the money you paid. If you cancel later, ₱200.00 of it is not returned, and the refund request is for the rest, if you paid more. Staff must approve a refund request. If the clinic or doctor cancels, nothing is kept.');
   await tap('Reserve this time');
   see('Choose how to pay.');
   expect(mocked.bookAppointment).not.toHaveBeenCalled();
@@ -146,7 +150,7 @@ it('paying at a clinic that approves by hand: says so, and the result waits with
   await held();
   await tap('Pay at the clinic: nothing now, ₱650.00 at the clinic', 'radio');
   see('The clinic must approve your request before your visit is confirmed. If it does not answer in time, the request ends and the time is released.');
-  see('You do not pay anything online, so there is nothing to refund if you cancel.');
+  see(NOTHING_ONLINE);
   // A request that waits for the clinic is not yet a visit to pay for.
   notSee('You pay at the clinic. You do not pay anything online.');
   notSee(/confirmed only after you pay/);
@@ -229,6 +233,8 @@ it('an HMO visit sends the accepted terms and no way to pay, and shows no amount
   await tap(/Sample HMO/, 'radio');
   notSee(/Reservation fee/);
   notSee(/To pay online now/);
+  see('You do not pay anything online, so there is nothing to refund if you cancel.');
+  notSee(MISSED);
   await tap('Book this time');
   expect(sent()).toStrictEqual({ reservation_id: 'r1', payer_type: 'HMO', hmo_membership_id: 'c1', accepted_terms: 'hmo-hash' });
 });
@@ -352,7 +358,7 @@ it('paying at the clinic is said the same way after booking, and the payer is na
   expect(screen.getByRole('radio', { name: 'Pay everything online: ₱650.00 now, nothing at the clinic' })).toBeTruthy();
   await tap(/Pay at the clinic/, 'radio');
   see('You pay at the clinic. You do not pay anything online.');
-  see('You do not pay anything online, so there is nothing to refund if you cancel.');
+  see(NOTHING_ONLINE);
   await tap('Book this time');
   see('You pay at the clinic. You do not pay anything online.');
   fact('Payment: I will pay myself');
@@ -399,7 +405,7 @@ it('paid online at a clinic that approves by hand: pay first, then approval, and
   await held();
   // Every way is online, so this is true before a way is chosen.
   see(PAY_THEN_APPROVE);
-  see('If you cancel before the clinic answers, all the money you paid is returned. After the clinic approves: you can cancel for free until 14 January 2030, 9:00 AM (Philippine time). If you paid online, cancelling before then sends a refund request, which staff must approve. After that, no refund request is sent.');
+  see('If you cancel before the clinic answers, all the money you paid is returned. After the clinic approves: you can cancel for free until 14 January 2030, 9:00 AM (Philippine time). If you paid online, cancelling before then sends a refund request for all the money you paid. If you cancel later, ₱200.00 of it is not returned, and the refund request is for the rest, if you paid more. Staff must approve a refund request. If the clinic or doctor cancels, nothing is kept.');
   notSee(PAYS);
   notSee(/request ends and the time is released/);
   await tap(/Pay the reservation fee:/, 'radio');

@@ -11,7 +11,7 @@ import { useNow } from '@/features/appointments/useNow';
 import type { Appointment } from '@/features/booking/api';
 import { countdownText, COVERAGE_PENDING, PAYMENT_NEEDED, reservedText, secondsLeft, stillAhead } from '@/features/booking/flow';
 import { PayerChoice, type Payer } from '@/features/booking/PayerChoice';
-import { AFTER_PAYING, byHand, CHOOSE_PAYMENT, chosenOption, fetchTerms, PAYMENT_CONFIRMS, termChanges, termsKey, type Choice, type Terms } from '@/features/booking/terms';
+import { AFTER_PAYING, byHand, CHOOSE_PAYMENT, chosenOption, fetchTerms, HMO_NOTHING_ONLINE, PAYMENT_CONFIRMS, termChanges, termsKey, type Choice, type Terms } from '@/features/booking/terms';
 import { TermsSection } from '@/features/booking/TermsSection';
 import { useBooking, type Held, type Message } from '@/features/booking/useBooking';
 import { fetchDoctor, fetchDoctorServices } from '@/features/directory/api';
@@ -362,6 +362,7 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
             }}
           />
         ) : null}
+        {terms && hmo && terms.consultation_fee.amount > 0 ? <Text style={styles.body}>{HMO_NOTHING_ONLINE}</Text> : null}
         {terms === null && paid ? <Notice tone="warning" message={fee ? PAYMENT_CONFIRMS : `If this service has a fee: ${PAYMENT_CONFIRMS.charAt(0).toLowerCase()}${PAYMENT_CONFIRMS.slice(1)}`} /> : null}
         <Text style={styles.meta}>Nothing is charged when you press {button}.</Text>
       </Card>

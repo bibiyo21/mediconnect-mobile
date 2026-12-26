@@ -407,6 +407,20 @@ it('a hold answered after the screen is gone is released; an unanswered one is a
   }
 });
 
+it('a partial refund keeps the reservation fee, has no free-cancel line, and sends PARTIAL again after refund_changed', async () => {
+  mocked.fetchVisit.mockResolvedValue(visit({ payer_type: 'SELF_PAY', coverage: null, cancellation_preview: { refund_eligibility: 'PARTIAL', refund_request_amount: { amount: 45000, currency: 'PHP' }, free_cancel_until: null } }));
+  mocked.cancelVisit.mockRejectedValueOnce(new WalkInError(409, { code: 'INVALID_STATE_TRANSITION', reason_code: 'refund_changed' })).mockResolvedValue(undefined);
+  await renderScreen();
+  await tap('Cancel visit');
+  expect(screen.getByText('The reservation fee is not returned. Cancelling will open a refund request for ₱450.00. Staff must approve it before any money is returned.')).toBeTruthy();
+  expect(screen.queryByText(/Free cancellation/)).toBeNull();
+  await tap('I no longer need it', 'radio');
+  await tap('Yes, cancel it');
+  expect(screen.getByText(/The refund outcome changed, so nothing was cancelled/)).toBeTruthy();
+  await tap('Yes, cancel it');
+  expect(mocked.cancelVisit.mock.calls[1][1]).toStrictEqual({ reason: 'NO_LONGER_NEEDED', expected_refund_eligibility: 'PARTIAL', expected_refund_by_itself: false });
+});
+
 it('moving: an answer refused for changed access is treated as unanswered', async () => {
   mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null }));
   mocked.moveVisit.mockRejectedValue(new ApiError(403, { code: 'IDEMPOTENCY_AUTHORITY_CHANGED' as never }));
@@ -416,7 +430,8 @@ it('moving: an answer refused for changed access is treated as unanswered', asyn
 });
 
 it('moving says what it changes about free cancellation, and Home shows with nothing behind', async () => {
-  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null, payer_type: 'SELF_PAY' }));
+  // A paid visit with a free-cancel time before its start: moving can end it.
+  mocked.fetchVisit.mockResolvedValue(visit({ allowed_actions: ['reschedule'], coverage: null, payer_type: 'SELF_PAY', cancellation_preview: { refund_eligibility: 'FULL', refund_request_amount: { amount: 65000, currency: 'PHP' }, free_cancel_until: '2030-01-14T01:00:00Z' } }));
   await holdNewTime();
   expect(screen.getByText(/Free cancellation is counted from the new time/)).toBeTruthy();
   await tap('Home');

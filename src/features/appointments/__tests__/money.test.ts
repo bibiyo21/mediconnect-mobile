@@ -33,7 +33,8 @@ it('says waiting with its deadline, declined, and unanswered', () => {
 
 it('cancel and move wording for a visit paid at the clinic never speaks of a refund request', () => {
   const visit = anAppointment({ due_at_clinic: php(65000) });
-  const none = { refund_eligibility: null, refund_request_amount: null, free_cancel_until: null };
+  // A free-cancel time that passed: null is only where nothing is refunded or the fee is never returned.
+  const none = { refund_eligibility: null, refund_request_amount: null, free_cancel_until: '2000-01-01T00:00:00Z' };
   const text = cancellationOutcome(none, visit.fee, paysAtClinic(visit));
   expect(text).toBe('You did not pay anything online, so there is nothing to refund.');
   expect(moveCancelNote(visit)).toBe('Nothing was paid online for this visit. Moving does not change that: you pay at the clinic.');
@@ -59,7 +60,8 @@ it('money still held for a visit that will not take place is said to be not retu
 });
 
 it('says an online payment has not been received only where the server says nothing was paid', () => {
-  const none = { refund_eligibility: null, refund_request_amount: null, free_cancel_until: null };
+  // A free-cancel time that passed: null is only where nothing is refunded or the fee is never returned.
+  const none = { refund_eligibility: null, refund_request_amount: null, free_cancel_until: '2000-01-01T00:00:00Z' };
   expect(cancellationOutcome({ ...none, refund_eligibility: 'NONE' }, php(65000), false, php(0))).toBe('We have not received an online payment for this visit. If you have paid, contact the clinic.');
   // Paid, or not said: never "not received".
   expect(cancellationOutcome({ ...none, refund_eligibility: 'NONE' }, php(65000), false, php(20000))).toBe('The free cancellation period has ended. Cancelling will not open a refund request. If you have paid, contact the clinic.');
@@ -75,7 +77,7 @@ it('names a declined and an unanswered request, and the patient who pays', () =>
 });
 
 it('does not send the patient to the clinic for money that has a refund (check-fees27 N-1)', () => {
-  const preview = { refund_eligibility: 'FULL' as const, refund_request_amount: null, free_cancel_until: null };
+  const preview = { refund_eligibility: 'FULL' as const, refund_request_amount: null, free_cancel_until: '2000-01-01T00:00:00Z' };
   expect(cancellationOutcome(preview, php(65000), false, php(0), true, true)).toBe('Cancelling will not open a refund request.');
   expect(cancellationOutcome({ ...preview, refund_eligibility: 'NONE' }, php(65000), true, null, true, true)).toBe('The free cancellation period has ended. Cancelling will not open a refund request.');
 });

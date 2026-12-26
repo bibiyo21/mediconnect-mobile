@@ -63,13 +63,32 @@ export function followUpText({ follow_up_reduction, reservation_fee }: Terms): s
     : `Follow-up visit: the reservation fee is ${peso(follow_up_reduction)} lower, ${because}`;
 }
 
-/** `now`: the server's clock, where it can be read. */
+export const NOTHING_ONLINE = 'You can cancel until your visit starts. You pay nothing online, so there is nothing to refund.';
+/** An HMO visit keeps its own sentence. */
+export const HMO_NOTHING_ONLINE = 'You do not pay anything online, so there is nothing to refund if you cancel.';
+
+/** The chosen way to pay, or before a choice at least one way offered, is paid online. */
+export const paysOnline = (terms: Terms, option: PaymentOption | undefined) => (option ? [option] : terms.payment_options).some((o) => o.choice !== 'CLINIC');
+
+/** What cancelling returns. `now`: the server's clock, where it can be read. The amount kept is the server's. */
 export function cancellationText(terms: Terms, option: PaymentOption | undefined, now: number): string {
-  if (option?.choice === 'CLINIC') return 'You do not pay anything online, so there is nothing to refund if you cancel.';
-  const until = terms.cancellation.free_cancel_until;
-  return Date.parse(until) > now
-    ? `You can cancel for free until ${when(until)}. If you paid online, cancelling before then sends a refund request, which staff must approve. After that, no refund request is sent.`
-    : `Free cancellation for this time ended on ${when(until)}. If you cancel, no refund request is sent.`;
+  if (!paysOnline(terms, option)) return NOTHING_ONLINE;
+  const { free_cancel_until: until, kept_after_deadline: kept } = terms.cancellation;
+  if (kept.amount === 0) return 'If you cancel before your visit starts, nothing is kept. If you paid online, cancelling sends a refund request for all the money you paid, which staff must approve.';
+  const k = peso(kept);
+  const text = until === null
+    ? `The reservation fee is not refundable. If you paid online and cancel, ${k} is not returned. If you paid more, cancelling sends a refund request for the rest, which staff must approve.`
+    : Date.parse(until) > now
+      ? `You can cancel for free until ${when(until)}. If you paid online, cancelling before then sends a refund request for all the money you paid. If you cancel later, ${k} of it is not returned, and the refund request is for the rest, if you paid more. Staff must approve a refund request.`
+      : `Free cancellation for this time ended on ${when(until)}. If you paid online and cancel, ${k} is not returned. If you paid more, cancelling sends a refund request for the rest, which staff must approve.`;
+  return `${text} If the clinic or doctor cancels, nothing is kept.`;
+}
+
+/** What a missed visit keeps of the money paid online; null where it keeps nothing or nothing is paid online. */
+export function missedVisitText(terms: Terms, option: PaymentOption | undefined): string | null {
+  const { late_grace_minutes: minutes, kept } = terms.no_show;
+  if (!paysOnline(terms, option) || kept.amount === 0) return null;
+  return `If you do not come, the clinic can record a missed visit from ${minutes} minutes after the start. Then ${peso(kept)} of the money you paid online is not returned.`;
 }
 
 /** The cancellation rule where the payment comes before the clinic's approval. */
@@ -108,7 +127,19 @@ export function termChanges(was: Terms, now: Terms): string[] {
   for (const before of was.payment_options) {
     if (!now.payment_options.some((o) => o.choice === before.choice)) changes.push(`${NAMES[before.choice]} is no longer offered.`);
   }
-  if (was.cancellation.free_cancel_until !== now.cancellation.free_cancel_until) changes.push(`Free cancellation now ends on ${when(now.cancellation.free_cancel_until)}.`);
+  // Refund rules matter only where a way to pay online is offered: nothing is kept of money paid at the clinic.
+  if (paysOnline(now, undefined)) {
+    const { rule, free_cancel_until: until, kept_after_deadline: kept } = now.cancellation;
+    if (was.cancellation.free_cancel_until !== until) {
+      if (until === null) changes.push('The reservation fee is now not refundable if you cancel.');
+      // Under a deadline with nothing kept, an end of free cancellation would be untrue.
+      else if (kept.amount > 0 || rule === 'FREE') changes.push(`Free cancellation now ends ${when(until)}`);
+    }
+    money(rule === 'NON_REFUNDABLE' ? 'Not returned if you cancel' : 'Not returned if you cancel late', was.cancellation.kept_after_deadline, kept);
+    money('Not returned if you do not come', was.no_show.kept, now.no_show.kept);
+  }
+  const minutes = now.no_show.late_grace_minutes;
+  if (was.no_show.late_grace_minutes !== minutes) changes.push(`The clinic can now record a missed visit from ${minutes} minutes after the start.`);
   if (now.payment_options.length === 0 && byHand(was, undefined) !== byHand(now, undefined)) changes.push(`This visit ${byHand(now, undefined) ? 'now needs' : 'no longer needs'} the clinic’s approval.`);
   return changes.length ? changes : ['The clinic’s booking rules changed.'];
 }

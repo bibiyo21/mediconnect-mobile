@@ -152,3 +152,23 @@ test('a 404 that is not from the API blocks booking and offers a retry', async (
   await expect(page.getByText('How do you want to pay?')).toBeVisible();
   expect(sent).toHaveLength(0);
 });
+
+test('a fee that is never returned: said before booking and again when cancelling part of it, on a 320 px screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await mockTerms(page, () => someTerms({ reservation_id: HOLD, cancellation: { rule: 'NON_REFUNDABLE', free_cancellation_hours: 24, free_cancel_until: null, kept_after_deadline: php(20000) } }), () => reply<Data<'/appointments', 'post'>>(appointment({}), 201));
+  await hold(page);
+  await expect(page.getByText(/The reservation fee is not refundable\. If you paid online and cancel, ₱200\.00 is not returned\./)).toBeVisible();
+  await expect(page.getByText(/Then ₱200\.00 of the money you paid online is not returned\./)).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  expect(await axeViolations(page)).toEqual([]);
+  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply<Data<'/appointments/{id}'>>(anAppointment({
+    id: 'ap1', allowed_actions: ['cancel'], paid_online: php(65000), due_online: php(0), due_at_clinic: php(0),
+    cancellation_preview: { refund_eligibility: 'PARTIAL', refund_request_amount: php(45000), free_cancel_until: null },
+  }))));
+  await page.goto('/appointments/ap1');
+  await page.getByRole('button', { name: 'Cancel visit' }).click({ timeout: 45_000 });
+  await expect(page.getByText('The reservation fee is not returned. Cancelling will open a refund request for ₱450.00. Staff must approve it before any money is returned.')).toBeVisible();
+  await expect(page.getByText(/Free cancellation/)).toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+  expect(await axeViolations(page)).toEqual([]);
+});

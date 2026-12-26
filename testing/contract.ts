@@ -139,6 +139,7 @@ export const someTerms = (over: Partial<Schema<'HoldTermsResource'>> = {}): Sche
       { choice: 'RESERVATION_FEE', online_due: php(20000), at_clinic_due: php(45000) },
       { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0) },
     ],
-    approval_mode: 'AUTO', cancellation: { rule: 'DEADLINE', free_cancellation_hours: 24, free_cancel_until: '2030-01-14T01:00:00Z' }, hold_expires_at: '2030-01-15T00:00:00Z', ...over,
+    approval_mode: 'AUTO', cancellation: { rule: 'DEADLINE', free_cancellation_hours: 24, free_cancel_until: '2030-01-14T01:00:00Z', kept_after_deadline: php(20000) },
+    no_show: { late_grace_minutes: 15, refund_percent: 0, kept: php(20000) }, hold_expires_at: '2030-01-15T00:00:00Z', ...over,
   };
 };

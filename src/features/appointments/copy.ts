@@ -73,13 +73,16 @@ export const returnsByItself = (preview: CancellationPreview) => preview.refund_
 export function cancellationOutcome(preview: CancellationPreview, visitFee: { amount: number }, atClinic = false, paidOnline?: { amount: number } | null, mayHavePaid = false, refunded = false): string {
   if (preview.refund_request_amount) {
     if (returnsByItself(preview)) return `Cancelling returns all the money you paid: ${fee(preview.refund_request_amount)}.`;
-    return `Cancelling will open a refund request for ${fee(preview.refund_request_amount)}. Staff must approve it before any money is returned.`;
+    const kept = preview.refund_eligibility === 'PARTIAL' ? 'The reservation fee is not returned. ' : '';
+    return `${kept}Cancelling will open a refund request for ${fee(preview.refund_request_amount)}. Staff must approve it before any money is returned.`;
   }
   if (visitFee.amount === 0) return 'This visit has no fee.';
   if (atClinic && !mayHavePaid) return 'You did not pay anything online, so there is nothing to refund.';
   // Only where the server says nothing was paid: an amount it did not send proves nothing.
   if (paidOnline?.amount === 0 && !mayHavePaid) return 'We have not received an online payment for this visit. If you have paid, contact the clinic.';
-  const ended = preview.refund_eligibility === 'NONE' ? 'The free cancellation period has ended. ' : '';
+  // No free-cancel time: the reservation fee was never to be returned, so no period "ended".
+  const why = preview.free_cancel_until === null ? 'The reservation fee is not returned. ' : 'The free cancellation period has ended. ';
+  const ended = preview.refund_eligibility === 'NONE' ? why : '';
   return `${ended}Cancelling will not open a refund request.${refunded ? '' : ' If you have paid, contact the clinic.'}`;
 }
 
@@ -87,7 +90,7 @@ export function cancellationOutcome(preview: CancellationPreview, visitFee: { am
 export function freeCancelText(preview: CancellationPreview): string | null {
   if (!preview.free_cancel_until || !preview.refund_eligibility) return null;
   const at = when(preview.free_cancel_until);
-  return preview.refund_eligibility === 'NONE' ? `Free cancellation ended on ${at}.` : `Free cancellation is open until ${at}.`;
+  return preview.refund_eligibility === 'FULL' ? `Free cancellation is open until ${at}.` : `Free cancellation ended on ${at}.`;
 }
 
 export const REASONS = [
@@ -120,9 +123,12 @@ export const moveNote = (selfPayConsented: boolean) =>
     : 'Moving keeps your visit booked. The clinic is asked to check your HMO coverage again. A coverage the clinic had confirmed is not confirmed for the new time until the clinic records it.';
 
 /** The server counts free cancellation from the new start, and a clinic's request to move ends with the move. */
-export function moveCancelNote(visit: Pick<AppointmentDetail, 'fee' | 'payer_type' | 'needs_rescheduling' | 'due_at_clinic' | 'paid_online'>, mayHavePaid = false): string {
+export function moveCancelNote(visit: Pick<AppointmentDetail, 'fee' | 'payer_type' | 'needs_rescheduling' | 'due_at_clinic' | 'paid_online' | 'starts_at' | 'cancellation_preview'>, mayHavePaid = false): string {
   if (visit.fee.amount === 0 || visit.payer_type === 'HMO') return '';
   if (paysAtClinic(visit)) return mayHavePaid ? '' : 'Nothing was paid online for this visit. Moving does not change that: you pay at the clinic.';
+  // Not where moving can lose nothing: the fee is never returned (no time), or nothing is ever kept (free until the start).
+  const until = visit.cancellation_preview?.free_cancel_until;
+  if (until === null || (until && !visit.needs_rescheduling && Date.parse(until) === Date.parse(visit.starts_at))) return '';
   const clinic = visit.needs_rescheduling ? ' The free cancellation you have because the clinic asked for a new time ends when you move.' : '';
   return `Free cancellation is counted from the new time, so after moving to a closer time you may no longer cancel for free.${clinic}`;
 }
