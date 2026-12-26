@@ -204,3 +204,14 @@ it('a waiting visit whose preview does not say the money returns by itself: no s
   await tap('Yes, cancel it');
   expect(mocked.cancelVisit.mock.calls[0][1]).toStrictEqual({ reason: 'OTHER', expected_refund_eligibility: 'FULL', expected_refund_by_itself: false });
 });
+
+it.each([
+  ['waived', { due_at_clinic: php(65000) }],
+  ['with an online amount still shown', { paid_online: php(20000), due_online: php(0), due_at_clinic: php(45000) }],
+])('a cancel question where the payment has a refund does not send the patient to the clinic (%s)', async (_, over) => {
+  mocked.fetchVisit.mockResolvedValue(anAppointment({ ...over, status: 'CONFIRMED', allowed_actions: ['cancel'], cancellation_preview: { refund_eligibility: 'FULL', refund_request_amount: null, free_cancel_until: null } }));
+  mocked.fetchPayment.mockResolvedValue(received({ appointment_status: 'CONFIRMED', refund: { status: 'REQUESTED', reason_code: 'CAPTURE_ON_CANCELLED_BOOKING', amount: php(20000) } }));
+  await show();
+  await tap('Cancel visit');
+  see('Cancelling will not open a refund request.');
+});

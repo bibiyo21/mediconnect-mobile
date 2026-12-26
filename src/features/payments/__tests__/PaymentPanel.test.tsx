@@ -7,7 +7,7 @@ import type { AppointmentDetail } from '@/features/appointments/api';
 import { WalkInError } from '@/features/walkins/api';
 import * as api from '../api';
 import { PAY_UNAVAILABLE, PAY_UNKNOWN } from '../copy';
-import { POLL_LIMIT, PaymentPanel } from '../PaymentPanel';
+import { POLL_LIMIT, POLL_MS, PaymentPanel } from '../PaymentPanel';
 
 jest.mock('@/features/realtime/useScreenInterval', () => ({ useScreenInterval: (interval: unknown) => interval }));
 jest.mock('@/features/realtime/useRefetchOnFocus', () => ({ useRefetchOnFocus: () => undefined }));
@@ -31,6 +31,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await cleanup();
+  jest.useRealTimers();
   client.clear();
   onlineManager.setOnline(true);
   jest.resetAllMocks();
@@ -576,4 +577,62 @@ it('6P-4: says late money is returned after a cancel the server accepted, whatev
   await press(CANCEL);
   await press(YES);
   expect(screen.getByText(/still arrives, it is returned in full/)).toBeTruthy();
+});
+
+const refunded = (status: NonNullable<api.Payment['refund']>['status']) =>
+  payment({ status: 'PAID', appointment_status: 'CANCELLED', next_action: null, refund: { status, reason_code: 'BOOKING_NOT_APPROVED', amount: { amount: 65000, currency: 'PHP' } } });
+const offVisit = () => visit({ status: 'CANCELLED', allowed_actions: [], hold_expires_at: null });
+
+it('reads the visit again when the refund is not what it was read after, once (check-fees27 M-1)', async () => {
+  mocked.fetchPayment.mockResolvedValue(refunded('SUCCEEDED'));
+  await show(offVisit());
+  await reads(2);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it('keeps checking while a refund is approved or processing, then reads the visit and stops', async () => {
+  jest.useFakeTimers();
+  mocked.fetchPayment.mockResolvedValueOnce(refunded('APPROVED')).mockResolvedValueOnce(refunded('PROCESSING')).mockResolvedValue(refunded('SUCCEEDED'));
+  await render(<QueryClientProvider client={client}><PaymentPanel visit={offVisit()} offline={false} reload={reload} blocked={false} /></QueryClientProvider>);
+  const after = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  await after(100);
+  await after(POLL_MS);
+  await after(POLL_MS);
+  expect(mocked.fetchPayment).toHaveBeenCalledTimes(3);
+  expect(reload).toHaveBeenCalledTimes(3);
+  await after(POLL_MS * 5);
+  expect(mocked.fetchPayment).toHaveBeenCalledTimes(3);
+  jest.useRealTimers();
+});
+
+it('"Check payment status" also reads the visit again', async () => {
+  mocked.fetchPayment.mockResolvedValue(refunded('SUCCEEDED'));
+  await show(offVisit());
+  reload.mockClear();
+  await press('Check payment status');
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it('shows no amount to pay and no time to pay where the server offers no payment (check-fees27 M-2)', async () => {
+  await show(visit({ allowed_actions: [] }));
+  expect(screen.getByText(PAY_UNAVAILABLE)).toBeTruthy();
+  expect(screen.queryByText(/^Amount:/)).toBeNull();
+  expect(screen.queryByText(/Time left to pay/)).toBeNull();
+});
+
+it('shows neither beside an open payment the server no longer offers', async () => {
+  mocked.fetchPayment.mockResolvedValue(payment({ next_action: null }));
+  await show(visit({ allowed_actions: [] }));
+  expect(screen.queryByText(/^Amount:/)).toBeNull();
+  expect(screen.queryByText(/Time left to pay/)).toBeNull();
+});
+
+it('shows neither once the server refused as too late, whatever the visit still says', async () => {
+  mocked.startPayment.mockRejectedValue(new WalkInError(409, { code: 'INVALID_STATE_TRANSITION', reason_code: 'approval_time_passed' }));
+  await show();
+  await press('GCash', 'radio');
+  await press(PAY);
+  expect(screen.getByText(/It is too late for the clinic to answer/)).toBeTruthy();
+  expect(screen.queryByText(/^Amount:/)).toBeNull();
+  expect(screen.queryByText(/Time left to pay/)).toBeNull();
 });

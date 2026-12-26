@@ -68,8 +68,9 @@ export const returnsByItself = (preview: CancellationPreview) => preview.refund_
 /**
  * What cancelling would do about money. Worded only from `refund_request_amount`: a request staff decide, never money sent,
  * unless the server says that the money returns by itself.
+ * `refunded`: the payment has a refund, so the patient is not sent to the clinic about that money.
  */
-export function cancellationOutcome(preview: CancellationPreview, visitFee: { amount: number }, atClinic = false, paidOnline?: { amount: number } | null, mayHavePaid = false): string {
+export function cancellationOutcome(preview: CancellationPreview, visitFee: { amount: number }, atClinic = false, paidOnline?: { amount: number } | null, mayHavePaid = false, refunded = false): string {
   if (preview.refund_request_amount) {
     if (returnsByItself(preview)) return `Cancelling returns all the money you paid: ${fee(preview.refund_request_amount)}.`;
     return `Cancelling will open a refund request for ${fee(preview.refund_request_amount)}. Staff must approve it before any money is returned.`;
@@ -79,7 +80,7 @@ export function cancellationOutcome(preview: CancellationPreview, visitFee: { am
   // Only where the server says nothing was paid: an amount it did not send proves nothing.
   if (paidOnline?.amount === 0 && !mayHavePaid) return 'We have not received an online payment for this visit. If you have paid, contact the clinic.';
   const ended = preview.refund_eligibility === 'NONE' ? 'The free cancellation period has ended. ' : '';
-  return `${ended}Cancelling will not open a refund request. If you have paid, contact the clinic.`;
+  return `${ended}Cancelling will not open a refund request.${refunded ? '' : ' If you have paid, contact the clinic.'}`;
 }
 
 /** The free-cancellation cutoff the server reports. Open or ended is the server's answer, never the phone's clock. */

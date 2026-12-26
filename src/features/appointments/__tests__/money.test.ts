@@ -71,3 +71,9 @@ it('names a declined and an unanswered request, and the patient who pays', () =>
   expect(statusLabel(anAppointment({ status: 'CANCELLED', cancellation_reason: 'OTHER' }))).toBe('Cancelled');
   expect(payerName(anAppointment())).toBe('I will pay myself');
 });
+
+it('does not send the patient to the clinic for money that has a refund (check-fees27 N-1)', () => {
+  const preview = { refund_eligibility: 'FULL' as const, refund_request_amount: null, free_cancel_until: null };
+  expect(cancellationOutcome(preview, php(65000), false, php(0), true, true)).toBe('Cancelling will not open a refund request.');
+  expect(cancellationOutcome({ ...preview, refund_eligibility: 'NONE' }, php(65000), true, null, true, true)).toBe('The free cancellation period has ended. Cancelling will not open a refund request.');
+});

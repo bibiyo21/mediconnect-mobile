@@ -30,6 +30,9 @@ import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 export const POLL_MS = 12_000;
 export const POLL_LIMIT = 50;
 
+/** What the server may still change by itself: an open payment, or money on its way back. */
+const watched = (p: Payment) => isOpen(p) || p.refund?.status === 'APPROVED' || p.refund?.status === 'PROCESSING';
+
 interface Props {
   visit: AppointmentDetail;
   offline: boolean;
@@ -94,7 +97,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
       return found;
     },
     staleTime: 0,
-    refetchInterval: (q) => (shown && q.state.data && isOpen(q.state.data) && (since.id !== q.state.data.id || q.state.dataUpdateCount + q.state.errorUpdateCount - since.reads < POLL_LIMIT) ? POLL_MS : false),
+    refetchInterval: (q) => (shown && q.state.data && watched(q.state.data) && (since.id !== q.state.data.id || q.state.dataUpdateCount + q.state.errorUpdateCount - since.reads < POLL_LIMIT) ? POLL_MS : false),
   });
   const { data: payment, dataUpdatedAt, refetch } = read;
   useRefetchOnFocus(refetch);
@@ -104,6 +107,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
   const check = () => {
     if (payment) setSince({ id: payment.id, reads: readsMade() });
     void refetch();
+    void reload();
   };
 
   useEffect(() => {
@@ -120,6 +124,15 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
     // Only a new read may do this, not a re-render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataUpdatedAt]);
+
+  // The refund state the visit was last read after. Another one means its money lines may be old.
+  const seenRefund = useRef<string | null>(null);
+  const refundState = payment?.refund?.status ?? null;
+  useEffect(() => {
+    if (refundState === seenRefund.current) return;
+    seenRefund.current = refundState;
+    void reload();
+  }, [refundState, reload]);
 
   // The visit changed (cancelled, for example): the payment and its refund may have too.
   const seen = useRef(visit.status);
@@ -297,10 +310,12 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
   const bookAgain = ended && !canPay && !ending(visit) && (visit.status === 'EXPIRED' || (unpaid && holdPassed));
   const unavailable = unpaid && !canPay && !open && ended && !holdPassed;
   const byHand = visit.approval_mode === 'MANUAL';
+  // Nothing to pay with any more: refused as too late, or the server does not offer payment.
+  const withdrawn = tooLate || !canPay;
   // The server's online part while one is due (a reservation fee alone); the fee where the answer has no online amounts.
   // A visit paid at the clinic has nothing due here, also when money arrived for it.
   const due = paysAtClinic(visit) ? null : visit.due_online ? (unpaid ? visit.due_online : null) : visit.fee;
-  const amount = payment && !ended ? payment.amount : due;
+  const amount = withdrawn && (!payment || ended || open) ? null : payment && !ended ? payment.amount : due;
 
   return (
     <Card title="Payment">
@@ -310,7 +325,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
           <Notice tone={status.tone} message={status.text} />
         </View>
       ) : null}
-      {deadline ? <TimeLeft until={deadline} skew={skew} onPassed={() => { setNow(Date.now()); void refetch(); void reload(); }} /> : null}
+      {deadline ? <TimeLeft silent={withdrawn} until={deadline} skew={skew} onPassed={() => { setNow(Date.now()); void refetch(); void reload(); }} /> : null}
       {payment && !open && payment.id === gaveUp && !moneyRefund(payment) ? <Notice tone="info" message={GIVEN_UP} /> : null}
       {unavailable && !tooLate ? <Notice tone="warning" message={byHand && visit.hold_expires_at !== null ? PAY_GONE_BY_HAND : PAY_UNAVAILABLE} /> : null}
 
@@ -321,9 +336,9 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
           {refused ? <Notice tone="warning" message="We cannot open this payment link here. Contact the clinic." /> : null}
           {unpaid && !canPay ? <Notice tone="warning" message="We cannot offer a payment page for this visit right now. Contact the clinic." /> : null}
           {!unpaid ? <Notice tone="warning" message="This visit is no longer waiting for payment. Do not pay on the provider's page. If you already paid, contact the clinic." /> : null}
-          {stopped ? <Text style={styles.meta}>We stopped checking automatically. Press &quot;Check payment status&quot;.</Text> : null}
         </>
       ) : null}
+      {stopped && payment && watched(payment) ? <Text style={styles.meta}>We stopped checking automatically. Press &quot;Check payment status&quot;.</Text> : null}
       {read.isError ? <Notice tone="warning" message="We could not check the payment just now." /> : null}
       <Outcome note={note} />
       {payment?.under_review && visit.status === 'EXPIRED' ? <Text style={styles.body}>Contact the clinic about it. You can book another visit from the doctor directory.</Text> : null}
@@ -382,8 +397,8 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
   );
 }
 
-/** Ticks each second and is not announced. */
-function TimeLeft({ until, skew, onPassed }: { until: string; skew: number; onPassed: () => void }) {
+/** Ticks each second and is not announced. `silent`: the time is still watched, but nothing can be paid, so nothing is said. */
+function TimeLeft({ until, skew, onPassed, silent }: { until: string; skew: number; onPassed: () => void; silent: boolean }) {
   const styles = useThemedStyles(createStyles);
   const [now, setNow] = useState(() => Date.now());
   const left = secondsLeft(until, now + skew);
@@ -399,7 +414,7 @@ function TimeLeft({ until, skew, onPassed }: { until: string; skew: number; onPa
   useEffect(() => {
     if (over) passed.current();
   }, [over, until]);
-  return <Text style={styles.body}>{over ? `The time to pay ended at ${when(until)}.` : `Time left to pay: about ${countdownText(left)}, until ${when(until)}.`}</Text>;
+  return silent ? null : <Text style={styles.body}>{over ? `The time to pay ended at ${when(until)}.` : `Time left to pay: about ${countdownText(left)}, until ${when(until)}.`}</Text>;
 }
 
 const createStyles = (c: ThemeColors) =>

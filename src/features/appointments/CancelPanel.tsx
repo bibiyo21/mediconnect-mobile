@@ -8,7 +8,7 @@ import { StyleSheet, Text, type View } from 'react-native';
 import { Button, Card, ChoiceGroup, Notice, StateView } from '@/components/ui';
 import { inDoubt, keepsKey } from '@/features/booking/flow';
 import { focusElement } from '@/features/hmo/focus';
-import { mayHavePaid } from '@/features/payments/mayHavePaid';
+import { readMoney } from '@/features/payments/mayHavePaid';
 import { WalkInError } from '@/features/walkins/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
 import { userMessage } from '@/lib/errors';
@@ -21,7 +21,7 @@ import { Heading, Outcome, type Note, type Result } from './Outcome';
 
 type Reason = (typeof REASONS)[number]['value'];
 /** A copy of what was read for this confirmation, so a background reload cannot change it unnoticed. */
-type Shown = 'reading' | 'failed' | { preview: CancellationPreview; mayHavePaid: boolean };
+type Shown = 'reading' | 'failed' | { preview: CancellationPreview; mayHavePaid: boolean; refunded: boolean };
 
 export interface PanelProps {
   visit: AppointmentDetail;
@@ -76,9 +76,11 @@ export function CancelPanel({ visit, offline, reload, open, blocked, onOpen, not
     if (mine !== reading.current) return;
     if (!fresh) return setShown('failed');
     if (fresh.allowed_actions.includes('cancel') && fresh.cancellation_preview) {
-      // Asked only where the answer could say that nothing was paid.
-      const paid = paysAtClinic(fresh) || fresh.paid_online?.amount === 0 ? await mayHavePaid(fresh.id) : true;
-      if (mine === reading.current) setShown({ preview: fresh.cancellation_preview, mayHavePaid: paid });
+      // Asked only where the answer speaks of money that may have been paid.
+      // An HMO visit has no online payment to ask about.
+      const asks = !fresh.cancellation_preview.refund_request_amount && ((fresh.payer_type === 'SELF_PAY' && fresh.fee.amount > 0) || paysAtClinic(fresh) || fresh.paid_online?.amount === 0);
+      const money = asks ? await readMoney(fresh.id) : { mayHavePaid: true, refunded: false };
+      if (mine === reading.current) setShown({ preview: fresh.cancellation_preview, ...money });
       return;
     }
     close();
@@ -174,7 +176,7 @@ export function CancelPanel({ visit, offline, reload, open, blocked, onOpen, not
       {note?.above ? <Outcome note={note} /> : null}
       {shown === 'reading' ? <StateView state="loading" message="Checking what cancelling would do" /> : null}
       {shown === 'failed' ? <StateView state="error" message="We could not check what cancelling would do, so nothing was cancelled." onRetry={read} /> : null}
-      {preview ? <Notice tone="warning" message={cancellationOutcome(preview, visit.fee, paysAtClinic(visit), visit.paid_online, typeof shown === 'object' && shown.mayHavePaid)} /> : null}
+      {preview ? <Notice tone="warning" message={cancellationOutcome(preview, visit.fee, paysAtClinic(visit), visit.paid_online, typeof shown === 'object' && shown.mayHavePaid, typeof shown === 'object' && shown.refunded)} /> : null}
       {free ? <Text style={styles.body}>{free}</Text> : null}
       <ChoiceGroup<Reason>
         label="Reason"
