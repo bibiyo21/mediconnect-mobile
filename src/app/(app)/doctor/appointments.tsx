@@ -4,12 +4,15 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
 import { fetchDoctorAppointments, visitKeys, type Appointment } from '@/features/appointments/api';
+import { DoctorCancel, mayHaveCancel } from '@/features/appointments/DoctorCancel';
 import { placeName, STATUS_LABELS } from '@/features/appointments/copy';
 import { moneyLines } from '@/features/appointments/money';
+import { Outcome, type Note, type Result } from '@/features/appointments/Outcome';
 import { WaitingRequests } from '@/features/appointments/WaitingRequests';
 import { useOffline } from '@/features/presence/hooks';
 import { useRealtimeStatus } from '@/features/realtime/RealtimeProvider';
 import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
+import { IntentKeys } from '@/features/walkins/idempotency';
 import { formatManilaTime, manilaInstant } from '@/features/scheduling/format';
 import { formatManilaDate } from '@/lib/dates';
 import { userMessage } from '@/lib/errors';
@@ -34,6 +37,15 @@ export default function DoctorAppointments() {
     return () => clearInterval(timer);
   }, []);
   const [week, setWeek] = useState(0);
+  // The visit whose options are open, and how the last cancel ended.
+  const [open, setOpen] = useState<string | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
+  const [keys] = useState(() => new IntentKeys());
+  const showWeek = (next: number) => {
+    setWeek(next);
+    setOpen(null);
+    setNote(null);
+  };
   const from = addDays(today, week * 7);
   const list = useInfiniteQuery({
     queryKey: visitKeys.doctor(from),
@@ -52,13 +64,32 @@ export default function DoctorAppointments() {
   const cancelled = items.filter((a) => a.status === 'CANCELLED');
   const dayOf = (a: Appointment) => manilaToday(new Date(a.starts_at));
   const days = [...new Set(booked.map(dayOf))];
+  const ended = (result: Result) => setNote({ at: 'cancel', ...result });
+  // The open visit left the list (cancelled or started elsewhere): its panel went with it.
+  const gone = open !== null && !!list.data && !refused && !items.some((a) => a.id === open && mayHaveCancel(a.status));
   const row = (a: Appointment, when: string) => (
-    <View key={a.id} style={styles.item} accessible>
-      <Text style={styles.time}>{when}</Text>
-      <Text style={styles.body}>{`${a.patient.first_name} ${a.patient.last_name} · ${a.service.name}`}</Text>
-      <Text style={styles.meta}>{`${placeName(a.location)} · ${STATUS_LABELS[a.status]}`}</Text>
-      {moneyLines(a).map((line) => <Text key={line.label} style={styles.meta}>{`${line.label}: ${line.value}`}</Text>)}
-      <Text style={styles.meta}>{`Reference ${a.reference_code}${a.needs_rescheduling && a.status !== 'CANCELLED' ? ' · needs a new time' : ''}`}</Text>
+    <View key={a.id} style={styles.item}>
+      <View accessible style={styles.text}>
+        <Text style={styles.time}>{when}</Text>
+        <Text style={styles.body}>{`${a.patient.first_name} ${a.patient.last_name} · ${a.service.name}`}</Text>
+        <Text style={styles.meta}>{`${placeName(a.location)} · ${STATUS_LABELS[a.status]}`}</Text>
+        {moneyLines(a).map((line) => <Text key={line.label} style={styles.meta}>{`${line.label}: ${line.value}`}</Text>)}
+        <Text style={styles.meta}>{`Reference ${a.reference_code}${a.needs_rescheduling && a.status !== 'CANCELLED' ? ' · needs a new time' : ''}`}</Text>
+      </View>
+      {!mayHaveCancel(a.status) ? null : open === a.id ? (
+        <DoctorCancel visit={a} offline={offline} keys={keys} onClose={() => setOpen(null)} onResult={ended} />
+      ) : (
+        <Button
+          label="Visit options"
+          accessibilityLabel={`Visit options ${a.reference_code}`}
+          variant="secondary"
+          disabled={offline}
+          onPress={() => {
+            setOpen(a.id);
+            setNote(null);
+          }}
+        />
+      )}
     </View>
   );
   const times = (a: Appointment) => `${formatManilaTime(a.starts_at)} – ${formatManilaTime(a.ends_at)}`;
@@ -66,11 +97,13 @@ export default function DoctorAppointments() {
   return (
     <Screen title="My appointments" subtitle={`${dayTitle(from)} to ${dayTitle(addDays(from, 6))} (Philippine time)`}>
       <View style={styles.row}>
-        <Button label="Earlier week" variant="secondary" onPress={() => setWeek(week - 1)} />
-        {week === 0 ? null : <Button label="This week" variant="secondary" onPress={() => setWeek(0)} />}
-        <Button label="Later week" variant="secondary" onPress={() => setWeek(week + 1)} />
+        <Button label="Earlier week" variant="secondary" onPress={() => showWeek(week - 1)} />
+        {week === 0 ? null : <Button label="This week" variant="secondary" onPress={() => showWeek(0)} />}
+        <Button label="Later week" variant="secondary" onPress={() => showWeek(week + 1)} />
       </View>
       <WaitingRequests />
+      <Outcome note={note} />
+      {gone ? <Notice tone="info" message="The visit you had open changed. Check your appointments below for what happened." /> : null}
       {offline && list.data ? <Notice tone="warning" message="You are offline. This may be out of date." /> : null}
       {!list.data && !list.isError ? (
         offline ? <StateView state="error" message="You are offline. Connect to the internet to see your appointments." onRetry={() => list.refetch()} /> : <StateView state="loading" message="Loading appointments" />
@@ -91,7 +124,8 @@ export default function DoctorAppointments() {
 const createStyles = (c: ThemeColors) =>
   StyleSheet.create({
     row: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
-    item: { gap: space[1], paddingVertical: space[2] },
+    item: { gap: space[2], paddingVertical: space[2] },
+    text: { gap: space[1] },
     time: { ...typography.label, color: c.textPrimary },
     body: { ...typography.body, color: c.textPrimary },
     meta: { ...typography.small, color: c.textMuted },
