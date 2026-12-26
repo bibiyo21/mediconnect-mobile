@@ -394,6 +394,7 @@ const PAY_THEN_APPROVE = 'First you pay online. Then the clinic must approve you
 
 it('paid online at a clinic that approves by hand: pay first, then approval, and the money returns', async () => {
   mocked.fetchTerms.mockResolvedValue(byHandTerms());
+  mocked.bookAppointment.mockResolvedValue(anAppointment({ status: 'PENDING_PAYMENT', approval_mode: 'MANUAL', hold_expires_at: '2030-01-15T00:00:00Z', due_at_clinic: php(45000), paid_online: php(0), due_online: php(20000) }));
   await held();
   // Every way is online, so this is true before a way is chosen.
   see(PAY_THEN_APPROVE);
@@ -405,7 +406,6 @@ it('paid online at a clinic that approves by hand: pay first, then approval, and
   await tap('Reserve this time');
   expect(sent().payment_choice).toBe('RESERVATION_FEE');
   see(/reserved.*After you pay, the clinic must still approve your request\.$/);
-  expect(client.getQueryData(['by-hand', 'ap1'])).toBe(true);
 });
 
 it('an app too old to book says so, and nothing is sent again', async () => {

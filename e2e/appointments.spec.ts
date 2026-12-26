@@ -77,7 +77,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Yes, cancel it' }).click();
       await expect(page.getByText('The visit was cancelled.')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Cancel visit' })).toHaveCount(0);
-      expect(sent.map((s) => s.body)).toEqual([{ consent: true, accepted_fee_amount: 65000 }, { reason: 'BOOKED_BY_MISTAKE', expected_refund_eligibility: null }]);
+      expect(sent.map((s) => s.body)).toEqual([{ consent: true, accepted_fee_amount: 65000 }, { reason: 'BOOKED_BY_MISTAKE', expected_refund_eligibility: null, expected_refund_by_itself: false }]);
       expect(sent.every((s) => Boolean(s.key))).toBe(true);
     });
   });

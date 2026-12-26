@@ -62,13 +62,16 @@ export function nextSteps(coverage: Coverage, canPay: boolean, canCancel: boolea
   return ` You can ${list}.`;
 }
 
+/** The money goes back without anyone deciding: only where the server says so, and names the amount. */
+export const returnsByItself = (preview: CancellationPreview) => preview.refund_by_itself === true && !!preview.refund_request_amount;
+
 /**
- * What cancelling would do about money. Worded only from `refund_request_amount`: a request staff decide, never money sent.
- * `waiting`: while the clinic has not answered, that amount goes back by itself.
+ * What cancelling would do about money. Worded only from `refund_request_amount`: a request staff decide, never money sent,
+ * unless the server says that the money returns by itself.
  */
-export function cancellationOutcome(preview: CancellationPreview, visitFee: { amount: number }, atClinic = false, paidOnline?: { amount: number } | null, mayHavePaid = false, waiting = false): string {
+export function cancellationOutcome(preview: CancellationPreview, visitFee: { amount: number }, atClinic = false, paidOnline?: { amount: number } | null, mayHavePaid = false): string {
   if (preview.refund_request_amount) {
-    if (waiting) return `Cancelling returns all the money you paid: ${fee(preview.refund_request_amount)}.`;
+    if (returnsByItself(preview)) return `Cancelling returns all the money you paid: ${fee(preview.refund_request_amount)}.`;
     return `Cancelling will open a refund request for ${fee(preview.refund_request_amount)}. Staff must approve it before any money is returned.`;
   }
   if (visitFee.amount === 0) return 'This visit has no fee.';

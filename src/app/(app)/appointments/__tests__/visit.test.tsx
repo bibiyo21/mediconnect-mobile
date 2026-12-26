@@ -101,7 +101,7 @@ it('cancel shows the server outcome, needs a reason, and sends what was shown', 
   expect(screen.getByText('Choose a reason.')).toBeTruthy();
   await tap('I no longer need it', 'radio');
   await tap('Yes, cancel it');
-  expect(mocked.cancelVisit).toHaveBeenCalledWith('ap1', { reason: 'NO_LONGER_NEEDED', expected_refund_eligibility: 'FULL' }, expect.any(String));
+  expect(mocked.cancelVisit).toHaveBeenCalledWith('ap1', { reason: 'NO_LONGER_NEEDED', expected_refund_eligibility: 'FULL', expected_refund_by_itself: false }, expect.any(String));
   expect(screen.getByText('The visit was cancelled.')).toBeTruthy();
 });
 

@@ -14,8 +14,8 @@ import { MovePanel } from '@/features/appointments/MovePanel';
 import { useNow } from '@/features/appointments/useNow';
 import type { ActionName, Note } from '@/features/appointments/Outcome';
 import { ProposalPanel } from '@/features/appointments/ProposalPanel';
-import { PAY_GONE_BY_HAND, useByHand } from '@/features/booking/byHand';
 import { reservedText } from '@/features/booking/flow';
+import { AFTER_PAYING, PAY_GONE_BY_HAND } from '@/features/booking/terms';
 import type { Payment } from '@/features/payments/api';
 import { PaymentPanel } from '@/features/payments/PaymentPanel';
 import { useOffline } from '@/features/presence/hooks';
@@ -42,7 +42,6 @@ export default function Visit() {
   const [underReview, setUnderReview] = useState(false);
   // The payment's refund record, for what an ended request says about the money.
   const [refund, setRefund] = useState<Payment['refund']>(null);
-  const byHand = useByHand(id);
   const { refetch } = visit;
   useRefetchOnFocus(refetch);
   const queryClient = useQueryClient();
@@ -70,8 +69,10 @@ export default function Visit() {
 
   const v = visit.data;
   const waiting = stateText(v, now, refund);
-  // The server withdrew payment while the time is still reserved, at a clinic known to approve by hand.
-  const payGone = byHand && !v.allowed_actions.includes('pay') && v.hold_expires_at !== null && Date.parse(v.hold_expires_at) > serverNow(v.skew);
+  const byHand = v.approval_mode === 'MANUAL';
+  const reserved = v.hold_expires_at !== null && Date.parse(v.hold_expires_at) > serverNow(v.skew);
+  // The server withdrew payment while the time is still reserved, at a clinic that approves by hand.
+  const payGone = byHand && !v.allowed_actions.includes('pay') && reserved;
   // Not refetch(): the query library holds a read while the phone is offline, so a write waiting on it would be sent on
   // reconnect, long after the press. This read fails at once.
   const reload = async (): Promise<AppointmentDetail | undefined> => {
@@ -120,7 +121,7 @@ export default function Visit() {
         </>
       ) : null}
       {v.status === 'PENDING_PAYMENT' && !underReview ? (
-        <Notice tone="warning" message={payGone ? PAY_GONE_BY_HAND : `This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '', serverNow(v.skew))} ${v.allowed_actions.includes('pay') ? 'Pay below, or contact the clinic.' : 'Contact the clinic.'}`} />
+        <Notice tone="warning" message={payGone ? PAY_GONE_BY_HAND : `This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '', serverNow(v.skew))} ${v.allowed_actions.includes('pay') ? 'Pay below, or contact the clinic.' : 'Contact the clinic.'}${byHand && reserved ? ` ${AFTER_PAYING}` : ''}`} />
       ) : null}
       {waiting ? <Notice tone={v.status === 'PENDING_CONFIRMATION' ? 'warning' : 'info'} message={waiting} /> : null}
       {waiting && v.status !== 'PENDING_CONFIRMATION' ? <Button label="Book another time" variant="secondary" onPress={() => router.push({ pathname: '/directory/book/[doctorId]', params: { doctorId: v.doctor.id } })} /> : null}

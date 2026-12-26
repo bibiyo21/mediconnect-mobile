@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { View } from 'react-native';
 import * as api from '@/features/appointments/api';
-import { rememberByHand } from '@/features/booking/byHand';
 import * as payments from '@/features/payments/api';
 import { WalkInError } from '@/features/walkins/api';
 import VisitScreen from '../[id]';
@@ -37,9 +36,8 @@ const tap = async (name: string | RegExp, role: 'button' | 'radio' = 'button') =
 const see = (text: string | RegExp) => expect(screen.getByText(text)).toBeTruthy();
 const notSee = (text: string | RegExp) => expect(screen.queryByText(text)).toBeNull();
 let client: QueryClient;
-async function show(before?: (c: QueryClient) => void) {
+async function show() {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
-  before?.(client);
   await render(<QueryClientProvider client={client}><View><VisitScreen /></View></QueryClientProvider>);
   await settle();
   await settle();
@@ -51,7 +49,7 @@ afterEach(async () => {
 });
 
 const received = (over: Parameters<typeof aPayment>[0]) => aPayment({ status: 'PAID', amount: php(20000), paid_at: '2030-01-10T00:00:00Z', ...over });
-const waiting = anAppointment({ status: 'PENDING_CONFIRMATION', confirm_by: '2030-01-14T03:00:00Z', due_at_clinic: php(45000), paid_online: php(20000), due_online: php(0), allowed_actions: ['cancel'], cancellation_preview: { refund_eligibility: 'FULL', refund_request_amount: php(20000), free_cancel_until: '2030-01-14T03:00:00Z' } });
+const waiting = anAppointment({ status: 'PENDING_CONFIRMATION', confirm_by: '2030-01-14T03:00:00Z', due_at_clinic: php(45000), paid_online: php(20000), due_online: php(0), allowed_actions: ['cancel'], cancellation_preview: { refund_eligibility: 'FULL', refund_request_amount: php(20000), free_cancel_until: '2030-01-14T03:00:00Z', refund_by_itself: true } });
 
 it('waiting, paid: says so, offers no payment, and cancelling returns all of it', async () => {
   mocked.fetchVisit.mockResolvedValue(waiting);
@@ -96,24 +94,42 @@ it('a fee waived by staff has its line', async () => {
   see('The clinic waived the reservation fee. You pay at the clinic.');
 });
 
-const unpaid = (allowed_actions: ReturnType<typeof anAppointment>['allowed_actions']) =>
-  anAppointment({ status: 'PENDING_PAYMENT', allowed_actions, hold_expires_at: new Date(Date.now() + 600_000).toISOString(), due_at_clinic: php(45000), paid_online: php(0), due_online: php(20000) });
+const unpaid = (allowed_actions: ReturnType<typeof anAppointment>['allowed_actions'], approval_mode?: 'AUTO' | 'MANUAL') =>
+  anAppointment({ status: 'PENDING_PAYMENT', approval_mode, allowed_actions, hold_expires_at: new Date(Date.now() + 600_000).toISOString(), due_at_clinic: php(45000), paid_online: php(0), due_online: php(20000) });
 const GONE = 'This visit can no longer be paid for here. The clinic may not have enough time left to answer before it. Book another time, or contact the clinic.';
+const THEN = /After you pay, the clinic must still approve your request\./;
+const SEND = 'To send your request to the clinic, pay ₱200.00.';
 
-it('payment no longer offered at a clinic known to approve by hand: says so on the page and in the payment part', async () => {
-  mocked.fetchVisit.mockResolvedValue(unpaid([]));
+it('unpaid at a clinic that approves by hand: says that approval follows the payment', async () => {
+  mocked.fetchVisit.mockResolvedValue(unpaid(['pay'], 'MANUAL'));
   mocked.fetchPayment.mockResolvedValue(null);
-  await show((c) => rememberByHand(c, 'ap1'));
-  expect(screen.getAllByText(GONE)).toHaveLength(2);
-  notSee(/Online payment is not available right now/);
+  await show();
+  see(/^This visit is not confirmed until it is paid\..*After you pay, the clinic must still approve your request\.$/);
+  see(SEND);
 });
 
-it('where the app cannot know that, the text is as before', async () => {
-  mocked.fetchVisit.mockResolvedValue(unpaid([]));
+it.each([['AUTO' as const], [undefined]])('unpaid where approval_mode is %s: as before', async (mode) => {
+  mocked.fetchVisit.mockResolvedValue(unpaid(['pay'], mode));
   mocked.fetchPayment.mockResolvedValue(null);
+  await show();
+  see(/^This visit is not confirmed until it is paid\./);
+  notSee(THEN);
+  notSee(SEND);
+  await cleanup();
+  mocked.fetchVisit.mockResolvedValue(unpaid([], mode));
   await show();
   see(/Online payment is not available right now/);
   notSee(GONE);
+});
+
+it('payment no longer offered at a clinic that approves by hand: says so on the page and in the payment part', async () => {
+  mocked.fetchVisit.mockResolvedValue(unpaid([], 'MANUAL'));
+  mocked.fetchPayment.mockResolvedValue(null);
+  await show();
+  expect(screen.getAllByText(GONE)).toHaveLength(2);
+  notSee(/Online payment is not available right now/);
+  notSee(THEN);
+  notSee(SEND);
 });
 
 it('a start refused because the clinic has no time left: its text, no form after it, and it is remembered', async () => {
@@ -130,7 +146,6 @@ it('a start refused because the clinic has no time left: its text, no form after
   notSee(/Online payment is not available right now/);
   expect(screen.getByRole('button', { name: 'Book another time' })).toBeTruthy();
   expect(mocked.startPayment).toHaveBeenCalledTimes(1);
-  expect(client.getQueryData(['by-hand', 'ap1'])).toBe(true);
 });
 
 it('another 404 than the API’s own is "could not check" in the payment card', async () => {
@@ -151,4 +166,41 @@ it('after that refusal an open payment offers no link and no restart', async () 
   see('It is too late for the clinic to answer before this visit, so it can no longer be paid for. Book another time.');
   expect(screen.queryByRole('button', { name: 'Get the payment link again' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Open payment page' })).toBeNull();
+});
+
+it('the clinic approves while the cancel question is open: nothing is cancelled, and the new outcome is asked with a new key', async () => {
+  const preview = { refund_eligibility: 'FULL' as const, refund_request_amount: php(20000), free_cancel_until: '2030-01-14T03:00:00Z' };
+  mocked.fetchVisit.mockResolvedValue(waiting);
+  mocked.fetchPayment.mockResolvedValue(received({ appointment_status: 'PENDING_CONFIRMATION' }));
+  mocked.cancelVisit.mockImplementationOnce(async () => {
+    mocked.fetchVisit.mockResolvedValue({ ...waiting, status: 'CONFIRMED', confirm_by: undefined, cancellation_preview: preview });
+    throw new WalkInError(409, { code: 'INVALID_STATE_TRANSITION', reason_code: 'refund_changed' });
+  }).mockResolvedValue(undefined);
+  await show();
+  await tap('Cancel visit');
+  see('Cancelling returns all the money you paid: ₱200.00.');
+  await tap('Another reason', 'radio');
+  await tap('Yes, cancel it');
+  see(/refund outcome changed, so nothing was cancelled/);
+  see('Cancelling will open a refund request for ₱200.00. Staff must approve it before any money is returned.');
+  notSee(/returns all the money/);
+  expect(mocked.cancelVisit).toHaveBeenCalledTimes(1);
+  await tap('Yes, cancel it');
+  const [first, second] = mocked.cancelVisit.mock.calls;
+  expect(first[1]).toStrictEqual({ reason: 'OTHER', expected_refund_eligibility: 'FULL', expected_refund_by_itself: true });
+  expect(second[1]).toStrictEqual({ reason: 'OTHER', expected_refund_eligibility: 'FULL', expected_refund_by_itself: false });
+  expect(second[2]).not.toBe(first[2]);
+});
+
+it('a waiting visit whose preview does not say the money returns by itself: no such sentence, and false is sent', async () => {
+  mocked.fetchVisit.mockResolvedValue({ ...waiting, cancellation_preview: { refund_eligibility: 'FULL', refund_request_amount: php(20000), free_cancel_until: '2030-01-14T03:00:00Z' } });
+  mocked.fetchPayment.mockResolvedValue(received({ appointment_status: 'PENDING_CONFIRMATION' }));
+  mocked.cancelVisit.mockResolvedValue(undefined);
+  await show();
+  await tap('Cancel visit');
+  notSee(/returns all the money you paid:/);
+  see(/Staff must approve/);
+  await tap('Another reason', 'radio');
+  await tap('Yes, cancel it');
+  expect(mocked.cancelVisit.mock.calls[0][1]).toStrictEqual({ reason: 'OTHER', expected_refund_eligibility: 'FULL', expected_refund_by_itself: false });
 });

@@ -13,8 +13,8 @@ import { visitKeys, type AppointmentDetail } from '@/features/appointments/api';
 import { fee, when } from '@/features/appointments/copy';
 import { ending, paysAtClinic } from '@/features/appointments/money';
 import { Outcome, type Note, type Result } from '@/features/appointments/Outcome';
-import { PAY_GONE_BY_HAND, rememberByHand, useByHand } from '@/features/booking/byHand';
 import { countdownText, inDoubt, keepsKey, secondsLeft } from '@/features/booking/flow';
+import { PAY_GONE_BY_HAND } from '@/features/booking/terms';
 import { focusElement } from '@/features/hmo/focus';
 import { WalkInError } from '@/features/walkins/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
@@ -55,7 +55,6 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
   const keys = useRef(new IntentKeys());
   // The server refused: the clinic has no time left to answer. No payment form after that.
   const [tooLate, setTooLate] = useState(false);
-  const byHand = useByHand(visit.id);
   const sending = useRef(false);
   const say = (tone: Result['tone'], text: string) => setNote({ at: 'pay', tone, text });
   // The reads made before automatic checking of this payment began.
@@ -192,10 +191,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
         setUnknown(false);
         const code = error instanceof WalkInError ? error.reasonCode : null;
         say('error', PAY_REFUSALS[code ?? ''] ?? PAY_REFUSALS.not_awaiting_payment);
-        if (code === 'approval_time_passed') {
-          setTooLate(true);
-          rememberByHand(queryClient, visit.id);
-        }
+        if (code === 'approval_time_passed') setTooLate(true);
         void refetch();
         await reload();
       } else if (error instanceof ApiError && error.code === 'CONCURRENT_MODIFICATION') {
@@ -300,6 +296,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
   // A request that ended says why on the visit screen, with its own way to book again.
   const bookAgain = ended && !canPay && !ending(visit) && (visit.status === 'EXPIRED' || (unpaid && holdPassed));
   const unavailable = unpaid && !canPay && !open && ended && !holdPassed;
+  const byHand = visit.approval_mode === 'MANUAL';
   // The server's online part while one is due (a reservation fee alone); the fee where the answer has no online amounts.
   // A visit paid at the clinic has nothing due here, also when money arrived for it.
   const due = paysAtClinic(visit) ? null : visit.due_online ? (unpaid ? visit.due_online : null) : visit.fee;
@@ -315,7 +312,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
       ) : null}
       {deadline ? <TimeLeft until={deadline} skew={skew} onPassed={() => { setNow(Date.now()); void refetch(); void reload(); }} /> : null}
       {payment && !open && payment.id === gaveUp && !moneyRefund(payment) ? <Notice tone="info" message={GIVEN_UP} /> : null}
-      {unavailable && !tooLate ? <Notice tone="warning" message={byHand ? PAY_GONE_BY_HAND : PAY_UNAVAILABLE} /> : null}
+      {unavailable && !tooLate ? <Notice tone="warning" message={byHand && visit.hold_expires_at !== null ? PAY_GONE_BY_HAND : PAY_UNAVAILABLE} /> : null}
 
       {open && payment ? (
         <>
@@ -345,6 +342,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
               setMethodError('');
             }}
           />
+          {byHand ? <Text style={styles.body}>{`To send your request to the clinic, pay ${fee(visit.due_online ?? visit.fee)}.`}</Text> : null}
           <Text style={styles.meta}>You approve the payment and enter any wallet or card details on the provider&apos;s page, not in this app.</Text>
           <Text style={styles.meta}>To change the method after you start, cancel that payment first.</Text>
           <Button

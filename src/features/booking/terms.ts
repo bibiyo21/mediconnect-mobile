@@ -27,6 +27,9 @@ export async function fetchTerms(reservationId: string, payer: Terms['payer_type
 export const TERMS_CHANGED = 'The price or rules changed, so nothing was booked. Check the changes, then try again.';
 export const UPDATE_REQUIRED = 'This version of the app is too old to book here, so nothing was booked. Update the app, then try again.';
 export const PAID_THEN_APPROVED = 'First you pay online. Then the clinic must approve your request before your visit is confirmed. If the clinic declines or does not answer in time, all the money you paid is returned. If you do not pay in time, the time is released and you do not have a visit. Online payment is still being set up and may not work yet.';
+export const AFTER_PAYING = 'After you pay, the clinic must still approve your request.';
+/** Payment is no longer offered while the time is still reserved, at a clinic that approves by hand. */
+export const PAY_GONE_BY_HAND = 'This visit can no longer be paid for here. The clinic may not have enough time left to answer before it. Book another time, or contact the clinic.';
 export const CHOOSE_PAYMENT = 'Choose how to pay.';
 export const APPROVAL_NOTE = 'The clinic must approve your request before your visit is confirmed. If it does not answer in time, the request ends and the time is released.';
 /** The last sentence stays until a payment provider is connected. */

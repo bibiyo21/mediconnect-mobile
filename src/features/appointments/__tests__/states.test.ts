@@ -40,8 +40,8 @@ it('says that the staff waived the fee, only where a visit takes or took place',
   expect(waivedText(anAppointment())).toBeNull();
 });
 
-it('while the clinic has not answered, cancelling returns the money by itself', () => {
+it('the money returns by itself only where the server says so', () => {
   const preview = { refund_eligibility: 'FULL' as const, refund_request_amount: php(20000), free_cancel_until: '2030-01-14T03:00:00Z' };
-  expect(cancellationOutcome(preview, php(65000), false, php(20000), true, true)).toBe('Cancelling returns all the money you paid: ₱200.00.');
-  expect(cancellationOutcome(preview, php(65000), false, php(20000), true, false)).toMatch(/Staff must approve/);
+  expect(cancellationOutcome({ ...preview, refund_by_itself: true }, php(65000), false, php(20000), true)).toBe('Cancelling returns all the money you paid: ₱200.00.');
+  expect(cancellationOutcome(preview, php(65000), false, php(20000), true)).toMatch(/Staff must approve/);
 });

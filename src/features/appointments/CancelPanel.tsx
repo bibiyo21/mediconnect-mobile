@@ -15,7 +15,7 @@ import { userMessage } from '@/lib/errors';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 import { cancelVisit, type AppointmentDetail, type CancelBody } from './api';
-import { CANCEL_CLOSED, CANCEL_GONE, CANCEL_UNKNOWN, cancellationOutcome, CANCELLED, freeCancelText, REASONS, type CancellationPreview } from './copy';
+import { CANCEL_CLOSED, CANCEL_GONE, CANCEL_UNKNOWN, cancellationOutcome, CANCELLED, freeCancelText, REASONS, returnsByItself, type CancellationPreview } from './copy';
 import { paysAtClinic } from './money';
 import { Heading, Outcome, type Note, type Result } from './Outcome';
 
@@ -92,7 +92,7 @@ export function CancelPanel({ visit, offline, reload, open, blocked, onOpen, not
     onNote(null);
     setBusy(true);
     // Null is a real value: there was nothing to refund when this was read.
-    const body: CancelBody = { reason, expected_refund_eligibility: shown.preview.refund_eligibility };
+    const body: CancelBody = { reason, expected_refund_eligibility: shown.preview.refund_eligibility, expected_refund_by_itself: returnsByItself(shown.preview) };
     const intent = `cancel|${visit.id}|${JSON.stringify(body)}`;
     try {
       await cancelVisit(visit.id, body, keys.keyFor(intent));
@@ -165,9 +165,8 @@ export function CancelPanel({ visit, offline, reload, open, blocked, onOpen, not
   }
 
   const preview = typeof shown === 'object' ? shown.preview : null;
-  // While the clinic has not answered, money paid goes back by itself: the free-cancellation time says nothing there.
-  const waiting = visit.status === 'PENDING_CONFIRMATION';
-  const free = preview && !(waiting && preview.refund_request_amount) ? freeCancelText(preview) : null;
+  // Where the money goes back by itself, the free-cancellation time says nothing.
+  const free = preview && !returnsByItself(preview) ? freeCancelText(preview) : null;
   return (
     <Card>
       <Heading>Cancel this visit?</Heading>
@@ -175,7 +174,7 @@ export function CancelPanel({ visit, offline, reload, open, blocked, onOpen, not
       {note?.above ? <Outcome note={note} /> : null}
       {shown === 'reading' ? <StateView state="loading" message="Checking what cancelling would do" /> : null}
       {shown === 'failed' ? <StateView state="error" message="We could not check what cancelling would do, so nothing was cancelled." onRetry={read} /> : null}
-      {preview ? <Notice tone="warning" message={cancellationOutcome(preview, visit.fee, paysAtClinic(visit), visit.paid_online, typeof shown === 'object' && shown.mayHavePaid, waiting)} /> : null}
+      {preview ? <Notice tone="warning" message={cancellationOutcome(preview, visit.fee, paysAtClinic(visit), visit.paid_online, typeof shown === 'object' && shown.mayHavePaid)} /> : null}
       {free ? <Text style={styles.body}>{free}</Text> : null}
       <ChoiceGroup<Reason>
         label="Reason"

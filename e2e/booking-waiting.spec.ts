@@ -34,7 +34,7 @@ for (const scheme of ['light', 'dark'] as const) {
     test('a paid request waits, and the cancel question says all of it returns', async ({ page }) => {
       await open(
         page,
-        visit({ status: 'PENDING_CONFIRMATION', confirm_by: '2030-01-14T03:00:00Z', allowed_actions: ['cancel'], cancellation_preview: { refund_eligibility: 'FULL', refund_request_amount: php(20000), free_cancel_until: '2030-01-14T03:00:00Z' } }),
+        visit({ status: 'PENDING_CONFIRMATION', confirm_by: '2030-01-14T03:00:00Z', allowed_actions: ['cancel'], cancellation_preview: { refund_eligibility: 'FULL', refund_request_amount: php(20000), free_cancel_until: '2030-01-14T03:00:00Z', refund_by_itself: true } }),
         received({ appointment_status: 'PENDING_CONFIRMATION' }),
       );
       await expect(page.getByText(/^We received your payment\. Your visit is not confirmed yet\./)).toBeVisible();
@@ -58,6 +58,42 @@ for (const scheme of ['light', 'dark'] as const) {
       await check(page);
     });
 
+    test('an unpaid visit at a clinic that approves by hand, opened on its own', async ({ page }) => {
+      await open(page, visit({ status: 'PENDING_PAYMENT', approval_mode: 'MANUAL', allowed_actions: ['pay'], hold_expires_at: new Date(Date.now() + 600_000).toISOString(), paid_online: php(0), due_online: php(20000) }), null);
+      await expect(page.getByText(/After you pay, the clinic must still approve your request\./)).toBeVisible();
+      await expect(page.getByText('To send your request to the clinic, pay ₱200.00.')).toBeVisible();
+      await check(page);
+    });
+
+    test('the clinic approves while the cancel question is open: nothing is cancelled, then asked again', async ({ page }) => {
+      const preview = { refund_eligibility: 'FULL' as const, refund_request_amount: php(20000), free_cancel_until: '2030-01-14T03:00:00Z' };
+      const waiting = visit({ status: 'PENDING_CONFIRMATION', confirm_by: '2030-01-14T03:00:00Z', allowed_actions: ['cancel'], cancellation_preview: { ...preview, refund_by_itself: true } });
+      const sent: unknown[] = [];
+      const keys: (string | undefined)[] = [];
+      await open(page, waiting, received({ appointment_status: 'PENDING_CONFIRMATION' }));
+      await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply<Data<'/appointments/{id}'>>(sent.length ? visit({ status: 'CONFIRMED', allowed_actions: ['cancel'], cancellation_preview: preview }) : waiting)));
+      await page.route(/\/api\/v1\/appointments\/ap1\/cancel$/, (route) => {
+        sent.push(route.request().postDataJSON());
+        keys.push(route.request().headers()['idempotency-key']);
+        return route.fulfill(sent.length === 1 ? { status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'INVALID_STATE_TRANSITION', reason_code: 'refund_changed', message: 'Changed.', errors: {} }) } : reply<Data<'/appointments/{id}/cancel', 'post'>>(waiting));
+      });
+      await page.getByRole('button', { name: 'Cancel visit' }).click();
+      await expect(page.getByText('Cancelling returns all the money you paid: ₱200.00.')).toBeVisible();
+      await page.getByRole('radio', { name: 'Another reason' }).click();
+      await page.getByRole('button', { name: 'Yes, cancel it' }).click();
+      await expect(page.getByText(/nothing was cancelled/)).toBeVisible();
+      await expect(page.getByText(/Staff must approve/)).toBeVisible();
+      await expect(page.getByText(/returns all the money you paid:/)).toHaveCount(0);
+      await check(page);
+      await page.getByRole('button', { name: 'Yes, cancel it' }).click();
+      await expect.poll(() => sent.length).toBe(2);
+      expect(sent).toEqual([
+        { reason: 'OTHER', expected_refund_eligibility: 'FULL', expected_refund_by_itself: true },
+        { reason: 'OTHER', expected_refund_eligibility: 'FULL', expected_refund_by_itself: false },
+      ]);
+      expect(keys[1]).not.toBe(keys[0]);
+    });
+
     test('a fee waived by staff has its line', async ({ page }) => {
       await open(page, visit({ reservation_fee_waived_by_clinic: true, due_at_clinic: php(65000), paid_online: undefined, due_online: undefined }), null);
       await expect(page.getByText('The clinic waived the reservation fee. You pay at the clinic.')).toBeVisible();
@@ -72,7 +108,7 @@ for (const scheme of ['light', 'dark'] as const) {
           { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0), approval_mode: 'MANUAL' },
         ],
       });
-      const unpaid = visit({ status: 'PENDING_PAYMENT', allowed_actions: [], hold_expires_at: new Date(Date.now() + 600_000).toISOString(), paid_online: php(0), due_online: php(20000) });
+      const unpaid = visit({ status: 'PENDING_PAYMENT', approval_mode: 'MANUAL', allowed_actions: [], hold_expires_at: new Date(Date.now() + 600_000).toISOString(), paid_online: php(0), due_online: php(20000) });
       await page.route(/\/availability\/holds$/, (route) => route.fulfill(reply<Data<'/availability/holds', 'post'>>({ reservation_id: HOLD, slot_id: 'x', starts_at: unpaid.starts_at, ends_at: unpaid.ends_at, expires_at: unpaid.hold_expires_at! }, 201)));
       await page.route(/\/availability\/holds\/[^/]+\/terms(\?.*)?$/, (route) => route.fulfill(reply<Data<'/availability/holds/{reservationId}/terms'>>(byHand)));
       await page.route(/\/api\/v1\/appointments\?.*$/, (route) => route.fulfill(reply<Data<'/appointments'>>([])));
