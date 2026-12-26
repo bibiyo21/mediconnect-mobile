@@ -40,7 +40,8 @@ export default function Visit() {
   const [note, setNote] = useState<Note | null>(null);
   // One action at a time: cancel, move, or the answer to one proposal.
   const [active, setActive] = useState<string | null>(null);
-  const [underReview, setUnderReview] = useState(false);
+  // Whether finance checks the payment; null until the payment is read.
+  const [review, setReview] = useState<boolean | null>(null);
   // The payment's refund record, for what an ended request says about the money.
   const [refund, setRefund] = useState<Payment['refund']>(null);
   const { refetch } = visit;
@@ -83,7 +84,10 @@ export default function Visit() {
   const canPay = v.allowed_actions.includes('pay');
   // Why the server offers no payment. The payment card says it, so the notice here tells nobody how to pay.
   const blocked = !canPay && v.pay_blocked_reason !== 'not_awaiting_payment' ? v.pay_blocked_reason : undefined;
-  const reviewing = underReview || blocked === 'payment_under_review';
+  const readsPayment = v.payer_type === 'SELF_PAY' && v.fee.amount > 0;
+  const reviewing = review === true || blocked === 'payment_under_review';
+  // Another time is offered only once it is known that finance checks no payment for this visit.
+  const mayBookAgain = !reviewing && (!readsPayment || review === false);
   // The server's "hold expired" counts even where this device's clock says otherwise.
   const reservedNow = blocked === 'hold_expired' ? Number.MAX_SAFE_INTEGER : serverNow(v.skew);
   const howToPay = canPay ? ' Pay below, or contact the clinic.' : !blocked || blocked === 'hold_expired' ? ' Contact the clinic.' : '';
@@ -138,7 +142,7 @@ export default function Visit() {
         <Notice tone="warning" message={`This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '', reservedNow)}${howToPay}${byHand && reserved && !blocked ? ` ${AFTER_PAYING}` : ''}`} />
       ) : null}
       {waiting ? <Notice tone={v.status === 'PENDING_CONFIRMATION' ? 'warning' : 'info'} message={waiting} /> : null}
-      {waiting && v.status !== 'PENDING_CONFIRMATION' && !reviewing ? <Button label="Book another time" variant="secondary" onPress={() => router.push({ pathname: '/directory/book/[doctorId]', params: { doctorId: v.doctor.id } })} /> : null}
+      {waiting && v.status !== 'PENDING_CONFIRMATION' && mayBookAgain ? <Button label="Book another time" variant="secondary" onPress={() => router.push({ pathname: '/directory/book/[doctorId]', params: { doctorId: v.doctor.id } })} /> : null}
       {waivedText(v) ? <Notice tone="info" message={waivedText(v)!} /> : null}
       {v.needs_rescheduling ? (
         <Notice tone="warning" message={`The clinic changed its schedule and this visit needs a new time. ${v.reschedule_proposal ? 'See the proposed time below.' : v.allowed_actions.includes('reschedule') ? 'Move it below, or contact the clinic.' : 'Contact the clinic.'}`} />
@@ -157,7 +161,7 @@ export default function Visit() {
         {moneyLines(v).map((line) => <Fact key={line.label} label={line.label} value={line.value} />)}
       </Card>
       {v.desk_payments?.length ? <DeskPayments payments={v.desk_payments} /> : null}
-      {v.payer_type === 'SELF_PAY' && v.fee.amount > 0 ? <PaymentPanel key={v.id} visit={v} offline={offline} reload={reload} blocked={active !== null} onReview={setUnderReview} onRefund={setRefund} /> : null}
+      {readsPayment ? <PaymentPanel key={v.id} visit={v} offline={offline} reload={reload} blocked={active !== null} onReview={setReview} onRefund={setRefund} /> : null}
       <CheckInCard visit={v} offline={offline} onRefresh={reload} />
       {v.coverage ? <CoveragePanel key={`${v.coverage.id}:${v.starts_at}`} visit={v} coverage={v.coverage} offline={offline} onChanged={reload} /> : null}
       <MovePanel {...panel('move')} />

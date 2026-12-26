@@ -27,7 +27,7 @@ jest.mock('@/components/ui/Screen', () => {
 jest.mock('@/features/realtime/useRefetchOnFocus', () => ({ useRefetchOnFocus: () => undefined }));
 jest.mock('@/features/presence/hooks', () => ({ useOffline: () => false }));
 jest.mock('@/lib/api', () => ({ session: { mode: 'token', signOut: jest.fn() }, api: {}, prepareWrites: jest.fn() }));
-jest.mock('@/features/appointments/api', () => ({ ...jest.requireActual('@/features/appointments/api'), fetchVisits: jest.fn() }));
+jest.mock('@/features/appointments/api', () => ({ ...jest.requireActual('@/features/appointments/api'), fetchVisits: jest.fn(), fetchVisit: jest.fn() }));
 jest.mock('@/features/booking/api', () => ({ ...jest.requireActual('@/features/booking/api'), holdSlot: jest.fn(), releaseHold: jest.fn(), bookAppointment: jest.fn() }));
 jest.mock('@/features/booking/terms', () => ({ ...jest.requireActual('@/features/booking/terms'), fetchTerms: jest.fn() }));
 jest.mock('@/features/directory/api', () => ({ fetchDoctor: jest.fn(), fetchDoctorServices: jest.fn() }));
@@ -70,6 +70,7 @@ beforeEach(() => {
   mocked.fetchMyProfile.mockResolvedValue(aMyProfile());
   mocked.fetchDependents.mockResolvedValue([aDependent()]);
   mocked.fetchVisits.mockResolvedValue({ items: [], next: null });
+  mocked.fetchVisit.mockResolvedValue(anAppointment({ status: 'PENDING_PAYMENT', allowed_actions: ['pay'], hold_expires_at: '2030-01-15T00:00:00Z', due_at_clinic: php(45000), paid_online: php(0), due_online: php(20000) }));
   mocked.fetchCards.mockResolvedValue([aCard()]);
   mocked.holdSlot.mockResolvedValue({ reservation_id: 'r1', slot_id: 'slot1', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:20:00Z', expires_at: new Date(Date.now() + 600_000).toISOString(), skew: 0 });
   mocked.fetchTerms.mockResolvedValue(someTerms());

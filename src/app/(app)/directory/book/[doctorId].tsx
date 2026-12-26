@@ -3,8 +3,8 @@ import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ChoiceGroup, Notice, Screen, StateView } from '@/components/ui';
-import { fetchVisits } from '@/features/appointments/api';
-import { fee as peso, STATUS_LABELS, when } from '@/features/appointments/copy';
+import { fetchVisit, fetchVisits, visitKeys } from '@/features/appointments/api';
+import { fee as peso, STATUS_LABELS, statusLabel, when } from '@/features/appointments/copy';
 import { Fact } from '@/features/appointments/Fact';
 import { moneyLines, paysAtClinic, stateText } from '@/features/appointments/money';
 import { useNow } from '@/features/appointments/useNow';
@@ -17,6 +17,7 @@ import { useBooking, type Held, type Message } from '@/features/booking/useBooki
 import { fetchDoctor, fetchDoctorServices } from '@/features/directory/api';
 import { focusElement } from '@/features/hmo/focus';
 import { fetchDependents, fetchMyProfile } from '@/features/patients/api';
+import { PAY_REFUSALS, payBlockedText, UNDER_REVIEW } from '@/features/payments/copy';
 import { useOffline } from '@/features/presence/hooks';
 import { fetchOpenTimes, type OpenTime } from '@/features/scheduling/api';
 import { formatManilaTime } from '@/features/scheduling/format';
@@ -398,34 +399,59 @@ function Countdown({ hold, waiting, onExpired }: { hold: Held; waiting: boolean;
 }
 
 function Result({ booked, skew, listedFee, note, onBack }: { booked: Appointment; skew?: number; listedFee: { amount: number } | null; note?: string; onBack: () => void }) {
-  const now = useNow([booked.confirm_by], skew);
-  const confirmed = booked.status === 'CONFIRMED';
-  const unpaid = booked.status === 'PENDING_PAYMENT';
-  const waiting = booked.status === 'PENDING_CONFIRMATION';
-  const title = confirmed ? 'Appointment confirmed' : unpaid ? 'Payment needed' : waiting ? 'Waiting for the clinic' : 'Booking received';
+  const offline = useOffline();
+  const toPay = booked.status === 'PENDING_PAYMENT';
+  // The booking is made. Whether it can be paid is the server's answer about the visit, read before "Pay" is offered.
+  const read = useQuery({ queryKey: visitKeys.one(booked.id), queryFn: () => fetchVisit(booked.id), enabled: toPay, staleTime: 0, refetchOnMount: 'always' });
+  const latest = toPay && read.isFetchedAfterMount ? read.data : undefined;
+  const visit = latest ?? booked;
+  const now = useNow([visit.confirm_by], latest?.skew ?? skew);
+  const confirmed = visit.status === 'CONFIRMED';
+  const unpaid = visit.status === 'PENDING_PAYMENT';
+  const waiting = visit.status === 'PENDING_CONFIRMATION';
+  const refused = unpaid && !!latest && !latest.allowed_actions.includes('pay');
+  // Never on a guess: not from a read that failed, and not while offline.
+  const payable = unpaid && !offline && !read.isError && latest?.allowed_actions.includes('pay') ? latest : null;
+  const reason = refused ? latest.pay_blocked_reason : undefined;
+  const why = refused ? payBlockedText(reason) : null;
+  const reviewing = reason === 'payment_under_review';
+  // The server's "hold expired" counts even where this device's clock says otherwise.
+  const reserved = reservedText(visit.hold_expires_at, visit.hold_expires_at ? when(visit.hold_expires_at) : '', reason === 'hold_expired' ? Number.MAX_SAFE_INTEGER : undefined);
+  const title = confirmed ? 'Appointment confirmed' : unpaid && !refused ? 'Payment needed' : waiting ? 'Waiting for the clinic' : 'Booking received';
+  const open = () => router.replace({ pathname: '/appointments/[id]', params: { id: booked.id } });
   return (
     <Screen title={title}>
       {note ? <Notice tone="info" message={note} /> : null}
       <StepStart>
         {confirmed ? <Notice tone="success" message="Your visit is booked." /> : null}
-        {unpaid ? <Notice tone="warning" message={`${PAYMENT_NEEDED}${reservedText(booked.hold_expires_at, booked.hold_expires_at ? when(booked.hold_expires_at) : '')}${booked.approval_mode === 'MANUAL' ? ` ${AFTER_PAYING}` : ''}`} /> : null}
-        {confirmed && paysAtClinic(booked) ? <Notice tone="info" message="You pay at the clinic. You do not pay anything online." /> : null}
-        {waiting ? <Notice tone="warning" message={`Your request was sent. ${stateText(booked, now)}`} /> : null}
-        {!confirmed && !unpaid && !waiting ? <Notice tone="warning" message="This visit is not confirmed yet. Ask the clinic." /> : null}
+        {unpaid && !refused ? <Notice tone="warning" message={`${PAYMENT_NEEDED}${reserved}${booked.approval_mode === 'MANUAL' ? ` ${AFTER_PAYING}` : ''}`} /> : null}
+        {refused && !reviewing ? <Notice tone="warning" message={`This visit is not confirmed until it is paid.${reserved}${reason === 'hold_expired' ? ' Contact the clinic.' : ''}`} /> : null}
+        {reviewing ? <Notice tone="info" message={`${UNDER_REVIEW} Your visit is not confirmed.`} /> : why ? <Notice tone="warning" message={why} /> : null}
+        {confirmed && paysAtClinic(visit) ? <Notice tone="info" message="You pay at the clinic. You do not pay anything online." /> : null}
+        {waiting ? <Notice tone="warning" message={`Your request was sent. ${stateText(visit, now)}`} /> : null}
+        {!confirmed && !unpaid && !waiting ? <Notice tone="warning" message={toPay ? stateText(visit, now) ?? PAY_REFUSALS.not_awaiting_payment : 'This visit is not confirmed yet. Ask the clinic.'} /> : null}
       </StepStart>
       {listedFee && listedFee.amount !== booked.fee.amount ? <Notice tone="warning" message={`The fee for this visit is ${peso(booked.fee)}. The listed fee was ${peso(listedFee)} when you held the time.`} /> : null}
       <Card title="Details">
         <Fact label="Reference" value={booked.reference_code} />
+        {toPay && !unpaid ? <Fact label="Status" value={statusLabel(visit)} /> : null}
         <Fact label="When" value={when(booked.starts_at)} />
         <Fact label="Doctor" value={booked.doctor.display_name} />
         {booked.location ? <Fact label="Where" value={`${booked.location.clinic_name}, ${booked.location.name}`} /> : null}
         <Fact label="Patient" value={`${booked.patient.first_name} ${booked.patient.last_name}`} />
         <Fact label="Fee" value={peso(booked.fee)} />
-        {moneyLines(booked).map((line) => <Fact key={line.label} label={line.label} value={line.value} />)}
+        {moneyLines(visit).map((line) => <Fact key={line.label} label={line.label} value={line.value} />)}
         <Fact label="Payment" value={booked.payer_type === 'HMO' ? 'HMO' : 'I will pay myself'} />
       </Card>
       {booked.payer_type === 'HMO' ? <Notice tone="warning" message={COVERAGE_PENDING} /> : null}
-      <Button label={unpaid ? `Pay ${peso(booked.due_online ?? booked.fee)}` : 'View this visit'} onPress={() => router.replace({ pathname: '/appointments/[id]', params: { id: booked.id } })} />
+      {unpaid && offline ? (
+        <StateView state="error" message="You are offline. Connect to the internet to see this visit." onRetry={() => void read.refetch()} />
+      ) : unpaid && read.isError ? (
+        <StateView state="error" message={userMessage(read.error)} onRetry={() => void read.refetch()} />
+      ) : unpaid && !latest ? (
+        <StateView state="loading" message="Checking payment" />
+      ) : null}
+      {payable ? <Button label={`Pay ${peso(payable.due_online ?? payable.fee)}`} onPress={open} /> : <Button label="View this visit" onPress={open} />}
       <Button label="Back to doctor" variant="secondary" onPress={onBack} />
     </Screen>
   );

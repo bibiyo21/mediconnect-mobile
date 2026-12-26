@@ -26,9 +26,11 @@ export const CANCEL_PENDING = 'You asked to cancel this payment, so money paid f
 
 export const PAY_UNKNOWN = 'We do not know whether the payment was started. Press "Try again"; it will not start it twice.';
 export const PAY_UNAVAILABLE = 'Online payment is not available right now. Your visit is not confirmed. Try again later, or contact the clinic.';
+/** The website's sentence, word for word. */
+export const UNDER_REVIEW = 'We received a payment that does not match the amount. Our finance team is checking it. Do not pay again.';
 export const PAY_REFUSALS: Record<string, string> = {
   payment_in_progress: 'A payment with another method is already in progress. Finish it, or cancel it and then choose another method.',
-  payment_under_review: 'A payment for this visit is being checked by our finance team. Please do not pay again.',
+  payment_under_review: UNDER_REVIEW,
   hold_expired: 'The reserved time has ended, so it can no longer be paid for. Book again.',
   not_awaiting_payment: 'This visit is no longer waiting for payment.',
   approval_time_passed: 'It is too late for the clinic to answer before this visit, so it can no longer be paid for. Book another time.',
@@ -82,7 +84,7 @@ export function outcome(p: Payment): { tone: 'error' | 'success' | 'info'; text:
   const unpaid = p.appointment_status === 'PENDING_PAYMENT';
   const tail = unpaid ? ' Your visit is not confirmed.' : '';
   // Money arrived but not the amount asked for: finance is checking it, whatever the payment's status says.
-  if (p.under_review) return { tone: 'info', text: `We received a payment that our finance team has to check. Please do not pay again.${tail}` };
+  if (p.under_review) return { tone: 'info', text: `${UNDER_REVIEW}${tail}` };
   if (isOpen(p)) return { tone: 'info', text: `Your ${methodName(p.method)} payment of ${fee(p.amount)} is not confirmed yet.` };
   if (p.status === 'FAILED') return { tone: 'error', text: `The payment did not go through.${tail}` };
   if (p.status === 'EXPIRED') return { tone: 'error', text: `The payment expired before it was completed.${tail}` };

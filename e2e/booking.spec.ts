@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { axeViolations, expectNoHorizontalScroll, mockApi, patientProfile, ok as answer } from './helpers';
-import type { Card, Data, Schema } from '../testing/contract';
+import { anAppointment, type Card, type Data, type Schema } from '../testing/contract';
 
 /** Booking an in-person visit (6M-1). The API is mocked; synthetic data only. */
 const DOCTOR = '01a1ed01-0000-7000-8000-00000000d001';
@@ -45,6 +45,8 @@ async function mockBooking(page: Page, { book, hold, release, visits = [], holdM
     record(route);
     return book ? book(route) : route.fulfill(reply<Data<'/appointments', 'post'>>(appointment({ status: 'PENDING_PAYMENT', hold_expires_at: START }), 201));
   });
+  // The screen after booking reads the visit before it offers "Pay".
+  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply<Data<'/appointments/{id}'>>(anAppointment({ id: 'ap1', status: 'PENDING_PAYMENT', allowed_actions: ['pay'], hold_expires_at: START }))));
   await page.route(/\/patients\/me\/hmo-memberships(\?.*)?$/, (route) => route.fulfill(reply<Card[]>([card])));
   return sent;
 }

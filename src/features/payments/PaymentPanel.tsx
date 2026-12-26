@@ -38,8 +38,8 @@ interface Props {
   reload: () => Promise<unknown>;
   /** Another action is open on the visit: offer no payment button next to it. */
   blocked: boolean;
-  /** Tells the screen that finance is checking this payment, so nothing there asks to pay. */
-  onReview?: (underReview: boolean) => void;
+  /** Tells the screen whether finance is checking this payment (null while not read), so nothing there asks to pay or book. */
+  onReview?: (underReview: boolean | null) => void;
   /** Tells the screen what the payment's refund record says. */
   onRefund?: (refund: Payment['refund']) => void;
 }
@@ -153,10 +153,11 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
     if (kept) focusElement(cancelRef.current);
   }, [kept]);
 
-  const underReview = !!payment?.under_review;
+  const review = payment === undefined ? null : !!payment?.under_review;
+  const underReview = review === true;
   useEffect(() => {
-    onReview?.(underReview);
-  }, [underReview, onReview]);
+    onReview?.(review);
+  }, [review, onReview]);
 
   const refund = payment?.refund ?? null;
   useEffect(() => {
@@ -318,6 +319,9 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
   const unavailable = unpaid && !canPay && !open && ended && !holdPassed;
   // The one sentence about why it cannot be paid. A payment under review says so itself.
   const why = underReview ? null : reason ? (holdPassed && !reviewing ? null : reasonText) : unavailable && !late ? PAY_UNAVAILABLE : null;
+  // Finance is checking: an earlier refusal that says to book again does not stay on the screen.
+  const stale = reviewing && !!note && [PAY_REFUSALS.hold_expired, PAY_REFUSALS.approval_time_passed, PAY_REFUSALS.payment_under_review].includes(note.text);
+  const shownNote = stale ? null : note;
   const byHand = visit.approval_mode === 'MANUAL';
   // Nothing to pay with any more: refused as too late, or the server does not offer payment.
   const withdrawn = late || !canPay;
@@ -336,7 +340,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
       ) : null}
       {deadline ? <TimeLeft silent={withdrawn} until={deadline} skew={skew} onPassed={() => { setNow(Date.now()); void refetch(); void reload(); }} /> : null}
       {payment && !open && payment.id === gaveUp && !moneyRefund(payment) ? <Notice tone="info" message={GIVEN_UP} /> : null}
-      {why && why !== note?.text ? <Notice tone="warning" message={why} /> : null}
+      {why && why !== shownNote?.text ? <Notice tone="warning" message={why} /> : null}
 
       {open && payment ? (
         <>
@@ -349,8 +353,8 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
       ) : null}
       {stopped && payment && watched(payment) ? <Text style={styles.meta}>We stopped checking automatically. Press &quot;Check payment status&quot;.</Text> : null}
       {read.isError ? <Notice tone="warning" message="We could not check the payment just now." /> : null}
-      <Outcome note={note} />
-      {payment?.under_review && visit.status === 'EXPIRED' ? <Text style={styles.body}>Contact the clinic about it. You can book another visit from the doctor directory.</Text> : null}
+      <Outcome note={shownNote} />
+      {payment?.under_review && visit.status === 'EXPIRED' ? <Text style={styles.body}>Contact the clinic about it.</Text> : null}
 
       {canStart && !blocked ? (
         <>

@@ -210,7 +210,7 @@ it.each([
 const TOO_LATE = 'It is too late for the clinic to answer before this visit, so it can no longer be paid for. Book another time.';
 const UNAVAILABLE = 'Online payment is not available right now. Your visit is not confirmed. Try again later, or contact the clinic.';
 const NOT_PAYER = 'Only the patient, or the person who manages their care here, can pay for this visit.';
-const REVIEW = 'A payment for this visit is being checked by our finance team. Please do not pay again.';
+const REVIEW = 'We received a payment that does not match the amount. Our finance team is checking it. Do not pay again.';
 const contradicts = /can no longer be paid for here|Pay below|After you pay|We cannot offer a payment page|To send your request/;
 const blocked = (pay_blocked_reason: NonNullable<ReturnType<typeof anAppointment>['pay_blocked_reason']>) => ({ ...unpaid([], 'MANUAL'), pay_blocked_reason });
 
@@ -296,4 +296,59 @@ it('nothing left, also after a waived fee: no word about a rest', async () => {
   see('The clinic waived the reservation fee.');
   expect(screen.queryByLabelText(/Still to pay|To pay at the clinic/)).toBeNull();
   notSee(/paid in full|You pay at the clinic/i);
+});
+
+// While finance checks a payment, nothing invites another booking, also where the visit has ended.
+const INVITES = /[Bb]ook (again|another|a new|a later)/;
+const ended = (over: Parameters<typeof anAppointment>[0]) => anAppointment({ due_at_clinic: php(0), paid_online: php(20000), due_online: php(0), hold_expires_at: '2020-01-01T00:00:00Z', ...over });
+const checked = (appointment_status: 'EXPIRED' | 'CANCELLED') => aPayment({ status: 'FAILED', under_review: true, appointment_status, next_action: null });
+
+it.each([
+  ['with no reason', { status: 'EXPIRED' }],
+  ['unanswered', { status: 'EXPIRED', expiry_reason: 'CLINIC_DID_NOT_ANSWER' }],
+  ['paid too late', { status: 'EXPIRED', expiry_reason: 'PAYMENT_TOO_LATE_FOR_CLINIC' }],
+  ['declined', { status: 'CANCELLED', cancellation_reason: 'BOOKING_DECLINED' }],
+] as const)('under review, ended %s: no sentence, button or link to book again', async (_, over) => {
+  mocked.fetchVisit.mockResolvedValue(ended(over));
+  mocked.fetchPayment.mockResolvedValue(checked(over.status));
+  await show();
+  see(/^We received a payment that does not match the amount\. Our finance team is checking it\. Do not pay again\./);
+  notSee(INVITES);
+  expect(screen.queryByRole('button', { name: INVITES })).toBeNull();
+  expect(screen.queryByRole('link', { name: INVITES })).toBeNull();
+});
+
+it.each([
+  ['is loading', () => new Promise<never>(() => undefined)],
+  ['failed', () => Promise.reject(new ApiError(500, { code: 'SERVER_ERROR' }))],
+  ['is refused', () => Promise.reject(new ApiError(403, {}))],
+])('an ended request offers no new time while the payment read %s', async (_, answer) => {
+  mocked.fetchVisit.mockResolvedValue(ended({ status: 'EXPIRED', expiry_reason: 'CLINIC_DID_NOT_ANSWER' }));
+  mocked.fetchPayment.mockImplementation(answer);
+  await show();
+  see(/^The clinic did not answer in time/);
+  expect(screen.queryByRole('button', { name: INVITES })).toBeNull();
+});
+
+it('an ended request without a payment to check keeps its "Book another time"', async () => {
+  mocked.fetchVisit.mockResolvedValue(ended({ status: 'EXPIRED', expiry_reason: 'CLINIC_DID_NOT_ANSWER', payer_type: 'HMO' }));
+  await show();
+  expect(screen.getByRole('button', { name: 'Book another time' })).toBeTruthy();
+  expect(mocked.fetchPayment).not.toHaveBeenCalled();
+});
+
+it('a refusal that says "Book again" goes once finance is found to check the payment', async () => {
+  mocked.fetchVisit.mockResolvedValue(unpaid(['pay']));
+  mocked.fetchPayment.mockResolvedValue(null);
+  await show();
+  mocked.startPayment.mockImplementation(async () => {
+    mocked.fetchPayment.mockResolvedValue(checked('EXPIRED'));
+    mocked.fetchVisit.mockResolvedValue(ended({ status: 'EXPIRED' }));
+    throw new WalkInError(409, { code: 'INVALID_STATE_TRANSITION', reason_code: 'hold_expired' });
+  });
+  await tap('GCash', 'radio');
+  await tap(/^Continue to pay/);
+  await settle();
+  see(/^We received a payment that does not match the amount/);
+  notSee(INVITES);
 });

@@ -155,10 +155,12 @@ for (const scheme of ['light', 'dark'] as const) {
       await check(page);
       await page.getByRole('radio', { name: /Pay the reservation fee:/ }).click();
       await page.getByRole('button', { name: 'Reserve this time' }).click();
-      await expect(page.getByText(/After you pay, the clinic must still approve your request\./)).toBeVisible();
+      // The server offers no payment: said at once, with no "Pay".
+      await expect(page.getByText('It is too late for the clinic to answer before this visit, so it can no longer be paid for. Book another time.')).toBeVisible();
+      await expect(page.getByRole('button', { name: /^Pay / })).toHaveCount(0);
       await check(page);
-      // The visit page, in the same session: the server offers no payment.
-      await page.getByRole('button', { name: 'Pay ₱200.00' }).click();
+      // The visit page, in the same session.
+      await page.getByRole('button', { name: 'View this visit' }).click();
       await expect(page.getByText('It is too late for the clinic to answer before this visit, so it can no longer be paid for. Book another time.')).toHaveCount(1);
       await check(page);
     });

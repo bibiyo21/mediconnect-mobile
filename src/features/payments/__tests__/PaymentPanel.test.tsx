@@ -348,7 +348,7 @@ it('6P-1: an unanswered cancel claims nothing', async () => {
 it('6P-1: a payment under review is said so, and no payment button is offered', async () => {
   mocked.fetchPayment.mockResolvedValue(payment({ status: 'FAILED', under_review: true, next_action: null }));
   await show(visit({ allowed_actions: ['cancel'] }));
-  expect(screen.getByText(/our finance team has to check. Please do not pay again/)).toBeTruthy();
+  expect(screen.getByText(/does not match the amount\. Our finance team is checking it\. Do not pay again\./)).toBeTruthy();
   expect(screen.queryByRole('radio', { name: 'GCash' })).toBeNull();
   expect(screen.queryByRole('button', { name: PAY })).toBeNull();
   expect(screen.queryByText('Book a new time')).toBeNull();
@@ -395,10 +395,11 @@ it('6M-8 n-2: "Keep the payment" returns focus to the cancel button', async () =
   focus.mockRestore();
 });
 
-it('6M-8 n-5: under review after the time ran out, it says whom to ask and where to book', async () => {
+it('6M-8 n-5: under review after the time ran out, it says whom to ask and nothing about booking', async () => {
   mocked.fetchPayment.mockResolvedValue(payment({ status: 'FAILED', appointment_status: 'EXPIRED', under_review: true, next_action: null }));
   await show(visit({ status: 'EXPIRED', allowed_actions: [], hold_expires_at: '2020-01-01T00:00:00Z' }));
-  expect(screen.getByText(/Contact the clinic about it. You can book another visit/)).toBeTruthy();
+  expect(screen.getByText('Contact the clinic about it.')).toBeTruthy();
+  expect(screen.queryByText(/book another/i)).toBeNull();
   // 6M-8 m-4: the time has passed, and still no booking button while the money is being checked.
   expect(screen.queryByRole('button', { name: 'Book a new time' })).toBeNull();
 });

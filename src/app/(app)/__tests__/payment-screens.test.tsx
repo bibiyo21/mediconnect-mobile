@@ -55,7 +55,7 @@ it('m-2: under review, nothing on the visit says to pay', async () => {
   jest.mocked(fetchVisit).mockResolvedValue(visit(['cancel']));
   jest.mocked(fetchPayment).mockResolvedValue(aPayment({ under_review: true, status: 'FAILED' }));
   await show(<Visit />);
-  expect(await screen.findByText(/Please do not pay again/)).toBeTruthy();
+  expect(await screen.findByText(/Our finance team is checking it\. Do not pay again\./)).toBeTruthy();
   expect(screen.queryByText(/Pay below/)).toBeNull();
   expect(screen.queryByText(/until it is paid/)).toBeNull();
 });

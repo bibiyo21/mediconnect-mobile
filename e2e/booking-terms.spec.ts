@@ -1,7 +1,7 @@
 /** The clinic's booking terms and the doctor's answer (booking fees increment 19). The API is mocked; synthetic data only. */
 import { expect, test, type Page } from '@playwright/test';
 import { axeViolations, expectNoHorizontalScroll, mockApi, ok as answer, patientProfile, refused } from './helpers';
-import { someTerms, type Data, type Schema } from '../testing/contract';
+import { anAppointment, someTerms, type Data, type Schema } from '../testing/contract';
 
 const DOCTOR = '01a1ed01-0000-7000-8000-00000000d001';
 const HOLD = '01a1ee01-0000-7000-8000-00000000b001';
@@ -31,6 +31,7 @@ async function mockTerms(page: Page, terms: () => ReturnType<typeof someTerms>, 
   await mockApi(page, { signedIn: true });
   await page.route(/\/availability\/holds$/, (route) => route.fulfill(reply<Data<'/availability/holds', 'post'>>({ reservation_id: HOLD, slot_id: 'x', starts_at: START, ends_at: START, expires_at: new Date(Date.now() + 600_000).toISOString() }, 201)));
   await page.route(/\/availability\/holds\/[^/]+\/terms(\?.*)?$/, (route) => route.fulfill(reply<Data<'/availability/holds/{reservationId}/terms'>>(terms())));
+  await page.route(/\/api\/v1\/appointments\/ap1$/, (route) => route.fulfill(reply<Data<'/appointments/{id}'>>(anAppointment({ id: 'ap1', status: 'PENDING_PAYMENT', allowed_actions: ['pay'], hold_expires_at: START, due_at_clinic: php(50000), paid_online: php(0), due_online: php(20000) }))));
   await page.route(/\/api\/v1\/appointments\?.*$/, (route) => route.fulfill(reply<Data<'/appointments'>>([])));
   await page.route(/\/api\/v1\/appointments$/, (route) => {
     if (route.request().method() === 'GET') return route.fulfill(reply<Data<'/appointments'>>([]));
