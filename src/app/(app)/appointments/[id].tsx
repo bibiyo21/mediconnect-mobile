@@ -1,13 +1,14 @@
 import { ApiError } from '@mediconnect/api-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Card, Notice, Screen, StateView } from '@/components/ui';
 import { fetchVisit, visitKeys, type AppointmentDetail } from '@/features/appointments/api';
 import { CancelPanel } from '@/features/appointments/CancelPanel';
 import { CheckInCard } from '@/features/appointments/CheckInCard';
 import { fee, payerName, placeName, PROPOSAL_CHANGED, PROPOSAL_CLOSED, statusLabel, when } from '@/features/appointments/copy';
 import { CoveragePanel } from '@/features/appointments/CoveragePanel';
+import { DeskPayments } from '@/features/appointments/DeskPayments';
 import { Fact } from '@/features/appointments/Fact';
 import { moneyLines, stateText, waivedText } from '@/features/appointments/money';
 import { MovePanel } from '@/features/appointments/MovePanel';
@@ -15,7 +16,7 @@ import { useNow } from '@/features/appointments/useNow';
 import type { ActionName, Note } from '@/features/appointments/Outcome';
 import { ProposalPanel } from '@/features/appointments/ProposalPanel';
 import { reservedText } from '@/features/booking/flow';
-import { AFTER_PAYING, PAY_GONE_BY_HAND } from '@/features/booking/terms';
+import { AFTER_PAYING } from '@/features/booking/terms';
 import type { Payment } from '@/features/payments/api';
 import { PaymentPanel } from '@/features/payments/PaymentPanel';
 import { useOffline } from '@/features/presence/hooks';
@@ -48,6 +49,14 @@ export default function Visit() {
   // If the session turns out to be expired, this visit is shown again after sign-in.
   useFocusEffect(useCallback(() => viewingVisit(id), [id]));
   const now = useNow([visit.data?.confirm_by], visit.data?.skew);
+  // The server says the visit no longer waits for this payment, yet reads as unpaid: read it once more.
+  const unexplained = visit.data?.pay_blocked_reason === 'not_awaiting_payment';
+  const readAgain = useRef(false);
+  useEffect(() => {
+    if (!unexplained || readAgain.current) return;
+    readAgain.current = true;
+    void refetch();
+  }, [unexplained, refetch]);
 
   const gone = visit.error instanceof ApiError && (visit.error.status === 404 || visit.error.status === 403);
   if (!visit.data || gone) {
@@ -71,8 +80,13 @@ export default function Visit() {
   const waiting = stateText(v, now, refund);
   const byHand = v.approval_mode === 'MANUAL';
   const reserved = v.hold_expires_at !== null && Date.parse(v.hold_expires_at) > serverNow(v.skew);
-  // The server withdrew payment while the time is still reserved, at a clinic that approves by hand.
-  const payGone = byHand && !v.allowed_actions.includes('pay') && reserved;
+  const canPay = v.allowed_actions.includes('pay');
+  // Why the server offers no payment. The payment card says it, so the notice here tells nobody how to pay.
+  const blocked = !canPay && v.pay_blocked_reason !== 'not_awaiting_payment' ? v.pay_blocked_reason : undefined;
+  const reviewing = underReview || blocked === 'payment_under_review';
+  // The server's "hold expired" counts even where this device's clock says otherwise.
+  const reservedNow = blocked === 'hold_expired' ? Number.MAX_SAFE_INTEGER : serverNow(v.skew);
+  const howToPay = canPay ? ' Pay below, or contact the clinic.' : !blocked || blocked === 'hold_expired' ? ' Contact the clinic.' : '';
   // Not refetch(): the query library holds a read while the phone is offline, so a write waiting on it would be sent on
   // reconnect, long after the press. This read fails at once.
   const reload = async (): Promise<AppointmentDetail | undefined> => {
@@ -120,11 +134,11 @@ export default function Visit() {
           <Button label="Update now" variant="secondary" onPress={() => refetch()} />
         </>
       ) : null}
-      {v.status === 'PENDING_PAYMENT' && !underReview ? (
-        <Notice tone="warning" message={payGone ? PAY_GONE_BY_HAND : `This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '', serverNow(v.skew))} ${v.allowed_actions.includes('pay') ? 'Pay below, or contact the clinic.' : 'Contact the clinic.'}${byHand && reserved ? ` ${AFTER_PAYING}` : ''}`} />
+      {v.status === 'PENDING_PAYMENT' && !reviewing ? (
+        <Notice tone="warning" message={`This visit is not confirmed until it is paid.${reservedText(v.hold_expires_at, v.hold_expires_at ? when(v.hold_expires_at) : '', reservedNow)}${howToPay}${byHand && reserved && !blocked ? ` ${AFTER_PAYING}` : ''}`} />
       ) : null}
       {waiting ? <Notice tone={v.status === 'PENDING_CONFIRMATION' ? 'warning' : 'info'} message={waiting} /> : null}
-      {waiting && v.status !== 'PENDING_CONFIRMATION' ? <Button label="Book another time" variant="secondary" onPress={() => router.push({ pathname: '/directory/book/[doctorId]', params: { doctorId: v.doctor.id } })} /> : null}
+      {waiting && v.status !== 'PENDING_CONFIRMATION' && !reviewing ? <Button label="Book another time" variant="secondary" onPress={() => router.push({ pathname: '/directory/book/[doctorId]', params: { doctorId: v.doctor.id } })} /> : null}
       {waivedText(v) ? <Notice tone="info" message={waivedText(v)!} /> : null}
       {v.needs_rescheduling ? (
         <Notice tone="warning" message={`The clinic changed its schedule and this visit needs a new time. ${v.reschedule_proposal ? 'See the proposed time below.' : v.allowed_actions.includes('reschedule') ? 'Move it below, or contact the clinic.' : 'Contact the clinic.'}`} />
@@ -142,6 +156,7 @@ export default function Visit() {
         <Fact label="Fee" value={fee(v.fee)} />
         {moneyLines(v).map((line) => <Fact key={line.label} label={line.label} value={line.value} />)}
       </Card>
+      {v.desk_payments?.length ? <DeskPayments payments={v.desk_payments} /> : null}
       {v.payer_type === 'SELF_PAY' && v.fee.amount > 0 ? <PaymentPanel key={v.id} visit={v} offline={offline} reload={reload} blocked={active !== null} onReview={setUnderReview} onRefund={setRefund} /> : null}
       <CheckInCard visit={v} offline={offline} onRefresh={reload} />
       {v.coverage ? <CoveragePanel key={`${v.coverage.id}:${v.starts_at}`} visit={v} coverage={v.coverage} offline={offline} onChanged={reload} /> : null}

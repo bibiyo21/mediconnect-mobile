@@ -14,7 +14,6 @@ import { fee, when } from '@/features/appointments/copy';
 import { ending, paysAtClinic } from '@/features/appointments/money';
 import { Outcome, type Note, type Result } from '@/features/appointments/Outcome';
 import { countdownText, inDoubt, keepsKey, secondsLeft } from '@/features/booking/flow';
-import { PAY_GONE_BY_HAND } from '@/features/booking/terms';
 import { focusElement } from '@/features/hmo/focus';
 import { WalkInError } from '@/features/walkins/api';
 import { IntentKeys } from '@/features/walkins/idempotency';
@@ -22,7 +21,7 @@ import { userMessage } from '@/lib/errors';
 import { typography } from '@/theme/tokens';
 import { useThemedStyles, type ThemeColors } from '@/theme/useTheme';
 import { cancelPayment, fetchPayment, startPayment, type Payment, type PaymentMethod } from './api';
-import { CANCEL_PENDING, CANCEL_REFUSALS, CANCEL_UNKNOWN, GIVEN_UP, goingBack, isDead, isOpen, METHODS, moneyRefund, outcome, PAY_REFUSALS, PAY_UNAVAILABLE, PAY_UNKNOWN, safeLink } from './copy';
+import { CANCEL_PENDING, CANCEL_REFUSALS, CANCEL_UNKNOWN, GIVEN_UP, goingBack, isDead, isOpen, METHODS, moneyRefund, outcome, PAY_REFUSALS, PAY_UNAVAILABLE, PAY_UNKNOWN, payBlockedText, safeLink } from './copy';
 import { useScreenInterval } from '@/features/realtime/useScreenInterval';
 import { useRefetchOnFocus } from '@/features/realtime/useRefetchOnFocus';
 
@@ -272,8 +271,12 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
     void refetch();
   };
 
-  // Not the payer (the server refuses): nothing to show here.
-  if (read.error instanceof ApiError && read.error.status === 403) return null;
+  // Why the server offers no payment for this unpaid visit. A reason comes from the visit, so it needs no payment read.
+  const reason = unpaid && !canPay && visit.pay_blocked_reason !== 'not_awaiting_payment' ? visit.pay_blocked_reason : undefined;
+  const reasonText = reason ? payBlockedText(reason) : null;
+
+  // Not the payer (the server refuses): nothing to show here but why.
+  if (read.error instanceof ApiError && read.error.status === 403) return reasonText ? <Card title="Payment"><Notice tone="warning" message={reasonText} /></Card> : null;
   // A visit paid at the clinic has no payment to make; money that still arrived for one is shown.
   const relevant = (unpaid || visit.status === 'EXPIRED') && !paysAtClinic(visit);
   if (payment === null && !relevant) return null;
@@ -281,6 +284,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
     if (!relevant && !read.isError) return null;
     return (
       <Card title="Payment">
+        {reasonText ? <Notice tone="warning" message={reasonText} /> : null}
         {read.isError ? (
           <StateView state="error" message="We could not check the payment. Do not pay again until you can see it here." onRetry={() => refetch()} />
         ) : offline ? (
@@ -294,24 +298,29 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
 
   const bookNew = () => router.push({ pathname: '/directory/book/[doctorId]', params: { doctorId: visit.doctor.id } });
   const unsure = open && !!payment?.cancel_requested;
-  const link = payment && open && !unsure && unpaid && canPay && !tooLate ? safeLink(payment.next_action) : null;
+  // The server's clock where its `Date` header can be read; the web build across origins cannot.
+  const skew = payment?.skew ?? visit.skew ?? 0;
+  // The clock only words this; the server's `pay` action is what allows or refuses a payment. Its "hold expired" counts anyway.
+  const holdPassed = reason === 'hold_expired' || (visit.hold_expires_at !== null && Date.parse(visit.hold_expires_at) <= now + skew);
+  const reviewing = underReview || reason === 'payment_under_review';
+  // No time left for the clinic to answer. Never "book another time" while finance checks a payment.
+  const late = !reviewing && (tooLate || (reason === 'approval_time_passed' && !holdPassed));
+  const link = payment && open && !unsure && unpaid && canPay && !late ? safeLink(payment.next_action) : null;
   // The server gave a link we will not open: asking again returns the same one.
   const refused = !unsure && open && unpaid && canPay && !link && !!payment?.next_action?.url && payment.next_action.type !== 'NONE';
   // Nothing is open or kept: no payment, or one that ended without money or whose money is going back.
   const ended = payment === null || ((isDead(payment) || goingBack(payment)) && !payment.under_review);
   // Whether a new payment can follow this one is the server's answer (can_start_payment), never worked out from its status.
-  const canStart = unpaid && canPay && !tooLate && (payment === null || payment.can_start_payment === true);
+  const canStart = unpaid && canPay && !late && (payment === null || payment.can_start_payment === true);
   const deadline = !unpaid ? null : payment && open ? payment.expires_at : ended ? visit.hold_expires_at : null;
-  // The server's clock where its `Date` header can be read; the web build across origins cannot.
-  const skew = payment?.skew ?? visit.skew ?? 0;
-  // The clock only words this; the server's `pay` action is what allows or refuses a payment.
-  const holdPassed = visit.hold_expires_at !== null && Date.parse(visit.hold_expires_at) <= now + skew;
   // A request that ended says why on the visit screen, with its own way to book again.
-  const bookAgain = ended && !canPay && !ending(visit) && (visit.status === 'EXPIRED' || (unpaid && holdPassed));
+  const bookAgain = !reviewing && ended && !canPay && !ending(visit) && (visit.status === 'EXPIRED' || (unpaid && holdPassed));
   const unavailable = unpaid && !canPay && !open && ended && !holdPassed;
+  // The one sentence about why it cannot be paid. A payment under review says so itself.
+  const why = underReview ? null : reason ? (holdPassed && !reviewing ? null : reasonText) : unavailable && !late ? PAY_UNAVAILABLE : null;
   const byHand = visit.approval_mode === 'MANUAL';
   // Nothing to pay with any more: refused as too late, or the server does not offer payment.
-  const withdrawn = tooLate || !canPay;
+  const withdrawn = late || !canPay;
   // The server's online part while one is due (a reservation fee alone); the fee where the answer has no online amounts.
   // A visit paid at the clinic has nothing due here, also when money arrived for it.
   const due = paysAtClinic(visit) ? null : visit.due_online ? (unpaid ? visit.due_online : null) : visit.fee;
@@ -327,14 +336,14 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
       ) : null}
       {deadline ? <TimeLeft silent={withdrawn} until={deadline} skew={skew} onPassed={() => { setNow(Date.now()); void refetch(); void reload(); }} /> : null}
       {payment && !open && payment.id === gaveUp && !moneyRefund(payment) ? <Notice tone="info" message={GIVEN_UP} /> : null}
-      {unavailable && !tooLate ? <Notice tone="warning" message={byHand && visit.hold_expires_at !== null ? PAY_GONE_BY_HAND : PAY_UNAVAILABLE} /> : null}
+      {why && why !== note?.text ? <Notice tone="warning" message={why} /> : null}
 
       {open && payment ? (
         <>
           {link ? <Text style={styles.body}>{`Pay on the payment provider's page, then come back to the app. Opening or closing that page does not confirm anything. If you closed it without paying, you can open it again until the payment ends.${Platform.OS === 'web' ? ' If nothing opens, allow pop-ups.' : ''}`}</Text> : null}
           {unsure ? <Notice tone="warning" message={CANCEL_PENDING} /> : null}
           {refused ? <Notice tone="warning" message="We cannot open this payment link here. Contact the clinic." /> : null}
-          {unpaid && !canPay ? <Notice tone="warning" message="We cannot offer a payment page for this visit right now. Contact the clinic." /> : null}
+          {unpaid && !canPay && !why && !reviewing ? <Notice tone="warning" message="We cannot offer a payment page for this visit right now. Contact the clinic." /> : null}
           {!unpaid ? <Notice tone="warning" message="This visit is no longer waiting for payment. Do not pay on the provider's page. If you already paid, contact the clinic." /> : null}
         </>
       ) : null}
@@ -369,7 +378,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
         </>
       ) : null}
       {link && !blocked && cancelling !== payment?.id ? <Button label="Open payment page" disabled={offline} onPress={() => void openPage(link)} /> : null}
-      {open && payment && !link && !refused && unpaid && canPay && !tooLate && !blocked ? (
+      {open && payment && !link && !refused && unpaid && canPay && !late && !blocked ? (
         <Button label={unsure ? 'Continue with this payment' : 'Get the payment link again'} variant="secondary" loading={busy} disabled={offline} onPress={() => void start(payment.method)} />
       ) : null}
       {open || payment?.refund || payment?.under_review ? <Button label="Check payment status" variant="secondary" loading={read.isRefetching} disabled={offline} onPress={check} /> : null}
@@ -392,7 +401,7 @@ export function PaymentPanel({ visit, offline, reload, blocked, onReview, onRefu
           <Button label="Book a new time" onPress={bookNew} />
         </>
       ) : null}
-      {tooLate && unpaid && !bookAgain ? <Button label="Book another time" variant="secondary" onPress={bookNew} /> : null}
+      {late && unpaid && !bookAgain ? <Button label="Book another time" variant="secondary" onPress={bookNew} /> : null}
     </Card>
   );
 }

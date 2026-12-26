@@ -408,11 +408,44 @@ it('paid online at a clinic that approves by hand: pay first, then approval, and
   see(/reserved.*After you pay, the clinic must still approve your request\.$/);
 });
 
-it('an app too old to book says so, and nothing is sent again', async () => {
-  mocked.bookAppointment.mockRejectedValueOnce(new ApiError(409, { code: 'INVALID_STATE_TRANSITION', reason_code: 'update_required' }));
+const tooOld = () => new ApiError(409, { code: 'INVALID_STATE_TRANSITION', reason_code: 'update_required' });
+const OLD = 'This version of the app is too old to book here, so nothing was booked. Update the app, then try again.';
+const CHANGED = 'The price or rules changed, so nothing was booked. Check the changes, then try again.';
+
+it('an app too old to book says so where there are still no terms, and nothing is sent again', async () => {
+  mocked.fetchTerms.mockResolvedValue(null);
+  mocked.bookAppointment.mockRejectedValueOnce(tooOld());
   await held();
+  await tap('Reserve this time');
+  see(OLD);
+  expect(mocked.fetchTerms).toHaveBeenCalledTimes(2);
+  expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
+});
+
+it('update_required: the terms are read again, shown, and the person chooses before anything is sent', async () => {
+  mocked.fetchTerms.mockResolvedValueOnce(null).mockResolvedValue(someTerms());
+  mocked.bookAppointment.mockRejectedValueOnce(tooOld());
+  await held();
+  await tap('Reserve this time');
+  see(CHANGED);
+  see('How do you want to pay?');
+  notSee(OLD);
+  expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
   await tap(/Pay the reservation fee:/, 'radio');
   await tap('Reserve this time');
-  see('This version of the app is too old to book here, so nothing was booked. Update the app, then try again.');
+  expect(sent(1)).toStrictEqual({ reservation_id: 'r1', payer_type: 'SELF_PAY', accepted_terms: 'hash-1', payment_choice: 'RESERVATION_FEE' });
+  expect(keyOf(1)).not.toBe(keyOf(0));
+});
+
+it.each([['terms', CHANGED], ['no terms', OLD]])('update_required, the read fails and the retry finds %s', async (found, text) => {
+  mocked.fetchTerms.mockResolvedValueOnce(null).mockRejectedValueOnce(new ApiError(500, { code: 'SERVER_ERROR' })).mockResolvedValue(found === 'terms' ? someTerms() : null);
+  mocked.bookAppointment.mockRejectedValueOnce(tooOld());
+  await held();
+  await tap('Reserve this time');
+  see('The price or rules changed, so nothing was booked.');
+  see('We could not check the price and terms of this booking, so it cannot be booked yet.');
+  notSee(OLD);
+  await tap('Try again');
+  see(text);
   expect(mocked.bookAppointment).toHaveBeenCalledTimes(1);
 });

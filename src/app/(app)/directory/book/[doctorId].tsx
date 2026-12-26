@@ -297,6 +297,12 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
         setChoice(null);
         void queryClient.resetQueries({ queryKey: ['booking-terms', hold.reservation_id] });
       },
+      readTerms: async () => {
+        setWas(null);
+        setChoice(null);
+        await queryClient.resetQueries({ queryKey: ['booking-terms', hold.reservation_id] });
+        return queryClient.getQueryData<Terms | null>(termsKey(hold.reservation_id, payer));
+      },
     });
   };
   // Only against the same payer's terms: self-pay and HMO terms differ without anything having changed.
@@ -334,7 +340,7 @@ function Review({ leaving, onStay, onLeave, flow, hold, slot, doctorName, place,
         {changes.map((change) => <Notice key={change} tone="warning" message={change} />)}
         {terms === undefined ? (
           read.isError ? (
-            <StateView state="error" message="We could not check the price and terms of this booking, so it cannot be booked yet." onRetry={() => void read.refetch()} />
+            <StateView state="error" message="We could not check the price and terms of this booking, so it cannot be booked yet." onRetry={() => void read.refetch().then(({ data }) => { if (data !== undefined) flow.lateTerms(data); })} />
           ) : offline ? (
             <StateView state="error" message="You are offline. Connect to see the price and payment rules." />
           ) : (

@@ -1,4 +1,5 @@
 /** Wording for a visit's payment, worded only from what the server reported. */
+import type { AppointmentDetail } from '@/features/appointments/api';
 import { fee } from '@/features/appointments/copy';
 import type { Payment, PaymentMethod } from './api';
 
@@ -32,6 +33,16 @@ export const PAY_REFUSALS: Record<string, string> = {
   not_awaiting_payment: 'This visit is no longer waiting for payment.',
   approval_time_passed: 'It is too late for the clinic to answer before this visit, so it can no longer be paid for. Book another time.',
 };
+
+/**
+ * Why an unpaid visit cannot be paid online, from the server's `pay_blocked_reason`. Null for an ended reservation: the
+ * ended texts say that. No reason (an older server) and `not_awaiting_payment` get the general text.
+ */
+export function payBlockedText(reason: AppointmentDetail['pay_blocked_reason']): string | null {
+  if (reason === 'hold_expired') return null;
+  if (reason === 'approval_time_passed' || reason === 'payment_under_review') return PAY_REFUSALS[reason];
+  return reason === 'not_the_payer' ? 'Only the patient, or the person who manages their care here, can pay for this visit.' : PAY_UNAVAILABLE;
+}
 
 export const CANCEL_UNKNOWN = 'We do not know whether the payment was cancelled. Check its status before doing anything else.';
 export const CANCEL_REFUSALS: Record<string, string> = {

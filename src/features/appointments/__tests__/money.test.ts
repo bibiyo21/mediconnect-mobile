@@ -12,7 +12,9 @@ it('lists only amounts the server sent that are more than zero', () => {
   expect(lines({ status: 'PENDING_PAYMENT', due_at_clinic: php(45000), paid_online: php(0), due_online: php(20000) })).toEqual(['Still to pay online: ₱200.00', 'To pay at the clinic: ₱450.00']);
   expect(lines({ due_at_clinic: php(45000), paid_online: null, due_online: null })).toEqual(['To pay at the clinic: ₱450.00']);
   expect(lines({ status: 'CANCELLED', due_at_clinic: php(0) })).toEqual([]);
-  expect(lines({ status: 'COMPLETED', due_at_clinic: php(65000) })).toEqual(['Amount to pay at the clinic: ₱650.00']);
+  expect(lines({ status: 'COMPLETED', due_at_clinic: php(65000) })).toEqual(['Still to pay at the clinic: ₱650.00']);
+  expect(lines({ status: 'COMPLETED', paid_at_clinic: php(20000), due_at_clinic: php(45000) })).toEqual(['Paid at the clinic: ₱200.00', 'Still to pay at the clinic: ₱450.00']);
+  expect(lines({ status: 'COMPLETED', paid_at_clinic: php(65000), due_at_clinic: php(0) })).toEqual(['Paid at the clinic: ₱650.00']);
 });
 
 it('knows a visit with nothing paid online', () => {

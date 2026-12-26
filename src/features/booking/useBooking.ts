@@ -13,7 +13,7 @@ import { IntentKeys } from '@/features/walkins/idempotency';
 import { userMessage } from '@/lib/errors';
 import { bookAppointment, holdSlot, releaseHold, type Appointment, type BookBody, type Hold } from './api';
 import { CHECK_FIRST, HOLD_ENDED, inDoubt, keepsKey, refusalText, UNKNOWN_HOLD } from './flow';
-import { TERMS_CHANGED, UPDATE_REQUIRED } from './terms';
+import { NOTHING_BOOKED, TERMS_CHANGED, UPDATE_REQUIRED, type Terms } from './terms';
 
 export type Held = Hold & {
   /** Server clock minus device clock, in milliseconds. */
@@ -109,7 +109,13 @@ export function useBooking(refetchTimes: () => unknown) {
    * `leaving`: the hold turned out to be booked already, so the same request is sent again only to show that booking.
    * `termsChanged`: nothing was booked because the accepted terms are no longer in force.
    */
-  const book = async (next: BookBody, button: string, { leaving = false, termsChanged, onBooked }: { leaving?: boolean; termsChanged?: () => void; onBooked?: (made: Appointment) => void } = {}) => {
+  const book = async (next: BookBody, button: string, { leaving = false, termsChanged, readTerms, onBooked }: {
+    leaving?: boolean;
+    termsChanged?: () => void;
+    /** Reads the terms of the hold afresh: null where the server has none, undefined where the read failed. */
+    readTerms?: () => Promise<Terms | null | undefined>;
+    onBooked?: (made: Appointment) => void;
+  } = {}) => {
     if (inFlight.current) return;
     inFlight.current = true;
     const body = bookUnknown && sent.current ? sent.current : next;
@@ -133,7 +139,9 @@ export function useBooking(refetchTimes: () => unknown) {
         termsChanged?.();
       } else if (error instanceof ApiError && error.reasonCode === 'update_required') {
         setBookUnknown(false);
-        fail(UPDATE_REQUIRED);
+        // Nothing was booked. The clinic may have got rules of its own since the hold: read them before saying anything.
+        const terms = readTerms ? await readTerms() : null;
+        fail(terms === null ? UPDATE_REQUIRED : terms ? TERMS_CHANGED : NOTHING_BOOKED);
       } else if (error instanceof ApiError && (error.code === 'SLOT_UNAVAILABLE' || error.status === 404)) {
         const why = error.status === 404 ? HOLD_ENDED : error.message;
         const check = bookUnknown || why.includes('already used');
@@ -184,5 +192,10 @@ export function useBooking(refetchTimes: () => unknown) {
     }
   };
 
-  return { hold, booked, message, busy, sending, holdUnknown, bookUnknown, holdTime, book, release, expire: () => startAgain(HOLD_ENDED), clearMessage: () => setMessage(null) };
+  /** The terms were read after all, by a retry, for a booking refused for want of them. */
+  const lateTerms = (terms: Terms | null) => {
+    if (message?.text === NOTHING_BOOKED) fail(terms ? TERMS_CHANGED : UPDATE_REQUIRED);
+  };
+
+  return { hold, booked, message, busy, sending, holdUnknown, bookUnknown, lateTerms, holdTime, book, release, expire: () => startAgain(HOLD_ENDED), clearMessage: () => setMessage(null) };
 }

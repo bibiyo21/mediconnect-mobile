@@ -100,6 +100,37 @@ for (const scheme of ['light', 'dark'] as const) {
       await check(page);
     });
 
+    test('payments recorded at the clinic on a completed visit', async ({ page }) => {
+      const desk = (id: string, amount_collected: number, method: 'CASH' | 'BANK_TRANSFER') => ({ id, amount_collected, currency: 'PHP', method, recorded_at: '2030-01-15T03:00:00Z' });
+      await open(page, visit({ status: 'COMPLETED', paid_online: undefined, due_online: undefined, paid_at_clinic: php(30000), due_at_clinic: php(35000), desk_payments: [desk('d1', 20000, 'CASH'), desk('d2', 10000, 'BANK_TRANSFER')] }), null);
+      await expect(page.getByLabel('Still to pay at the clinic: ₱350.00')).toBeVisible();
+      await expect(page.getByText('15 January 2030 · Bank transfer · ₱100.00')).toBeVisible();
+      await expect(page.getByText(/This is not an official receipt\./)).toBeVisible();
+      await check(page);
+    });
+
+    test('update_required: the new terms are shown and nothing is booked until the person chooses', async ({ page }) => {
+      let reads = 0;
+      let sent = 0;
+      await page.route(/\/availability\/holds$/, (route) => route.fulfill(reply<Data<'/availability/holds', 'post'>>({ reservation_id: HOLD, slot_id: 'x', starts_at: '2030-01-15T01:00:00Z', ends_at: '2030-01-15T01:20:00Z', expires_at: new Date(Date.now() + 600_000).toISOString() }, 201)));
+      // No terms at first: the clinic set its rules after the time was held.
+      await page.route(/\/availability\/holds\/[^/]+\/terms(\?.*)?$/, (route) => route.fulfill(reads++ === 0 ? refused(404, 'NOT_FOUND', 'Not found.') : reply<Data<'/availability/holds/{reservationId}/terms'>>(someTerms({ reservation_id: HOLD }))));
+      await page.route(/\/api\/v1\/appointments\?.*$/, (route) => route.fulfill(reply<Data<'/appointments'>>([])));
+      await page.route(/\/api\/v1\/appointments$/, (route) => {
+        if (route.request().method() === 'GET') return route.fulfill(reply<Data<'/appointments'>>([]));
+        sent++;
+        return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'INVALID_STATE_TRANSITION', reason_code: 'update_required', message: 'Update.', errors: {} }) });
+      });
+      await page.goto(`/directory/book/${DOCTOR}`);
+      await page.getByRole('radio', { name: '9:00 AM' }).click({ timeout: 45_000 });
+      await page.getByRole('button', { name: 'Hold this time' }).click();
+      await page.getByRole('button', { name: 'Reserve this time' }).click();
+      await expect(page.getByText('The price or rules changed, so nothing was booked. Check the changes, then try again.')).toBeVisible();
+      await expect(page.getByRole('radio', { name: /Pay everything online/ })).toBeVisible();
+      await check(page);
+      expect(sent).toBe(1);
+    });
+
     test('paid online at a clinic that approves by hand: before booking, unpaid, then no longer payable', async ({ page }) => {
       const byHand = someTerms({
         reservation_id: HOLD, approval_mode: 'MANUAL',
@@ -108,7 +139,7 @@ for (const scheme of ['light', 'dark'] as const) {
           { choice: 'FULL_ONLINE', online_due: php(65000), at_clinic_due: php(0), approval_mode: 'MANUAL' },
         ],
       });
-      const unpaid = visit({ status: 'PENDING_PAYMENT', approval_mode: 'MANUAL', allowed_actions: [], hold_expires_at: new Date(Date.now() + 600_000).toISOString(), paid_online: php(0), due_online: php(20000) });
+      const unpaid = visit({ status: 'PENDING_PAYMENT', approval_mode: 'MANUAL', allowed_actions: [], pay_blocked_reason: 'approval_time_passed', hold_expires_at: new Date(Date.now() + 600_000).toISOString(), paid_online: php(0), due_online: php(20000) });
       await page.route(/\/availability\/holds$/, (route) => route.fulfill(reply<Data<'/availability/holds', 'post'>>({ reservation_id: HOLD, slot_id: 'x', starts_at: unpaid.starts_at, ends_at: unpaid.ends_at, expires_at: unpaid.hold_expires_at! }, 201)));
       await page.route(/\/availability\/holds\/[^/]+\/terms(\?.*)?$/, (route) => route.fulfill(reply<Data<'/availability/holds/{reservationId}/terms'>>(byHand)));
       await page.route(/\/api\/v1\/appointments\?.*$/, (route) => route.fulfill(reply<Data<'/appointments'>>([])));
@@ -128,7 +159,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await check(page);
       // The visit page, in the same session: the server offers no payment.
       await page.getByRole('button', { name: 'Pay ₱200.00' }).click();
-      await expect(page.getByText(/^This visit can no longer be paid for here\./)).toHaveCount(2);
+      await expect(page.getByText('It is too late for the clinic to answer before this visit, so it can no longer be paid for. Book another time.')).toHaveCount(1);
       await check(page);
     });
   });

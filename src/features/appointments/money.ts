@@ -3,7 +3,7 @@ import type { Payment } from '@/features/payments/api';
 import type { Appointment, AppointmentDetail } from './api';
 import { fee, when } from './copy';
 
-type Money = Pick<Appointment, 'status' | 'due_at_clinic' | 'paid_online' | 'due_online'>;
+type Money = Pick<Appointment, 'status' | 'due_at_clinic' | 'paid_online' | 'due_online' | 'paid_at_clinic'>;
 
 /** Sent with an amount for the clinic and no online money at all: paid at the clinic, or its reservation fee waived. */
 export const paysAtClinic = (visit: Pick<Appointment, 'due_at_clinic' | 'paid_online'>) => visit.due_at_clinic !== undefined && visit.paid_online === undefined;
@@ -17,8 +17,9 @@ export function moneyLines(visit: Money): { label: string; value: string }[] {
   // The server sends what it still holds, so more than zero on a visit that will not take place has not gone back.
   add(['CANCELLED', 'EXPIRED', 'NO_SHOW'].includes(visit.status) ? 'Paid online, not returned so far' : 'Paid online', visit.paid_online);
   add('Still to pay online', visit.due_online);
-  // No desk payment is recorded yet, so a completed visit keeps the amount and it is not called "due".
-  add(visit.status === 'COMPLETED' ? 'Amount to pay at the clinic' : 'To pay at the clinic', visit.due_at_clinic);
+  add('Paid at the clinic', visit.paid_at_clinic);
+  // What is left, as the server counts it: the clinic's records are already taken off.
+  add(visit.status === 'COMPLETED' ? 'Still to pay at the clinic' : 'To pay at the clinic', visit.due_at_clinic);
   return lines;
 }
 

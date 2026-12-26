@@ -122,16 +122,6 @@ it.each([['AUTO' as const], [undefined]])('unpaid where approval_mode is %s: as 
   notSee(GONE);
 });
 
-it('payment no longer offered at a clinic that approves by hand: says so on the page and in the payment part', async () => {
-  mocked.fetchVisit.mockResolvedValue(unpaid([], 'MANUAL'));
-  mocked.fetchPayment.mockResolvedValue(null);
-  await show();
-  expect(screen.getAllByText(GONE)).toHaveLength(2);
-  notSee(/Online payment is not available right now/);
-  notSee(THEN);
-  notSee(SEND);
-});
-
 it('a start refused because the clinic has no time left: its text, no form after it, and it is remembered', async () => {
   mocked.fetchVisit.mockResolvedValue(unpaid(['pay']));
   mocked.fetchPayment.mockResolvedValue(null);
@@ -214,4 +204,96 @@ it.each([
   await show();
   await tap('Cancel visit');
   see('Cancelling will not open a refund request.');
+});
+
+// Booking fees increment 13 (booking-fees-wording-3.md).
+const TOO_LATE = 'It is too late for the clinic to answer before this visit, so it can no longer be paid for. Book another time.';
+const UNAVAILABLE = 'Online payment is not available right now. Your visit is not confirmed. Try again later, or contact the clinic.';
+const NOT_PAYER = 'Only the patient, or the person who manages their care here, can pay for this visit.';
+const REVIEW = 'A payment for this visit is being checked by our finance team. Please do not pay again.';
+const contradicts = /can no longer be paid for here|Pay below|After you pay|We cannot offer a payment page|To send your request/;
+const blocked = (pay_blocked_reason: NonNullable<ReturnType<typeof anAppointment>['pay_blocked_reason']>) => ({ ...unpaid([], 'MANUAL'), pay_blocked_reason });
+
+it.each([['approval_time_passed', TOO_LATE], ['online_payment_unavailable', UNAVAILABLE], ['not_the_payer', NOT_PAYER], ['payment_under_review', REVIEW]] as const)('says %s once, with no contradiction', async (reason, text) => {
+  mocked.fetchVisit.mockResolvedValue(blocked(reason));
+  mocked.fetchPayment.mockResolvedValue(null);
+  await show();
+  expect(screen.getAllByText(text)).toHaveLength(1);
+  notSee(contradicts);
+  expect(screen.queryByRole('button', { name: /Continue to pay/ })).toBeNull();
+  expect(screen.queryAllByRole('button', { name: 'Book another time' })).toHaveLength(reason === 'approval_time_passed' ? 1 : 0);
+});
+
+it('says it also to a caller who may not read the payment', async () => {
+  mocked.fetchVisit.mockResolvedValue(blocked('not_the_payer'));
+  mocked.fetchPayment.mockRejectedValue(new ApiError(403, {}));
+  await show();
+  see(NOT_PAYER);
+});
+
+it('shows the ended reservation where the server says the hold expired', async () => {
+  mocked.fetchVisit.mockResolvedValue(blocked('hold_expired'));
+  mocked.fetchPayment.mockResolvedValue(null);
+  await show();
+  see(/^This visit is not confirmed until it is paid\. The reservation ended at/);
+  expect(screen.getByRole('button', { name: 'Book a new time' })).toBeTruthy();
+  notSee(/Online payment is not available/);
+});
+
+it('offers no other time while finance checks a payment, even after the reservation ended', async () => {
+  mocked.fetchVisit.mockResolvedValue({ ...blocked('payment_under_review'), hold_expires_at: '2020-01-01T00:00:00Z' });
+  mocked.fetchPayment.mockResolvedValue(aPayment({ status: 'FAILED', under_review: true }));
+  await show();
+  notSee(/Book again|reserved time has ended/);
+  expect(screen.queryByRole('button', { name: /Book (a new|another) time/ })).toBeNull();
+});
+
+it('says too late instead of the old line while a payment is open', async () => {
+  mocked.fetchVisit.mockResolvedValue(blocked('approval_time_passed'));
+  mocked.fetchPayment.mockResolvedValue(aPayment({ status: 'PENDING', expires_at: new Date(Date.now() + 300_000).toISOString() }));
+  await show();
+  expect(screen.getAllByText(TOO_LATE)).toHaveLength(1);
+  notSee(contradicts);
+});
+
+it('not_awaiting_payment: the general text, and the visit is read once more', async () => {
+  mocked.fetchVisit.mockResolvedValue(blocked('not_awaiting_payment'));
+  mocked.fetchPayment.mockResolvedValue(null);
+  await show();
+  expect(screen.getAllByText(UNAVAILABLE)).toHaveLength(1);
+  expect(mocked.fetchVisit).toHaveBeenCalledTimes(2);
+});
+
+it('no reason (an older server): the general text', async () => {
+  mocked.fetchVisit.mockResolvedValue(unpaid([], 'MANUAL'));
+  mocked.fetchPayment.mockResolvedValue(null);
+  await show();
+  see(UNAVAILABLE);
+  notSee(GONE);
+});
+
+const desk = (id: string, amount: number, method: 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'OTHER') => ({ id, amount_collected: amount, currency: 'PHP', method, recorded_at: '2030-01-15T03:00:00Z' });
+const NOTE = 'The clinic recorded these payments. If something is wrong, contact the clinic. This is not an official receipt.';
+
+it('a completed visit: what was paid at the clinic, what is left and each recorded payment', async () => {
+  mocked.fetchVisit.mockResolvedValue(anAppointment({ status: 'COMPLETED', paid_at_clinic: php(50000), due_at_clinic: php(15000), desk_payments: [desk('d1', 20000, 'CASH'), desk('d2', 10000, 'CARD'), desk('d3', 15000, 'BANK_TRANSFER'), desk('d4', 5000, 'OTHER')] }));
+  mocked.fetchPayment.mockResolvedValue(null);
+  await show();
+  expect(screen.getByLabelText('Paid at the clinic: ₱500.00')).toBeTruthy();
+  expect(screen.getByLabelText('Still to pay at the clinic: ₱150.00')).toBeTruthy();
+  see('15 January 2030 · Cash · ₱200.00');
+  see('15 January 2030 · Card · ₱100.00');
+  see('15 January 2030 · Bank transfer · ₱150.00');
+  see('15 January 2030 · Other · ₱50.00');
+  see(NOTE);
+  notSee(/paid in full/i);
+});
+
+it('nothing left, also after a waived fee: no word about a rest', async () => {
+  mocked.fetchVisit.mockResolvedValue(anAppointment({ status: 'COMPLETED', reservation_fee_waived_by_clinic: true, paid_at_clinic: php(65000), due_at_clinic: php(0), desk_payments: [desk('d1', 65000, 'CASH')] }));
+  mocked.fetchPayment.mockResolvedValue(null);
+  await show();
+  see('The clinic waived the reservation fee.');
+  expect(screen.queryByLabelText(/Still to pay|To pay at the clinic/)).toBeNull();
+  notSee(/paid in full|You pay at the clinic/i);
 });
